@@ -1,0 +1,22 @@
+# Hermes inside a task container: the terminal and the file tools. `max_turns` is at the
+# most this target allows, so no iteration budget is in play: a run ends when the agent is
+# done or when the task's own time runs out.
+platform_toolsets:
+  cli: [terminal, file]
+agent:
+  max_turns: 200
+  reasoning_effort: medium
+model:
+  default: claude-haiku-5-5
+  provider: anthropic
+auth:
+  adopt_external_logins: false
+auxiliary:
+  title_generation:
+    enabled: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+updates:
+  check: false

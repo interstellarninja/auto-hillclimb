@@ -28,7 +28,7 @@ from auto_hillclimb.api.compose import (
     registered,
 )
 from auto_hillclimb.core.errors import ClimbRefused
-from auto_hillclimb.core.types import ProposerBrief, UsageRow
+from auto_hillclimb.core.types import Climb, ProposerBrief, UsageRow
 from tests.support import make_climb
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "fake_climb.yaml"
@@ -251,6 +251,65 @@ class TestHermesTarget:
         )
         with pytest.raises(ClimbRefused, match="unknown target_options for hermes: python"):
             compose(climb)
+
+
+TERMINAL_BENCH_EXAMPLES = EXAMPLE.parent / "terminal_bench_hermes"
+
+
+class TestHermesInAContainer:
+    def test_given_the_examples_when_loaded_then_their_caps_come_to_less_than_four_dollars(
+        self,
+    ) -> None:
+        smoke = load_climb(TERMINAL_BENCH_EXAMPLES / "smoke.yaml")
+        calibrate = load_climb(TERMINAL_BENCH_EXAMPLES / "calibrate.yaml")
+        for climb in (smoke, calibrate):
+            assert (climb.target, climb.benchmark, climb.reward_id) == (
+                "hermes",
+                "terminal_bench",
+                "task_pass",
+            )
+            assert climb.target_options["runs_in"] == "container"
+            assert (climb.noise_reading, climb.control, climb.budget.concurrency) == (
+                "none",
+                False,
+                1,
+            )
+        assert (smoke.budget.cap_usd, calibrate.budget.cap_usd) == (0.30, 2.40)
+        assert calibrate.budget.cell_ceiling_usd == 0.60
+        assert calibrate.target_options["max_agent_cost_usd"] == 0.60
+        assert len(calibrate.benchmark_options["tasks"]) == 4  # type: ignore[arg-type]
+
+    def _climb(self, tmp_path: Path, **target_options: object) -> Climb:
+        return load_climb(TERMINAL_BENCH_EXAMPLES / "smoke.yaml").model_copy(
+            update={
+                "benchmark": "fake",
+                "benchmark_options": make_climb(tmp_path).benchmark_options,
+                "target_options": {"model": "claude-haiku-5-5", **target_options},
+            }
+        )
+
+    def test_given_runs_in_container_when_composed_then_no_host_environment_is_needed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        export = tmp_path / "export"
+        export.mkdir()
+        monkeypatch.setenv(HERMES_PYTHON_ENV, str(tmp_path / "nowhere" / "python"))
+        monkeypatch.setenv(HERMES_EXPORT_ENV, str(export))
+        target = compose(self._climb(tmp_path, runs_in="container")).target
+        assert isinstance(target, HermesTarget)
+
+    def test_given_runs_in_container_and_no_export_when_composed_then_it_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(HERMES_EXPORT_ENV, str(tmp_path / "nowhere"))
+        with pytest.raises(ClimbRefused, match="a run in a container copies it in"):
+            compose(self._climb(tmp_path, runs_in="container"))
+
+    def test_given_another_place_to_run_when_composed_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        with pytest.raises(ClimbRefused, match="runs_in is host or container"):
+            compose(self._climb(tmp_path, runs_in="vm"))
 
 
 class TestHermesSourceSurface:

@@ -10,6 +10,9 @@ The reference target adapter: the hermes agent (the public MIT project `NousRese
 - `source.py`: hermes source on the surface. The files a climb names under `hermes-src/`, the clone a source arm runs from, and hermes's own tests as the check of it.
 - `adapter.py`: `HermesTarget`. Builds a variant, lays out the throwaway home, runs the child, reads usage, renders the deliverable, writes `trace.jsonl`, removes everything.
 - `process.py`: the confined child: its own session, a deadline, the macOS sandbox profile, the guard scripts, the kill of the whole process tree.
+- `container.py`: the same turn inside a container a benchmark started: where the runtime, the source and the run's files are inside it, and the commands that put them there and start the driver.
+- `runtime/build_runtime.sh`: builds the Linux runtime (a relocatable Python and hermes's locked dependencies) into a Docker volume.
+- `usage.py`: the driver's records read into usage rows and facts.
 - `driver.py`: one hermes turn in-process. It is run by the hermes environment's interpreter and is never imported by this package. After the turn it reports what became of the iteration budget and which files the loop's modules were loaded from.
 
 ## The surface, and what is outside it
@@ -47,9 +50,46 @@ The driver reads these from the agent's own counters and transcript after the tu
 | `notice_shown` | a tool result of the turn carries a system notice about the iteration budget |
 | `final_call`, `final_call_tools` | the tools the model called after the request hermes adds when the budget runs out |
 | `first_write` | the model call, counted from one, that first called a file-writing tool |
+| `tool_calls` | every tool call of the turn, over all its model calls |
+| `time_notice_shown` | hermes showed its other notice, the one about the turn's wall-clock budget (it does so past 80% of the time the turn is given) |
+| `agent_timed_out`, `model_calls` | in a container: the run was cut off at the benchmark's time; the model responses counted |
 | `deliverable_written` | a file exists under `output/` when the run ends |
 
 The driver also reads the tokens of each model call off each response. When those add up to the store's totals, the run is priced call by call (`usage_rows: per_call` in the trace): a model priced by the length of each prompt cannot be priced from totals.
+
+## Inside a benchmark's container (`runs_in: container`)
+
+A benchmark may stage a case in a container instead of a folder (`CaseInput.environment`; Terminal-Bench does). With `target_options.runs_in: container` the agent runs inside that container and never on this machine, and a variant may then enable hermes's `terminal` toolset beside `file`. A target set up this way refuses a case that has no container, and a target that is not refuses a case that has one.
+
+| What | Where it comes from | Where it is in the container |
+|---|---|---|
+| Python 3.14 and hermes's locked dependencies | built once for Linux by `runtime/build_runtime.sh` into a named Docker volume, which the benchmark mounts read-only (`benchmark_options.volumes`) | `/opt/auto-hillclimb/runtime` |
+| hermes's source | the variant's own tree (the pristine export, or a source arm's clone), streamed in as a tar archive at the start of each run, without its tests, web site and desktop applications | `/opt/auto-hillclimb/run/src` |
+| `SOUL.md`, `config.yaml`, the task, the driver | the variant and this package, streamed in the same way | `/opt/auto-hillclimb/run/` |
+
+The driver is the same file, started by `docker exec` in the task's working directory. It puts the source on its own import path (`--source`), so nothing is set in the environment that the task's own programs would inherit. It reports which files the loop's modules were loaded from, and a run whose modules did not come from the copied source fails: a source arm's clone is what runs.
+
+The task's image is not changed and nothing of this machine is mounted read-write. The host environment under `~/.cache/auto-hillclimb/hermes-env` is not used for these runs: it is a macOS environment and cannot run in a Linux container.
+
+How a run ends: hermes is asked to end its own turn a minute before the time the benchmark gives an agent, and the driver is killed at that time. A run that is cut off there is not an error: it is returned with what it spent and `agent_timed_out: true`, and the benchmark marks the state it left. The cost ceiling is counted from the tokens the driver reports as each model response comes back.
+
+Approval prompts are switched off for these runs (`HERMES_YOLO_MODE`): there is nobody to answer one, and the container is the boundary.
+
+Building the runtime volume, once per hermes lock file (about 270 MB; four minutes, nearly all of it downloads). The volume's name ends in the first twelve characters of the SHA-256 of `uv.lock`, so a new lock file is a new volume:
+
+```
+CACHE=~/.cache/auto-hillclimb
+VOLUME=ahc-hermes-runtime-$(shasum -a 256 $CACHE/hermes-src/uv.lock | cut -c1-12)
+docker volume create --label auto-hillclimb=1 $VOLUME
+docker run --rm --label auto-hillclimb=1 --memory 2g \
+    -v $VOLUME:/opt/auto-hillclimb/runtime \
+    -v $CACHE/hermes-src/pyproject.toml:/lock/pyproject.toml:ro \
+    -v $CACHE/hermes-src/uv.lock:/lock/uv.lock:ro \
+    -v $PWD/src/auto_hillclimb/adapters/targets/hermes/runtime/build_runtime.sh:/build.sh:ro \
+    ghcr.io/astral-sh/uv:0.12.3-trixie-slim sh /build.sh
+```
+
+The build needs no key and reads none. It installs wheels only, so the runtime depends on the C library of whatever container it is mounted in and not on the builder's: any glibc image from Debian 11 or Ubuntu 20.04 on. An image built on musl (Alpine) cannot run it.
 
 ## How one case is run, and why not through `hermes chat`
 
@@ -97,4 +137,4 @@ About 210 MB. `AUTO_HILLCLIMB_HERMES_TEST_PYTHON` names another location. Never 
 
 ## Status
 
-M5: built; a baseline and one arm run live on one LAB task. Since then: hermes source on the surface, with hermes's own tests as the arm check, and the iteration-budget facts.
+M5: built; a baseline and one arm run live on one LAB task. Since then: hermes source on the surface, with hermes's own tests as the arm check, and the iteration-budget facts; and the run inside a benchmark's container, used live on Terminal-Bench 2.

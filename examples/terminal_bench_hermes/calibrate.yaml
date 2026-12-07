@@ -1,0 +1,44 @@
+# Calibration for an iteration-budget race on Terminal-Bench 2: the unchanged hermes agent on
+# Claude Haiku 5.5 on the four search tasks of the declared subset, once each, with no
+# iteration budget in play (`max_turns` 200). The report's columns say how many model calls
+# and tool calls each run took; the traces say how the work is spread over the calls. There
+# is no judge: each task's own tests mark it. Four scored cells and no arm.
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run auto-hillclimb run examples/terminal_bench_hermes/calibrate.yaml
+id: tb2-hermes-calibrate
+target: hermes
+benchmark: terminal_bench
+proposer: fake
+reward_id: task_pass
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home
+  root: home
+  include: [config.yaml]
+
+budget:
+  cap_usd: 2.40
+  max_rounds: 1
+  case_timeout_s: 960
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.60
+  cell_ceiling_usd: 0.60
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.60
+  runs_in: container
+
+benchmark_options:
+  tasks:
+    - cobol-modernization
+    - sqlite-db-truncate
+    - log-summary-date-ranges
+    - cancel-async-tasks
+  volumes:
+    - {name: ahc-hermes-runtime-e46a7b030a9b, target: /opt/auto-hillclimb/runtime}

@@ -35,6 +35,7 @@ from auto_hillclimb.core.errors import TargetError
 __all__ = [
     "ALLOWED_TOOLSETS",
     "CONFIG_FILE",
+    "CONTAINER_TOOLSETS",
     "MAX_TURNS",
     "PROVIDER",
     "REASONING_EFFORTS",
@@ -53,6 +54,9 @@ PROVIDER: Final = "anthropic"
 #: The toolsets a variant may enable. ``file`` is read, write, patch and search; ``todo`` is an
 #: in-memory list. Nothing here starts a process or reaches the network.
 ALLOWED_TOOLSETS: Final = frozenset({"file", "todo"})
+#: Allowed as well when the agent runs inside a container a benchmark started: ``terminal``
+#: runs commands, which on this machine no variant may do.
+CONTAINER_TOOLSETS: Final = frozenset({"terminal"})
 REASONING_EFFORTS: Final = frozenset({"none", "minimal", "low", "medium", "high"})
 MAX_TURNS: Final = 200
 _REQUIRED_AGENT_KEYS: Final = frozenset({"max_turns", "reasoning_effort"})
@@ -105,10 +109,11 @@ def _text(root: Path, name: str) -> str:
     return path.read_text("utf-8")
 
 
-def load_home(root: Path, *, model: str) -> HermesHome:
+def load_home(root: Path, *, model: str, container: bool = False) -> HermesHome:
     """Read the two surface files under ``root``. A file that is missing or malformed, or a
     ``config.yaml`` that says more than a variant may, is a `TargetError`: the variant cannot
-    be built."""
+    be built. ``container``: the agent runs inside a benchmark's container, where the
+    ``terminal`` toolset is allowed too."""
     soul = _text(root, SOUL_FILE).strip()
     if not soul:
         raise TargetError(f"{SOUL_FILE} is empty")
@@ -141,11 +146,12 @@ def load_home(root: Path, *, model: str) -> HermesHome:
         raise TargetError(
             f"{CONFIG_FILE}: platform_toolsets must be exactly `cli: [<toolset>, ...]`"
         )
-    refused = sorted(set(names) - ALLOWED_TOOLSETS)
+    allowed = ALLOWED_TOOLSETS | (CONTAINER_TOOLSETS if container else frozenset())
+    refused = sorted(set(names) - allowed)
     if refused or "file" not in names:
         raise TargetError(
             f"{CONFIG_FILE}: the toolsets must include file and may add only "
-            f"{', '.join(sorted(ALLOWED_TOOLSETS - {'file'}))}"
+            f"{', '.join(sorted(allowed - {'file'}))}"
             + (f"; refused: {', '.join(refused)}" if refused else "")
         )
     agent = config.get("agent")

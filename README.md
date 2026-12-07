@@ -175,6 +175,32 @@ prints an estimate first and makes no call when the estimate is over its cap. Fi
 this adapter are not comparable with published LAB figures: one judge instead of an averaged
 pair, a different `.docx` reader, and no reader for `.xlsx`, `.pptx` or `.pdf` deliverables.
 
+## The Terminal-Bench 2 benchmark adapter
+
+Terminal-Bench 2 (`harbor-framework/terminal-bench-2`, Apache-2.0) is a set of multi-step
+terminal tasks, each with a Dockerfile, an instruction and its own tests. There is no judge:
+the task's tests write a reward of 1 or 0, and the reward `task_pass` is that verdict.
+
+```
+uv run auto-hillclimb bench fetch terminal-bench
+uv run auto-hillclimb bench check terminal-bench --tasks sqlite-db-truncate
+```
+
+A case is a container: the adapter builds the task's image from its own Dockerfile for this
+machine's architecture, starts it with the task's processor and memory limits, and hands the
+target the container (`CaseInput.environment`). The target runs its agent inside; the adapter
+then runs the task's tests there the way the benchmark's own runner does, reads the reward,
+and removes the container. `bench check` proves a task's scorer with no agent and no model
+call: the task's own solution must be marked a pass and an untouched container a fail.
+
+Everything the adapter starts carries the label `auto-hillclimb=1`, has a memory limit and a
+lifetime, and mounts no folder of this machine. The hermes target runs inside these
+containers with `target_options.runs_in: container`; `examples/terminal_bench_hermes/` holds
+a smoke and a calibration declaration, and the hermes target's notes say how its Linux
+runtime is built. Figures from this adapter are not comparable with published Terminal-Bench
+figures: the images are rebuilt here, not the ones the authors published (those are for
+amd64 only), and only a declared subset of tasks is run.
+
 ## The spend cap
 
 One guard holds the cap. Before a cell or a proposer call starts it reserves what the call is
@@ -195,7 +221,8 @@ src/auto_hillclimb/
   engine/      the state machine, the arm check, the evaluation choke point
   strategies/  the race
   services/    budget, metering, ledger, sandbox, report
-  adapters/    targets (fake, hermes), benchmarks (fake, lab), proposers (fake, claude_code),
+  adapters/    targets (fake, hermes), benchmarks (fake, lab, terminal_bench), proposers (fake,
+               claude_code, replay),
                common (what more than one adapter needs)
   modes/       workflow
   api/         the command line and the composition root
@@ -211,9 +238,11 @@ The rule and the invariants are in `CLAUDE.md`; each folder has its own notes.
   nothing is promoted. A climb reports; a person decides.
 - **Other topologies.** Only the race. No line, archive, frontier or arms race.
 - **Red and blue routes.** Only the capabilities route is run. No attack cases, no defences.
-- **A container sandbox.** The hermes child is confined by a macOS sandbox profile. That is
-  not a container, and on another operating system the hermes child is not confined at all.
-- **Other adapters.** One real target here, one real benchmark, one real proposer.
+- **A container sandbox for every benchmark.** On Terminal-Bench the hermes agent runs
+  inside each task's container. On LAB the hermes child runs on this machine, confined by a
+  macOS sandbox profile; that is not a container, and on another operating system that child
+  is not confined at all.
+- **Other adapters.** One real target here, two real benchmarks, one real proposer.
 - **Promotion.** There is no `promote`: a winning arm is named in the report and nothing
   else happens.
 - **A result.** The live runs used one task and one trial. That is a reading of the

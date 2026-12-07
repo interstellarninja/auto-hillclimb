@@ -1,0 +1,45 @@
+# A live smoke of hermes inside a Terminal-Bench 2 task container, for a few cents: the
+# unchanged agent on one task, once. It checks what no stand-in can: that the task's image
+# builds and starts, that hermes runs inside it from the runtime volume and a copy of its
+# source, that the task's own tests mark the state it leaves, and that everything is removed.
+# One scored cell: the proposer is the scripted one with an empty script.
+#
+# Before it: `auto-hillclimb bench fetch terminal-bench`, and the runtime volume built as the
+# hermes target's notes say (its name ends in the first twelve characters of the SHA-256 of
+# hermes's uv.lock).
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run auto-hillclimb run examples/terminal_bench_hermes/smoke.yaml
+id: tb2-hermes-smoke
+target: hermes
+benchmark: terminal_bench
+proposer: fake
+reward_id: task_pass
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home
+  root: home
+  include: [config.yaml]
+
+budget:
+  cap_usd: 0.30
+  max_rounds: 1
+  # The task gives the agent 900 seconds; the rest is for copying hermes in.
+  case_timeout_s: 960
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.20
+  cell_ceiling_usd: 0.25
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.25
+  runs_in: container
+
+benchmark_options:
+  tasks: [sqlite-db-truncate]
+  volumes:
+    - {name: ahc-hermes-runtime-e46a7b030a9b, target: /opt/auto-hillclimb/runtime}

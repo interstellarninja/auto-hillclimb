@@ -30,24 +30,39 @@ never written to the home, the case folder, the trace or the variant.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
 import shutil
 import sqlite3
 import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, Literal
 
 from pydantic import JsonValue
 
+from auto_hillclimb.adapters.common.docker import Docker
 from auto_hillclimb.adapters.common.docx import write_docx
 from auto_hillclimb.adapters.common.trace import (
     REDACTED,
     TRACE_FILE,
     TraceWriter,
     environment_secrets,
+)
+from auto_hillclimb.adapters.targets.hermes.container import (
+    RUN_DIR,
+    RUNTIME_DIR,
+    SOURCE_EXCLUDE,
+    SOURCE_IN,
+    docker_environment,
+    driver_command,
+    kill_command,
+    run_files,
+    runtime_check_command,
+    unpack_command,
 )
 from auto_hillclimb.adapters.targets.hermes.process import (
     SANDBOX_EXEC,
@@ -69,11 +84,16 @@ from auto_hillclimb.adapters.targets.hermes.source import (
     source_includes,
 )
 from auto_hillclimb.adapters.targets.hermes.surface import SURFACE_FILES, HermesHome, load_home
+from auto_hillclimb.adapters.targets.hermes.usage import budget_facts, call_row
+from auto_hillclimb.adapters.targets.hermes.usage import count as _int
+from auto_hillclimb.adapters.targets.hermes.usage import per_call as _per_call
+from auto_hillclimb.adapters.targets.hermes.usage import totals as _totals
 from auto_hillclimb.core.errors import ArmRefused, TargetError
 from auto_hillclimb.core.ports import Meter
 from auto_hillclimb.core.types import (
     Arm,
     CaseInput,
+    Environment,
     Limits,
     RunOutcome,
     Surface,
@@ -111,6 +131,8 @@ _BUDGET_MARGIN: Final = 0.1
 _BUDGET_MARGIN_MAX_S: Final = 60.0
 _KILL_MARGIN_S: Final = 5.0
 _ZIP_MAGIC: Final = b"PK\x03\x04"
+_SETUP_STEP_S: Final = 60.0
+_SOURCE_COPY_S: Final = 300.0
 
 _DOCX_NOTE: Final = (
     "Your file tools write text only. For a deliverable whose name ends in .docx, write its "
@@ -146,10 +168,6 @@ def _strings(items: Sequence[str]) -> list[JsonValue]:
     return list(items)
 
 
-def _int(value: object) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
-
-
 def state_db_usage(home: Path) -> tuple[UsageRow, ...]:
     """The model calls hermes recorded in ``<home>/state.db``, one row per model. Empty when
     there is no store yet or it cannot be read."""
@@ -180,37 +198,6 @@ def state_db_usage(home: Path) -> tuple[UsageRow, ...]:
     )
 
 
-def _totals(rows: Sequence[UsageRow]) -> dict[str, JsonValue]:
-    return {
-        "input_tokens": sum(r.input_tokens for r in rows),
-        "output_tokens": sum(r.output_tokens for r in rows),
-        "cache_read_tokens": sum(r.cached_input_tokens for r in rows),
-        "cache_write_tokens": sum(r.cache_write_tokens for r in rows),
-    }
-
-
-def _per_call(calls: object, totals: Sequence[UsageRow]) -> tuple[UsageRow, ...]:
-    """One usage row per model call, from what the driver read off each response. Used only
-    when there is one model and the calls account for at least its totals; otherwise empty,
-    and the totals stand. The calls can come to more than the totals: hermes's store does
-    not count the summary call it makes when the iteration budget runs out."""
-    if not isinstance(calls, list) or not calls or len(totals) != 1:
-        return ()
-    rows = tuple(
-        UsageRow(
-            model=totals[0].model,
-            input_tokens=_int(call.get("input_tokens")),
-            output_tokens=_int(call.get("output_tokens")),
-            cached_input_tokens=_int(call.get("cache_read_tokens")),
-            cache_write_tokens=_int(call.get("cache_write_tokens")),
-        )
-        for call in calls
-        if isinstance(call, dict)
-    )
-    seen, stored = _totals(rows), _totals(totals)
-    return rows if all(_int(seen[key]) >= _int(stored[key]) for key in stored) else ()
-
-
 class HermesTarget:
     def __init__(
         self,
@@ -232,6 +219,7 @@ class HermesTarget:
         source_tests: Sequence[str] = (),
         reference_files: Sequence[str] = (),
         source_tests_timeout_s: float = 900.0,
+        container: bool = False,
     ) -> None:
         """
         Args:
@@ -250,6 +238,9 @@ class HermesTarget:
                 hermes source.
             source_tests: The hermes test files every source arm must keep passing.
             reference_files: Hermes files copied into the variant for a proposer to read.
+            container: The agent runs inside the container a benchmark stages each case in
+                (`CaseInput.environment`) and never on this machine. Only then may a
+                variant enable the ``terminal`` toolset.
         """
         self._surface = surface
         self._meter = meter
@@ -268,6 +259,7 @@ class HermesTarget:
         self._source_tests = tuple(source_tests)
         self._reference_files = tuple(reference_files)
         self._source_tests_timeout_s = source_tests_timeout_s
+        self._container = container
 
     def surface(self) -> Surface:
         return self._surface
@@ -290,7 +282,7 @@ class HermesTarget:
             for change in arm.files:
                 if change.content is not None:
                     (dest / change.path).write_text(change.content, "utf-8")
-        home = load_home(dest, model=self._model)
+        home = load_home(dest, model=self._model, container=self._container)
         handle = {"fingerprint": home.fingerprint}
         changed = changed_source(dest, self._export(), sources) if sources else {}
         if changed:
@@ -459,11 +451,25 @@ class HermesTarget:
         )
 
     async def run_case(self, variant: Variant, case: CaseInput, limits: Limits) -> RunOutcome:
-        files: HermesHome = load_home(Path(variant.root), model=self._model)
+        files: HermesHome = load_home(
+            Path(variant.root), model=self._model, container=self._container
+        )
         environ = os.environ if self._environ is None else self._environ
         key = environ.get(self._key_env, "")
         if len(key) < _MIN_SECRET_CHARS:
             raise TargetError(f"{self._key_env} is not set: the hermes agent has no provider key")
+        if self._container:
+            if case.environment is None:
+                raise TargetError(
+                    "this target was set up to run inside a benchmark's container "
+                    "(runs_in: container) and the case was staged without one"
+                )
+            return await self._run_in_container(variant, case, limits, files, case.environment)
+        if case.environment is not None:
+            raise TargetError(
+                "the benchmark staged this case in a container: the hermes target runs "
+                "there only when target_options.runs_in is container"
+            )
         workdir = Path(case.workdir).resolve()
         (workdir / OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
         confined = self._confined()
@@ -510,28 +516,6 @@ class HermesTarget:
                 },
             )
 
-            def on_line(line: str) -> None:
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    record = None
-                if not isinstance(record, dict) or not isinstance(record.get("type"), str):
-                    if line.strip():
-                        trace.write("stdout", {"text": line})
-                    return
-                kind = record.pop("type")
-                record.pop("timestamp", None)
-                if kind == "text":
-                    answer.append(str(record.get("text", "")))
-                    return
-                if answer and kind in ("tool_use", "result"):
-                    trace.write("text", {"text": "".join(answer)})
-                    if kind == "tool_use":
-                        answer.clear()
-                if kind in ("result", "usage", "budget", "modules", "calls"):
-                    records[kind] = record
-                trace.write(kind, record)
-
             def over_ceiling() -> str:
                 if ceiling is None:
                     return ""
@@ -543,7 +527,7 @@ class HermesTarget:
                 cwd=workdir,
                 env=self._child_env(root, key, clone),
                 timeout_s=deadline_s,
-                on_line=on_line,
+                on_line=self._line_reader(trace, answer, records),
                 watch=over_ceiling,
                 watch_every_s=self._watch_every_s,
                 marker=str(root),
@@ -650,28 +634,232 @@ class HermesTarget:
             facts=facts,
         )
 
+    def _set_up_container(
+        self, docker: Docker, container: str, files: HermesHome, task: str, source: Path
+    ) -> None:
+        """Copy the run's files and the variant's hermes source into the container."""
+        if not docker.run(runtime_check_command(container), timeout_s=_SETUP_STEP_S).ok:
+            raise TargetError(
+                f"the container has no hermes runtime at {RUNTIME_DIR}: build the runtime "
+                "volume and name it in the benchmark's volumes, as the hermes target's "
+                "notes say"
+            )
+        laid = docker.run(
+            unpack_command(container, RUN_DIR),
+            timeout_s=_SETUP_STEP_S,
+            stdin=run_files(files.soul + "\n", files.config_text, task, self._driver),
+        )
+        if not laid.ok:
+            raise TargetError(f"the run's files could not be copied in: {laid.tail[:300]}")
+        copied = docker.stream_in(
+            unpack_command(container, SOURCE_IN),
+            source,
+            exclude=SOURCE_EXCLUDE,
+            timeout_s=_SOURCE_COPY_S,
+        )
+        if not copied.ok:
+            raise TargetError(f"hermes's source could not be copied in: {copied.tail[:300]}")
+
+    async def _run_in_container(
+        self,
+        variant: Variant,
+        case: CaseInput,
+        limits: Limits,
+        files: HermesHome,
+        environment: Environment,
+    ) -> RunOutcome:
+        """One turn inside the benchmark's container (`container.py`). The run ends at the
+        time the benchmark gives an agent; a run that is cut off there is still returned,
+        with what it spent, so that the benchmark marks the state it left."""
+        environ = os.environ if self._environ is None else self._environ
+        key = environ.get(self._key_env, "")
+        clone = Path(variant.handle["source"]) if variant.handle.get("source") else None
+        source = clone if clone is not None else self._export()
+        if not source.is_dir():
+            raise TargetError(f"the variant's hermes source is gone: {source.name}")
+        container = environment.container
+        workdir = Path(case.workdir).resolve()
+        workdir.mkdir(parents=True, exist_ok=True)
+        ceiling = self._ceiling(limits)
+        deadline_s = max(limits.timeout_s - _KILL_MARGIN_S, 1.0)
+        if environment.agent_timeout_s is not None:
+            deadline_s = min(deadline_s, environment.agent_timeout_s)
+        budget_s = deadline_s - min(deadline_s * _BUDGET_MARGIN, _BUDGET_MARGIN_MAX_S)
+        task = "\n\n".join(part for part in (case.prompt, case.context) if part)
+        secrets = environment_secrets(environ, also=(key,))
+        trace = TraceWriter(workdir / TRACE_FILE, secrets)
+        docker = Docker(environ)
+        answer: list[str] = []
+        records: dict[str, dict[str, Any]] = {}
+        live: list[UsageRow] = []
+        exit_: ChildExit | None = None
+        setup_s = 0.0
+        try:
+            trace.write(
+                "run",
+                {
+                    "arm": variant.arm_id,
+                    "case": case.case_id,
+                    "trial": case.trial,
+                    "fingerprint": files.fingerprint,
+                    "model": self._model,
+                    "toolsets": list(files.toolsets),
+                    "max_turns": files.max_turns,
+                    "reasoning_effort": files.reasoning_effort,
+                    "budget_settings": dict(files.budget_settings),
+                    "source": "variant" if clone is not None else "export",
+                    "source_fingerprint": variant.handle.get("source_fingerprint", ""),
+                    "source_checks": variant.handle.get("checks", ""),
+                    "run_budget_s": round(budget_s, 3),
+                    "deadline_s": round(deadline_s, 3),
+                    "agent_timeout_s": environment.agent_timeout_s,
+                    "cost_ceiling_usd": ceiling,
+                    "sandbox": "container",
+                    "container": container,
+                    "container_workdir": environment.workdir,
+                    "system": files.soul,
+                    "task": task,
+                },
+            )
+            began = time.monotonic()
+            await asyncio.to_thread(self._set_up_container, docker, container, files, task, source)
+            setup_s = round(time.monotonic() - began, 3)
+            trace.write("setup", {"seconds": setup_s})
+
+            def on_call(record: Mapping[str, Any]) -> None:
+                live.append(call_row(self._model, record))
+
+            def over_ceiling() -> str:
+                if ceiling is None:
+                    return ""
+                spent = self._meter.cost(live)
+                return f"cost_ceiling: {spent:.4f} of {ceiling:.4f} USD" if spent > ceiling else ""
+
+            exit_ = await run_child(
+                driver_command(container, environment.workdir, budget_s, self._key_env),
+                cwd=workdir,
+                env=docker_environment(environ, self._key_env, key),
+                timeout_s=deadline_s,
+                on_line=self._line_reader(trace, answer, records, on_call),
+                watch=over_ceiling,
+                watch_every_s=self._watch_every_s,
+            )
+        finally:
+            # Ending the Docker command does not end the process inside the container.
+            docker.run(kill_command(container), timeout_s=_SETUP_STEP_S)
+            if exit_ is None:
+                trace.write("outcome", {"stop": "cancelled"})
+                trace.close()
+        error = ""
+        try:
+            reported = records.get("usage", {})
+            calls = records.get("calls", {}).get("calls")
+            usage = (
+                tuple(call_row(self._model, call) for call in calls if isinstance(call, dict))
+                if isinstance(calls, list)
+                else tuple(live)
+            )
+            totals = _totals(usage)
+            result = records.get("result", {})
+            loaded = records.get("modules", {}).get("files")
+            strays = (
+                sorted(n for n, where in loaded.items() if not str(where).startswith(SOURCE_IN))
+                if isinstance(loaded, dict)
+                else []
+            )
+            facts: dict[str, JsonValue] = {
+                **budget_facts(records.get("budget", {}), files.max_turns),
+                "agent_timed_out": exit_.timed_out,
+                "model_calls": len(usage),
+            }
+            if strays or (exit_.returncode == 0 and not loaded):
+                error = "the variant's source was not what ran: " + (
+                    ", ".join(strays) or "the driver did not say which modules it loaded"
+                )
+            elif exit_.timed_out or exit_.stopped:
+                error = ""
+            elif not result:
+                error = f"hermes ended (status {exit_.returncode}) without a result record"
+            elif result.get("error") or result.get("exit_code"):
+                error = f"hermes reported: {str(result.get('error') or 'a failed turn')[:300]}"
+            if exit_.stderr_tail and (error or exit_.returncode):
+                trace.write("stderr", {"tail": list(exit_.stderr_tail)})
+            trace.write(
+                "outcome",
+                {
+                    "stop": exit_.stopped or ("timeout" if exit_.timed_out else "ended"),
+                    "error": error,
+                    "returncode": exit_.returncode,
+                    "api_calls": _int(reported.get("api_calls")),
+                    "turn_exit_reason": str(reported.get("turn_exit_reason") or ""),
+                    "usage": [row.model_dump(mode="json") for row in usage],
+                    "usage_source": "calls" if isinstance(calls, list) else "live calls",
+                    "usage_rows": "per_call",
+                    "reported_totals": {name: _int(reported.get(name)) for name in totals},
+                    "usage_agrees": bool(reported)
+                    and all(
+                        _int(value) >= _int(reported.get(name)) for name, value in totals.items()
+                    ),
+                    "cost_usd": self._meter.cost(usage),
+                    "hermes_estimated_cost_usd": reported.get("estimated_cost_usd"),
+                    "facts": facts,
+                    "setup_s": setup_s,
+                },
+            )
+        finally:
+            trace.close()
+        if error:
+            raise TargetError(error)
+        return RunOutcome(
+            output="".join(answer).strip() or str(records.get("result", {}).get("text", "")),
+            usage=usage,
+            trace_path=str(trace.path),
+            facts=facts,
+        )
+
+    @staticmethod
+    def _line_reader(
+        trace: TraceWriter,
+        answer: list[str],
+        records: dict[str, dict[str, Any]],
+        on_call: Callable[[Mapping[str, Any]], None] | None = None,
+    ) -> Callable[[str], None]:
+        """Reads the driver's output a line at a time: every record goes to the trace, the
+        answer's pieces are joined, and the closing records are kept by kind."""
+
+        def on_line(line: str) -> None:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                record = None
+            if not isinstance(record, dict) or not isinstance(record.get("type"), str):
+                if line.strip():
+                    trace.write("stdout", {"text": line})
+                return
+            kind = record.pop("type")
+            record.pop("timestamp", None)
+            if kind == "text":
+                answer.append(str(record.get("text", "")))
+                return
+            if answer and kind in ("tool_use", "result"):
+                trace.write("text", {"text": "".join(answer)})
+                if kind == "tool_use":
+                    answer.clear()
+            if kind in ("result", "usage", "budget", "modules", "calls"):
+                records[kind] = record
+            if kind == "call" and on_call is not None:
+                on_call(record)
+            trace.write(kind, record)
+
+        return on_line
+
     @staticmethod
     def _facts(
         budget: Mapping[str, Any], files: HermesHome, written: Sequence[str]
     ) -> dict[str, JsonValue]:
         """The run's observed facts: the driver's reading of the iteration budget, and whether
         a deliverable file exists. A driver that said nothing leaves the budget facts out."""
-        facts: dict[str, JsonValue] = {"deliverable_written": bool(written)}
-        if not budget:
-            return facts
-        tools = budget.get("final_call_tools")
-        facts.update(
-            {
-                "iterations": _int(budget.get("iterations")),
-                "max_turns": files.max_turns,
-                "budget_reached": bool(budget.get("budget_reached")),
-                "notice_shown": bool(budget.get("notice_shown")),
-                "final_call": bool(budget.get("final_call")),
-                "final_call_tools": [str(t) for t in tools] if isinstance(tools, list) else [],
-                "first_write": _int(budget.get("first_write_call")) or None,
-            }
-        )
-        return facts
+        return {"deliverable_written": bool(written), **budget_facts(budget, files.max_turns)}
 
     async def close(self, variant: Variant) -> None:
         with contextlib.suppress(OSError):

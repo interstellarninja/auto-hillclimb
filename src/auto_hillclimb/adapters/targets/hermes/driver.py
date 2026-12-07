@@ -2,10 +2,12 @@
 interpreter, never imported by this package.
 
     <hermes-env>/bin/python driver.py --task-file F --cwd D [--run-budget-s S]
+                                      [--source DIR] [--pid-file F]
     env    HERMES_HOME        the throwaway home (SOUL.md, config.yaml, skills/)
            ANTHROPIC_API_KEY  the provider key; read from the environment, never from a file
     stdout one JSON object per line: hermes's own stream records (``system``, ``text``,
-           ``tool_use``, ``tool_result``, ``result``), then one ``usage`` record, one
+           ``tool_use``, ``tool_result``, ``result``), a ``call`` record as each model
+           response comes back (its tokens), then one ``usage`` record, one
            ``budget`` record (what became of the iteration budget, read from the agent and
            its transcript), one ``calls`` record (the tokens of each model call, read from
            each response as it came back) and one ``modules`` record (which files the loop
@@ -85,14 +87,16 @@ class CallRecorder:
         if usage is None or key in self._seen:
             return
         self._seen.add(key)
-        self.calls.append(
-            {
-                "input_tokens": _count(getattr(usage, "input_tokens", 0)),
-                "output_tokens": _count(getattr(usage, "output_tokens", 0)),
-                "cache_read_tokens": _count(getattr(usage, "cache_read_input_tokens", 0)),
-                "cache_write_tokens": _count(getattr(usage, "cache_creation_input_tokens", 0)),
-            }
-        )
+        call = {
+            "input_tokens": _count(getattr(usage, "input_tokens", 0)),
+            "output_tokens": _count(getattr(usage, "output_tokens", 0)),
+            "cache_read_tokens": _count(getattr(usage, "cache_read_input_tokens", 0)),
+            "cache_write_tokens": _count(getattr(usage, "cache_creation_input_tokens", 0)),
+        }
+        self.calls.append(call)
+        # As it happens, so that whoever started this process can count the spend of a
+        # run that is still going, or of one that never reaches its end.
+        _emit({"type": "call", "n": len(self.calls), **call})
 
     def attach(self, agent: Any) -> None:
         """Wrap the agent's two model-call methods. One may call the other: a response is
@@ -167,6 +171,8 @@ def budget_record(agent: Any, result: dict[str, Any]) -> dict[str, Any]:
         if notices
         else "",
         "notice_flag": bool(getattr(agent, "_iteration_budget_warning_injected", False)),
+        # hermes's other notice: the one about the wall-clock budget of the turn.
+        "time_notice_shown": bool(getattr(agent, "_run_budget_wrapup_injected", False)),
         "budget_request": _text_of(rows[after_at].get("content"))[:TEXT_KEPT]
         if after_at is not None
         else "",
@@ -195,7 +201,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--task-file", type=Path, required=True)
     parser.add_argument("--cwd", type=Path, required=True)
     parser.add_argument("--run-budget-s", type=float, default=None)
+    parser.add_argument("--source", type=Path, default=None)
+    parser.add_argument("--pid-file", type=Path, default=None)
     args = parser.parse_args(argv)
+    if args.pid_file is not None:
+        args.pid_file.write_text(str(os.getpid()), "utf-8")
+    if args.source is not None:
+        # On this process's import path only: an environment variable would also reach the
+        # programs the agent runs.
+        sys.path.insert(0, str(args.source.resolve()))
     task = args.task_file.read_text("utf-8")
     cwd = str(args.cwd.resolve())
     os.chdir(cwd)

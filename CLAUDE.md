@@ -82,6 +82,13 @@ interrupted climb and an uninterrupted one write the same ledger.
   arm is recorded as refused and never run. What a passed check found is the row's `checks`.
 - A target may report facts about a run (`RunOutcome.facts`): counts and yes-or-no readings
   taken from the run itself. The report prints them as columns, one line per run.
+- A benchmark may stage a case in a container instead of a folder (`CaseInput.environment`):
+  it starts the container in `stage`, runs the task's own tests in it in `score`, and removes
+  it in `release`, which the runner calls for every staged case, after a crash, a timeout or
+  a cancellation too. The target runs its agent inside. What both need of the Docker command
+  line is in `adapters/common/docker.py`: every container is labelled, limited in memory and
+  lifetime, and mounts no folder of this machine; no command is given a credential.
+- A test that needs a Docker daemon is marked `docker` and skipped when there is none.
 - The owner's part in a round: `run --review` pauses once a round's arms are built and before
   any is run; `run --refuse ARM=REASON` refuses an arm after reading its diff (kept in the
   state); `run --last-round N` ends the climb after round N. `judge_reasons: false` keeps the

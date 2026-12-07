@@ -2,7 +2,10 @@
 
     target: hermes     target_options: {model: ..., max_agent_cost_usd: ..., sandbox: auto,
                                         source_tests: [tests/...], reference_files: [...],
-                                        source_tests_timeout_s: 900}
+                                        source_tests_timeout_s: 900, runs_in: host}
+
+``runs_in: container`` is for a benchmark that stages each case in a container: the agent
+runs inside it, never on this machine, and may then use hermes's ``terminal`` toolset.
 
 ``source_tests`` are the hermes test files run against every arm that changes hermes source
 (a surface entry under ``hermes-src/``); ``reference_files`` are hermes files copied into the
@@ -80,6 +83,7 @@ def create(climb: Climb, meter: Meter) -> HermesTarget:
             "source_tests",
             "reference_files",
             "source_tests_timeout_s",
+            "runs_in",
         ),
         "target_options for hermes",
     )
@@ -107,8 +111,17 @@ def create(climb: Climb, meter: Meter) -> HermesTarget:
     sandbox = options.get("sandbox", "auto")
     if sandbox not in ("auto", "seatbelt", "none"):
         raise ClimbRefused("target_options.sandbox is auto, seatbelt or none")
+    runs_in = options.get("runs_in", "host")
+    if runs_in not in ("host", "container"):
+        raise ClimbRefused("target_options.runs_in is host or container")
+    in_container = runs_in == "container"
     python, export = hermes_paths()
-    if not python.is_file():
+    if in_container and not export.is_dir():
+        raise ClimbRefused(
+            f"no export of hermes's source at {export}: a run in a container copies it in; "
+            f"set {HERMES_EXPORT_ENV}"
+        )
+    if not in_container and not python.is_file():
         raise ClimbRefused(
             f"no hermes environment at {python}: install it as the hermes target's notes say, "
             f"or set {HERMES_PYTHON_ENV}"
@@ -138,4 +151,5 @@ def create(climb: Climb, meter: Meter) -> HermesTarget:
         source_tests=source_tests,
         reference_files=reference_files,
         source_tests_timeout_s=900.0 if timeout is None else timeout,
+        container=in_container,
     )
