@@ -4,7 +4,7 @@ is promoted."""
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from auto_hillclimb.core.errors import ClimbRefused
@@ -43,9 +43,14 @@ async def run_workflow(
     meter: Meter,
     clock: Callable[[], float] = time.monotonic,
     max_new_cells: int | None = None,
+    review: bool = False,
+    owner_refusals: Mapping[str, str] | None = None,
+    last_round: int | None = None,
 ) -> Terminal:
     """Run ``climb`` in ``run_dir``, resuming whatever is already recorded there. With
-    ``max_new_cells`` the run raises `ClimbPaused` once that many cells have been run."""
+    ``max_new_cells`` the run raises `ClimbPaused` once that many cells have been run; with
+    ``review``, once a round's arms are built and before any is run. ``owner_refusals`` and
+    ``last_round`` are the owner's two decisions after a review (`ClimbMachine`)."""
     ledger = FileLedger(run_dir)
     gate = BudgetGuard(
         cap_usd=climb.budget.cap_usd,
@@ -71,5 +76,8 @@ async def run_workflow(
         meter=meter,
         clock=clock,
         max_new_cells=max_new_cells,
+        review=review,
+        owner_refusals=owner_refusals,
+        last_round=last_round,
     )
     return await machine.run()

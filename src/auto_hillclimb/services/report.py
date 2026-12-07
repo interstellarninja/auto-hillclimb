@@ -15,7 +15,7 @@ from auto_hillclimb.core.types import (
 )
 from auto_hillclimb.services.ledger import FileLedger
 
-__all__ = ["compare_runs", "paired_difference", "render_report", "report_run"]
+__all__ = ["compare_runs", "paired_difference", "render_report", "report_run", "run_table"]
 
 
 def paired_difference(
@@ -42,6 +42,42 @@ def _table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str]:
         "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
         for row in (header, *rows)
     ]
+
+
+def _fact(value: object) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        return ",".join(str(item) for item in value) or "none"
+    return str(value) if value != "" else "none"
+
+
+def run_table(results: Sequence[CaseResult]) -> list[str]:
+    """One line per run, with what the target observed about it (`CaseResult.facts`) as
+    columns of their own. Empty when no run reported a fact."""
+    names: list[str] = []
+    for result in results:
+        names += [name for name in result.facts if name not in names]
+    if not names:
+        return []
+    table = [
+        [
+            r.arm_id,
+            r.case_id.rsplit("/", 1)[-1],
+            str(r.trial),
+            r.split,
+            *[_fact(r.facts.get(name)) for name in names],
+            f"{sum(1 for c in r.criteria if c.verdict == 'pass')}/{len(r.criteria)}",
+            f"{r.cost_usd:.4f}",
+            f"{r.wall_time_s:.0f}",
+            r.status,
+        ]
+        for r in results
+    ]
+    header = ("arm", "case", "trial", "split", *names, "criteria", "cost $", "wall s", "status")
+    return ["", "runs (what the target observed, one line per run):", *_table(header, table)]
 
 
 def render_report(
@@ -72,6 +108,8 @@ def render_report(
     held_out = {r.arm_id for r in rows if r.stage == "finalise"}
     development = [r for r in results if r.split != "held_out"]
     table: list[list[str]] = []
+    # The column is there only when a target checked an arm of its own accord.
+    checked = any(row.checks for row in rows)
     for row in rows:
         if row.stage == "finalise":
             continue
@@ -88,6 +126,7 @@ def render_report(
                 "-" if paired is None or row.arm_id == BASE_ARM_ID else f"{paired[0]:+.4f}",
                 f"{row.criteria_passed}/{row.criteria_total}",
                 f"{row.cost_usd:.4f}",
+                *([row.checks or "-"] if checked else []),
                 row.reason or row.changes,
             ]
         )
@@ -103,6 +142,7 @@ def render_report(
             "vs base",
             "criteria",
             "cost $",
+            *(["checks"] if checked else []),
             "note",
         ),
         table,
@@ -140,6 +180,7 @@ def render_report(
                 if r.stage == "finalise"
             ],
         )
+    lines += run_table(results)
     return "\n".join(lines) + "\n"
 
 

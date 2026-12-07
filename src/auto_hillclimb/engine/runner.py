@@ -194,6 +194,7 @@ class Runner:
             wall_time_s=round(self._clock() - started, 3),
             trace_path=outcome.trace_path if outcome else None,
             error=error,
+            facts=outcome.facts if outcome else {},
         )
         if result.cost_usd > ceiling + _EPSILON:
             result = result.model_copy(update={"over_ceiling": True})

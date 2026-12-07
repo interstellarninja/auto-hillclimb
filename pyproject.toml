@@ -39,6 +39,7 @@ lab = "auto_hillclimb.adapters.benchmarks.lab.factory:create"
 [project.entry-points."auto_hillclimb.proposers"]
 fake = "auto_hillclimb.adapters.proposers.fake:create"
 claude_code = "auto_hillclimb.adapters.proposers.claude_code:create"
+replay = "auto_hillclimb.adapters.proposers.replay:create"
 
 [build-system]
 requires = ["hatchling"]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
@@ -158,6 +158,9 @@ async def run_climb(
     benchmark: BenchmarkAdapter | None = None,
     proposer: Proposer | None = None,
     max_new_cells: int | None = None,
+    review: bool = False,
+    owner_refusals: Mapping[str, str] | None = None,
+    last_round: int | None = None,
 ) -> Terminal:
     return await run_workflow(
         climb,
@@ -168,6 +171,9 @@ async def run_climb(
         meter=METER,
         clock=clock,
         max_new_cells=max_new_cells,
+        review=review,
+        owner_refusals=owner_refusals,
+        last_round=last_round,
     )
 
 

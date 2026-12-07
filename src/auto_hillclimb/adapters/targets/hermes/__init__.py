@@ -10,9 +10,12 @@ from auto_hillclimb.adapters.targets.hermes.adapter import (
 from auto_hillclimb.adapters.targets.hermes.factory import (
     HERMES_EXPORT_ENV,
     HERMES_PYTHON_ENV,
+    HERMES_TEST_PYTHON_ENV,
     create,
     hermes_paths,
+    hermes_test_python,
 )
+from auto_hillclimb.adapters.targets.hermes.source import REFERENCE_DIR, SOURCE_DIR
 from auto_hillclimb.adapters.targets.hermes.surface import (
     CONFIG_FILE,
     SOUL_FILE,
@@ -27,14 +30,18 @@ __all__ = [
     "DRIVER_PATH",
     "HERMES_EXPORT_ENV",
     "HERMES_PYTHON_ENV",
+    "HERMES_TEST_PYTHON_ENV",
     "KEY_ENV",
+    "REFERENCE_DIR",
     "SOUL_FILE",
+    "SOURCE_DIR",
     "SURFACE_FILES",
     "TRACE_FILE",
     "HermesHome",
     "HermesTarget",
     "create",
     "hermes_paths",
+    "hermes_test_python",
     "load_home",
     "pinned_config",
     "sweep_stale_roots",

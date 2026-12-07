@@ -3,6 +3,10 @@
 auto-hillclimb run <climb.yaml> [--runs-dir runs] [--max-cells N]
                                                      run or resume a climb; with --max-cells,
                                                      pause after N new cells (no terminal)
+        [--review]                                   pause once a round's arms are built and
+                                                     before any is run, to read their diffs
+        [--refuse ARM=REASON ...]                    refuse an arm after reading its diff
+        [--last-round N]                             end the climb after round N
 auto-hillclimb report <run_dir>                      print the scoreboard again
 auto-hillclimb report --compare <run_dir> <run_dir>  several runs side by side, one line per arm
 auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
@@ -23,14 +27,32 @@ from auto_hillclimb.adapters.benchmarks.lab.factory import DEFAULT_JUDGE_MODEL
 from auto_hillclimb.adapters.benchmarks.lab.fetch import DEFAULT_TAG
 from auto_hillclimb.api.bench import fetch_lab, score_lab
 from auto_hillclimb.api.compose import compose, load_climb
-from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused
+from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused, ClimbRefused
 from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.report import compare_runs, report_run
 
 __all__ = ["main"]
 
 
-def _run(declaration: Path, runs_dir: Path, max_cells: int | None) -> int:
+def _refusals(pairs: Sequence[str]) -> dict[str, str]:
+    refusals: dict[str, str] = {}
+    for pair in pairs:
+        arm, _, reason = pair.partition("=")
+        if not arm.strip() or not reason.strip():
+            raise ClimbRefused(f"--refuse takes ARM=REASON, not {pair!r}")
+        refusals[arm.strip()] = reason.strip()
+    return refusals
+
+
+def _run(
+    declaration: Path,
+    runs_dir: Path,
+    max_cells: int | None,
+    *,
+    review: bool = False,
+    refuse: Sequence[str] = (),
+    last_round: int | None = None,
+) -> int:
     climb = load_climb(declaration)
     built = compose(climb)
     run_dir = runs_dir / climb.id
@@ -46,6 +68,9 @@ def _run(declaration: Path, runs_dir: Path, max_cells: int | None) -> int:
                 proposer=built.proposer,
                 meter=built.meter,
                 max_new_cells=max_cells,
+                review=review,
+                owner_refusals=_refusals(refuse),
+                last_round=last_round,
             )
         )
         kind = terminal.kind
@@ -70,6 +95,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         metavar="N",
         help="pause, with no terminal, once N new cells have run; the next run resumes",
+    )
+    run.add_argument(
+        "--review",
+        action="store_true",
+        help="pause, with no terminal, once a round's arms are built and before any is run",
+    )
+    run.add_argument(
+        "--refuse",
+        action="append",
+        default=[],
+        metavar="ARM=REASON",
+        help="refuse this arm, with the reason, after reading its diff; kept for later runs",
+    )
+    run.add_argument(
+        "--last-round",
+        type=int,
+        default=None,
+        metavar="N",
+        help="end the climb after round N though more rounds were declared",
     )
     report = commands.add_parser("report", help="print the scoreboard of a run directory")
     report.add_argument("run_dir", type=Path, nargs="?")
@@ -103,7 +147,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "run":
-            return _run(args.climb, args.runs_dir, args.max_cells)
+            return _run(
+                args.climb,
+                args.runs_dir,
+                args.max_cells,
+                review=args.review,
+                refuse=args.refuse,
+                last_round=args.last_round,
+            )
         if args.command == "bench" and args.action == "fetch":
             sys.stdout.write(
                 fetch_lab(args.tasks, tag=args.tag, dest=args.cache_dir, also=args.also)

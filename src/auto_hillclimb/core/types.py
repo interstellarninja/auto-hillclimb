@@ -118,6 +118,15 @@ class Surface(Frozen):
     root: str = Field(min_length=1)
     include: tuple[str, ...] = Field(min_length=1)
     max_files_changed: int = Field(default=1, ge=1)
+    #: Globs, relative to ``root``, of files a proposer may read and never change: they are
+    #: copied read-only into its working copy and are not part of any arm.
+    reference: tuple[str, ...] = ()
+
+    def is_reference(self, path: str) -> bool:
+        parts = path.split("/")
+        if path.startswith("/") or ".." in parts or "" in parts:
+            return False
+        return any(_glob(pattern).fullmatch(path) for pattern in self.reference)
 
     def contains(self, path: str) -> bool:
         parts = path.split("/")
@@ -147,7 +156,11 @@ class Budget(Frozen):
     max_total_errors: int | None = Field(default=None, ge=1)
 
 
-_LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (("noise_reading", "repeat"), ("control", True))
+_LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
+    ("noise_reading", "repeat"),
+    ("control", True),
+    ("judge_reasons", True),
+)
 
 
 class Climb(Frozen):
@@ -176,6 +189,9 @@ class Climb(Frozen):
     noise_reading: Literal["repeat", "none"] = "repeat"
     #: False: a round runs no unchanged control beside its arms.
     control: bool = True
+    #: False: the proposer's working copy holds each criterion's verdict without the judge's
+    #: reason for it, so an arm cannot be written from the judge's own words.
+    judge_reasons: bool = True
     budget: Budget
     #: Empty in a declaration means "record what is measured at declare".
     benchmark_hash: str = ""
@@ -191,6 +207,8 @@ class Climb(Frozen):
         for name, default in _LATER_FIELDS:
             if body.get(name) == default:
                 del body[name]
+        if not body["surface"].get("reference"):
+            body["surface"].pop("reference", None)
         canonical = json.dumps(body, sort_keys=True)
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -279,6 +297,9 @@ class RunOutcome(Frozen):
     #: None when the target reports tokens only; the meter prices ``usage`` then.
     cost_usd: float | None = None
     trace_path: str | None = None
+    #: What the target observed about the run, by name: counts and yes-or-no facts read from
+    #: the run itself, never from a model's account of it. Shown as columns of the report.
+    facts: dict[str, JsonValue] = Field(default_factory=dict)
     #: The cell's working folder. Filled by the engine after the run, never by the target.
     workdir: str | None = None
 
@@ -321,6 +342,8 @@ class CaseResult(Frozen):
     wall_time_s: float = 0.0
     trace_path: str | None = None
     error: str | None = None
+    #: `RunOutcome.facts` of the run, as the target reported them.
+    facts: dict[str, JsonValue] = Field(default_factory=dict)
 
     @property
     def key(self) -> CellKey:
@@ -358,6 +381,8 @@ class LedgerRow(Frozen):
     provenance: str = ""
     fingerprint: str
     changed_paths: tuple[str, ...] = ()
+    #: What the target's own check of the built arm found (`Variant.handle["checks"]`).
+    checks: str = ""
     cells: int = 0
     mean_reward: float | None = None
     criteria_passed: int = 0
@@ -489,4 +514,6 @@ class ClimbState(Frozen):
     selections: tuple[Selection, ...] = ()
     #: Mean held-out reward by arm id, written once at finalise.
     held_out: dict[str, float | None] = Field(default_factory=dict)
+    #: Arms the owner refused after reading their diffs, with the reason given.
+    owner_refusals: dict[str, str] = Field(default_factory=dict)
     terminal: Terminal | None = None

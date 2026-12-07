@@ -78,6 +78,15 @@ interrupted climb and an uninterrupted one write the same ledger.
   arm once (the noise is then not measured and no arm can be selected) and `control: false`
   runs a round with no unchanged control. Both are off by default.
 - `report --compare <run_dir> <run_dir>` prints runs side by side, one line per arm.
+- A target may check an arm itself when it builds it. A failed check raises `ArmRefused`: the
+  arm is recorded as refused and never run. What a passed check found is the row's `checks`.
+- A target may report facts about a run (`RunOutcome.facts`): counts and yes-or-no readings
+  taken from the run itself. The report prints them as columns, one line per run.
+- The owner's part in a round: `run --review` pauses once a round's arms are built and before
+  any is run; `run --refuse ARM=REASON` refuses an arm after reading its diff (kept in the
+  state); `run --last-round N` ends the climb after round N. `judge_reasons: false` keeps the
+  judge's reasons out of the proposer's working copy; `surface.reference` names files the
+  proposer may read and not change; earlier arms' diffs are in its `attempts/`.
 
 ## Checks
 

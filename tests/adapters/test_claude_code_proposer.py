@@ -14,8 +14,9 @@ from auto_hillclimb.adapters.proposers.claude_code import (
     PROMPT_PATH,
     SESSION_FILE,
     ClaudeCodeProposer,
+    create,
 )
-from auto_hillclimb.core.errors import ProposerError
+from auto_hillclimb.core.errors import ClimbRefused, ProposerError
 from auto_hillclimb.core.types import (
     LedgerRow,
     ProposerBrief,
@@ -334,3 +335,35 @@ class TestClaudeCodeInAClimb:
         assert terminal == Terminal(kind="reported", reason="no arm cleared the noise reading")
         assert [(r.arm_id, r.status) for r in rows] == [("r1-proposer", "crashed")]
         assert rows[0].reason.startswith("ProposerError: ")
+
+
+class TestClaudeCodeBrief:
+    def test_given_a_climbs_own_brief_when_created_then_it_is_the_prompt(
+        self, tmp_path: Path
+    ) -> None:
+        brief_path = tmp_path / "brief.md"
+        brief_path.write_text("Round $round: write $n arms into $slots.\n", "utf-8")
+        climb = make_climb(tmp_path).model_copy(
+            update={"proposer_options": {"prompt_path": str(brief_path)}}
+        )
+        made = create(climb, None)  # type: ignore[arg-type]
+        brief = ProposerBrief(
+            climb_id="c",
+            round=2,
+            parent_id="base",
+            slots=("a1", "a2"),
+            reward_id="criterion_pass_rate",
+            noise_floor=None,
+            max_files_changed=1,
+            include=("prompt.txt",),
+        )
+        assert made.prompt(brief, 2) == "Round 2: write 2 arms into `a1`, `a2`.\n"
+
+    def test_given_a_brief_that_is_not_there_when_created_then_the_climb_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(
+            update={"proposer_options": {"prompt_path": str(tmp_path / "missing.md")}}
+        )
+        with pytest.raises(ClimbRefused, match="prompt_path is not a file"):
+            create(climb, None)  # type: ignore[arg-type]

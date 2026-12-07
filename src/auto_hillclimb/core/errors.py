@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 __all__ = [
+    "ArmRefused",
     "AutoHillclimbError",
     "BaselineFailed",
     "BenchmarkError",
@@ -58,6 +59,11 @@ class TerminalAlreadyWritten(AutoHillclimbError):
 
 class TargetError(AutoHillclimbError):
     """A target adapter could not build or run a variant."""
+
+
+class ArmRefused(TargetError):
+    """The target built the arm and its own check of it failed. The arm is recorded as
+    refused, with this error's text as the reason, and never run."""
 
 
 class ProposerError(AutoHillclimbError):

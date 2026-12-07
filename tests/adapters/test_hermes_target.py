@@ -320,7 +320,7 @@ class TestBuild:
             ("updates:\n  check: false\n", "", "exactly as the base home has them: updates"),
             ("updates:", "mcp_servers:\n  x: {command: sh}\nupdates:", "may not set: mcp_servers"),
             ("updates:", "hooks:\n  pre: [sh]\nupdates:", "may not set: hooks"),
-            ("agent:", "agent:\n  run_budget_seconds: 9", "exactly max_turns and reasoning_effort"),
+            ("agent:", "agent:\n  run_budget_seconds: 9", "only budget_\\* keys"),
         ],
     )
     async def test_given_a_config_that_says_more_than_a_variant_may_when_built_then_it_is_refused(

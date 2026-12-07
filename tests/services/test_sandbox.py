@@ -274,3 +274,56 @@ class TestDirSandboxEvidence:
         assert (len(kept), kept[399], kept[400]) == (401, {"seq": 399}, {"cut": 50})
         (tmp_path / "not.jsonl").write_text("not json\n", "utf-8")
         assert trimmed_trace(tmp_path / "not.jsonl") is None
+
+
+class TestWhatMayOnlyBeRead:
+    def test_given_reference_files_when_opened_then_they_are_copied_read_only_outside_the_arms(
+        self, tmp_path: Path
+    ) -> None:
+        root, _ = make_world(tmp_path)
+        (root / "notes").mkdir()
+        (root / "notes" / "guide.md").write_text("how the harness is built\n")
+        (root / "engine.py").write_text("SECRET = 1\n")
+        surface = make_surface(root).model_copy(update={"reference": ("notes/**",)})
+        sandbox = DirSandbox(tmp_path / "tmp")
+        workcopy = sandbox.open(root, surface, ("a1",), [ROW], [RESULT])
+        copied = Path(workcopy.root) / "reference" / "notes" / "guide.md"
+        assert copied.read_text() == "how the harness is built\n"
+        assert not os.access(copied, os.W_OK)
+        assert not os.access(copied.parent, os.W_OK)
+        everything = sorted(
+            p.relative_to(workcopy.root).as_posix()
+            for p in Path(workcopy.root).rglob("*")
+            if p.is_file()
+        )
+        assert "arms/a1/tree/notes/guide.md" not in everything
+        assert not [name for name in everything if name.endswith("engine.py")]
+        sandbox.close(workcopy)
+        assert not Path(workcopy.root).exists()
+
+    def test_given_a_change_to_a_reference_copy_when_collected_then_it_is_in_no_arm(
+        self, tmp_path: Path
+    ) -> None:
+        root, _ = make_world(tmp_path)
+        (root / "notes").mkdir()
+        (root / "notes" / "guide.md").write_text("how the harness is built\n")
+        surface = make_surface(root).model_copy(update={"reference": ("notes/**",)})
+        sandbox = DirSandbox(tmp_path / "tmp")
+        workcopy = sandbox.open(root, surface, ("a1",), [ROW], [RESULT])
+        (slot(workcopy) / "tree" / "prompt.txt").write_text(HARNESS + "Cite sources.\n")
+        manifest(workcopy)
+        (arm,) = sandbox.collect(workcopy, PARENT, IDS)
+        assert arm.changed_paths == ("prompt.txt",)
+
+    def test_given_earlier_arms_when_opened_then_each_diff_is_there_read_only(
+        self, tmp_path: Path
+    ) -> None:
+        root, _ = make_world(tmp_path)
+        earlier = Arm(
+            id="r1-a1", parent_id="base", kind="candidate", diff="+a line\n", fingerprint="f"
+        )
+        sandbox = DirSandbox(tmp_path / "tmp")
+        workcopy = sandbox.open(root, make_surface(root), ("a1",), [ROW], [RESULT], [earlier])
+        kept = Path(workcopy.root) / "attempts" / "r1-a1.diff"
+        assert kept.read_text() == "+a line\n"
+        assert not os.access(kept, os.W_OK)

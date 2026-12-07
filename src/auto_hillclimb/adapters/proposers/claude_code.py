@@ -34,7 +34,7 @@ from string import Template
 from typing import Any, Final
 
 from auto_hillclimb.adapters.common.options import number_option, refuse_unknown
-from auto_hillclimb.core.errors import ProposerError
+from auto_hillclimb.core.errors import ClimbRefused, ProposerError
 from auto_hillclimb.core.ports import Meter
 from auto_hillclimb.core.types import Climb, ProposerBrief, ProposerResult, UsageRow
 
@@ -203,9 +203,17 @@ class ClaudeCodeProposer:
 
 def create(climb: Climb, meter: Meter) -> ClaudeCodeProposer:
     """``proposer: claude_code``, with ``proposer_options: {model: sonnet, max_budget_usd: 1.0,
-    timeout_s: 900}``."""
+    timeout_s: 900, prompt_path: brief.md}``. ``prompt_path`` names the climb's own brief, used
+    in place of the stock prompt; the same fields are filled in."""
     options = climb.proposer_options
-    refuse_unknown(options, ("model", "max_budget_usd", "timeout_s"), "proposer_options")
+    refuse_unknown(
+        options, ("model", "max_budget_usd", "timeout_s", "prompt_path"), "proposer_options"
+    )
+    prompt_path = options.get("prompt_path")
+    if prompt_path is not None and not (
+        isinstance(prompt_path, str) and Path(prompt_path).is_file()
+    ):
+        raise ClimbRefused(f"proposer_options.prompt_path is not a file: {prompt_path}")
     model = options.get("model")
     budget = number_option(options.get("max_budget_usd"), "proposer_options.max_budget_usd")
     timeout = number_option(options.get("timeout_s"), "proposer_options.timeout_s")
@@ -213,4 +221,5 @@ def create(climb: Climb, meter: Meter) -> ClaudeCodeProposer:
         model=None if model is None else str(model),
         max_budget_usd=climb.budget.proposer_estimate_usd if budget is None else budget,
         timeout_s=900.0 if timeout is None else timeout,
+        prompt_path=PROMPT_PATH if prompt_path is None else Path(str(prompt_path)),
     )

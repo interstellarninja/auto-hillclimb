@@ -1,4 +1,5 @@
-"""The mutable surface: the two plain files of a hermes home that an arm may change.
+"""The mutable surface: the two plain files of a hermes home that an arm may change. (A climb
+may also put hermes source files on the surface; those are `source.py`'s.)
 
     file          what it holds                          what hermes does with it
     SOUL.md       who the agent is and how it works      the head of the system prompt
@@ -10,14 +11,19 @@ blocks after SOUL.md), the tool names, descriptions and argument shapes, and the
 
 ``config.yaml`` is checked before a variant is built, because a hermes config can do far more
 than tune a loop: start MCP servers, run hooks, enable a terminal, point at another endpoint,
-borrow another program's login. An arm may change only the keys named in `TUNABLE`; every
-other key must be present with exactly the value in `pinned_config`.
+borrow another program's login. An arm may change only ``platform_toolsets.cli`` and the
+``agent`` section; every other key must be present with exactly the value in `pinned_config`.
+
+The ``agent`` section holds ``max_turns`` and ``reasoning_effort`` and may hold further keys
+named ``budget_*`` with plain values: the iteration-budget settings, hermes's own
+(``budget_warning_ratio``) and whatever a source arm adds under that name.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Final
 
@@ -49,6 +55,8 @@ PROVIDER: Final = "anthropic"
 ALLOWED_TOOLSETS: Final = frozenset({"file", "todo"})
 REASONING_EFFORTS: Final = frozenset({"none", "minimal", "low", "medium", "high"})
 MAX_TURNS: Final = 200
+_REQUIRED_AGENT_KEYS: Final = frozenset({"max_turns", "reasoning_effort"})
+_BUDGET_KEY: Final = re.compile(r"^budget_[a-z0-9_]+$")
 
 
 def pinned_config(model: str) -> dict[str, JsonValue]:
@@ -73,11 +81,20 @@ class HermesHome(BaseModel):
     toolsets: tuple[str, ...] = Field(min_length=1)
     max_turns: int = Field(ge=1, le=MAX_TURNS)
     reasoning_effort: str
+    #: The ``agent.budget_*`` settings, by key.
+    budget_settings: dict[str, bool | int | float | str | None] = Field(default_factory=dict)
     config_text: str
 
     @property
     def fingerprint(self) -> str:
-        body = [self.soul, list(self.toolsets), self.max_turns, self.reasoning_effort]
+        body: list[JsonValue] = [
+            self.soul,
+            list(self.toolsets),
+            self.max_turns,
+            self.reasoning_effort,
+        ]
+        if self.budget_settings:
+            body.append(dict(sorted(self.budget_settings.items())))
         return hashlib.sha256(json.dumps(body).encode("utf-8")).hexdigest()
 
 
@@ -132,8 +149,20 @@ def load_home(root: Path, *, model: str) -> HermesHome:
             + (f"; refused: {', '.join(refused)}" if refused else "")
         )
     agent = config.get("agent")
-    if not isinstance(agent, dict) or set(agent) != {"max_turns", "reasoning_effort"}:
-        raise TargetError(f"{CONFIG_FILE}: agent must hold exactly max_turns and reasoning_effort")
+    if not isinstance(agent, dict) or not set(agent) >= _REQUIRED_AGENT_KEYS:
+        raise TargetError(f"{CONFIG_FILE}: agent must hold max_turns and reasoning_effort")
+    budget_settings = {str(k): v for k, v in agent.items() if k not in _REQUIRED_AGENT_KEYS}
+    refused_keys = sorted(
+        key
+        for key, value in budget_settings.items()
+        if not _BUDGET_KEY.fullmatch(key)
+        or not (value is None or isinstance(value, bool | int | float | str))
+    )
+    if refused_keys:
+        raise TargetError(
+            f"{CONFIG_FILE}: besides max_turns and reasoning_effort, agent may hold only "
+            f"budget_* keys with plain values; refused: {', '.join(refused_keys)}"
+        )
     turns, effort = agent["max_turns"], agent["reasoning_effort"]
     if isinstance(turns, bool) or not isinstance(turns, int) or not 1 <= turns <= MAX_TURNS:
         raise TargetError(f"{CONFIG_FILE}: agent.max_turns must be a whole number 1..{MAX_TURNS}")
@@ -147,5 +176,6 @@ def load_home(root: Path, *, model: str) -> HermesHome:
         toolsets=tuple(names),
         max_turns=turns,
         reasoning_effort=str(effort),
+        budget_settings=budget_settings,
         config_text=config_text,
     )

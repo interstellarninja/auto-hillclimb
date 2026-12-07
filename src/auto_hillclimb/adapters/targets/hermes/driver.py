@@ -5,7 +5,9 @@ interpreter, never imported by this package.
     env    HERMES_HOME        the throwaway home (SOUL.md, config.yaml, skills/)
            ANTHROPIC_API_KEY  the provider key; read from the environment, never from a file
     stdout one JSON object per line: hermes's own stream records (``system``, ``text``,
-           ``tool_use``, ``tool_result``, ``result``) and then one ``usage`` record
+           ``tool_use``, ``tool_result``, ``result``), then one ``usage`` record, one
+           ``budget`` record (what became of the iteration budget, read from the agent and
+           its transcript) and one ``modules`` record (which files the loop was loaded from)
 
 The hermes command line always runs a turn through its gateway owner, which on macOS it
 starts as a launchd job. This driver builds the agent the way hermes's batch runner does
@@ -43,6 +45,91 @@ def _emit(record: dict[str, Any]) -> None:
 def _section(config: dict[str, Any], name: str) -> dict[str, Any]:
     value = config.get(name)
     return value if isinstance(value, dict) else {}
+
+
+#: The modules a source variant is most likely to change: where each was loaded from.
+WATCHED_MODULES = (
+    "run_agent",
+    "agent.turn_iteration_prep",
+    "agent.chat_completion_helpers",
+    "agent.context_compressor",
+    "agent.conversation_loop",
+    "hermes_cli.config_defaults",
+)
+NOTICE_MARK = "[SYSTEM NOTICE"
+TEXT_KEPT = 600
+
+
+def _text_of(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    return ""
+
+
+def _tool_names(message: dict[str, Any]) -> list[str]:
+    names: list[str] = []
+    for call in message.get("tool_calls") or []:
+        function = call.get("function") if isinstance(call, dict) else None
+        if isinstance(function, dict) and function.get("name"):
+            names.append(str(function["name"]))
+    return names
+
+
+def budget_record(agent: Any, result: dict[str, Any]) -> dict[str, Any]:
+    """What became of the iteration budget, from the agent's counters and the transcript.
+
+    notice_shown     a tool result of this turn carries a system notice about the budget
+    budget_reached   the turn ended because the iterations ran out
+    after the budget every row that follows the first user row hermes added after the task:
+                     the request it made when the budget ran out, the tools the model then
+                     called, and whether a last answer followed
+    """
+    budget = getattr(agent, "iteration_budget", None)
+    rows = [m for m in (result.get("messages") or []) if isinstance(m, dict)]
+    users = [i for i, m in enumerate(rows) if m.get("role") == "user"]
+    task_at = users[0] if users else 0
+    after_at = users[1] if len(users) > 1 else None
+    notices = [
+        _text_of(m.get("content"))
+        for m in rows[task_at:]
+        if m.get("role") == "tool"
+        and NOTICE_MARK in _text_of(m.get("content"))
+        and "iteration" in _text_of(m.get("content")).rsplit(NOTICE_MARK, 1)[-1].lower()
+    ]
+    after = rows[after_at:] if after_at is not None else []
+    final_tools = [name for m in after if m.get("role") == "assistant" for name in _tool_names(m)]
+    reason = str(result.get("turn_exit_reason") or "")
+    return {
+        "type": "budget",
+        "iterations": getattr(budget, "used", None),
+        "max_iterations": getattr(budget, "max_total", None),
+        "api_calls": result.get("api_calls") or 0,
+        "budget_reached": reason.startswith("max_iterations_reached"),
+        "notice_shown": bool(notices),
+        "notice_text": (NOTICE_MARK + notices[0].rsplit(NOTICE_MARK, 1)[-1])[:TEXT_KEPT]
+        if notices
+        else "",
+        "notice_flag": bool(getattr(agent, "_iteration_budget_warning_injected", False)),
+        "budget_request": _text_of(rows[after_at].get("content"))[:TEXT_KEPT]
+        if after_at is not None
+        else "",
+        "final_call": reason.startswith("max_iterations_reached") and bool(final_tools),
+        "final_call_tools": final_tools,
+        "rows_after_budget": [str(m.get("role")) for m in after],
+    }
+
+
+def modules_record() -> dict[str, Any]:
+    return {
+        "type": "modules",
+        "files": {
+            name: str(getattr(sys.modules[name], "__file__", ""))
+            for name in WATCHED_MODULES
+            if name in sys.modules
+        },
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -124,6 +211,8 @@ def main(argv: list[str] | None = None) -> int:
                     **{key: result.get(key) or 0 for key in USAGE_KEYS},
                 }
             )
+            _emit(budget_record(agent, result))
+            _emit(modules_record())
     return code
 
 

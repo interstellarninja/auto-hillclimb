@@ -4,6 +4,7 @@ from importlib import metadata
 from pathlib import Path
 
 import pytest
+import yaml
 
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
 from auto_hillclimb.adapters.proposers.fake import FakeProposer
@@ -42,6 +43,27 @@ class TestLoadClimb:
         assert climb.benchmark_options["path"] == str(EXAMPLE.parent / "fake_bench" / "cases.yaml")
         assert (climb.budget.cap_usd, climb.budget.trials, climb.arms_per_round) == (1.0, 2, 4)
 
+    def test_given_option_keys_that_name_paths_when_loaded_then_each_is_read_against_the_folder(
+        self, tmp_path: Path
+    ) -> None:
+        raw = yaml.safe_load(EXAMPLE.read_text("utf-8"))
+        raw["surface"]["root"] = str(EXAMPLE.parent / "fake_harness")
+        raw["benchmark_options"]["path"] = str(EXAMPLE.parent / "fake_bench" / "cases.yaml")
+        raw["proposer_options"] = {"prompt_path": "brief.md", "model": "sonnet"}
+        raw["target_options"] = {"arms_path": "../arms", "path": "here"}
+        path = tmp_path / "nested" / "climb.yaml"
+        path.parent.mkdir()
+        path.write_text(yaml.safe_dump(raw), "utf-8")
+        climb = load_climb(path)
+        assert climb.proposer_options == {
+            "prompt_path": str(path.parent / "brief.md"),
+            "model": "sonnet",
+        }
+        assert climb.target_options == {
+            "arms_path": str(tmp_path / "arms"),
+            "path": str(path.parent / "here"),
+        }
+
     def test_given_a_file_that_is_not_a_mapping_when_loaded_then_it_is_refused(
         self, tmp_path: Path
     ) -> None:
@@ -70,7 +92,7 @@ class TestCompose:
         [
             ("target", "fake, hermes"),
             ("benchmark", "fake, lab"),
-            ("proposer", "claude_code, fake"),
+            ("proposer", "claude_code, fake, replay"),
         ],
     )
     def test_given_an_adapter_name_nobody_registered_when_composed_then_the_refusal_lists_them(
@@ -116,6 +138,7 @@ class TestRegistration:
         assert {name: entry.value for name, entry in registered(PROPOSER_GROUP).items()} == {
             "fake": "auto_hillclimb.adapters.proposers.fake:create",
             "claude_code": "auto_hillclimb.adapters.proposers.claude_code:create",
+            "replay": "auto_hillclimb.adapters.proposers.replay:create",
         }
 
     def test_given_a_target_another_distribution_registered_when_composed_then_its_factory_runs(
@@ -226,3 +249,44 @@ class TestHermesTarget:
         )
         with pytest.raises(ClimbRefused, match="unknown target_options for hermes: python"):
             compose(climb)
+
+
+class TestHermesSourceSurface:
+    def source_climb(self, tmp_path: Path, **target_options: object) -> object:
+        surface = load_climb(HERMES_EXAMPLE).surface.model_copy(
+            update={"include": ("SOUL.md", "config.yaml", "hermes-src/agent/loop.py")}
+        )
+        return load_climb(HERMES_EXAMPLE).model_copy(
+            update={
+                "surface": surface,
+                "benchmark": "fake",
+                "benchmark_options": make_climb(tmp_path).benchmark_options,
+                "target_options": {"model": "claude-sonnet-5-5", **target_options},
+            }
+        )
+
+    def test_given_source_on_the_surface_and_no_tests_named_when_composed_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        with pytest.raises(ClimbRefused, match="source_tests must name the hermes test files"):
+            compose(self.source_climb(tmp_path))  # type: ignore[arg-type]
+
+    def test_given_a_surface_file_outside_the_home_and_the_source_when_composed_then_refused(
+        self, tmp_path: Path
+    ) -> None:
+        climb = self.source_climb(tmp_path)
+        stray = climb.surface.model_copy(update={"include": ("SOUL.md", "skills/x.md")})  # type: ignore[attr-defined]
+        with pytest.raises(ClimbRefused, match=r"files under hermes-src/; not: skills/x\.md"):
+            compose(climb.model_copy(update={"surface": stray}))  # type: ignore[attr-defined]
+
+    def test_given_no_test_environment_when_composed_then_it_is_refused_with_the_remedy(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        python = tmp_path / "env" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("")
+        monkeypatch.setenv(HERMES_PYTHON_ENV, str(python))
+        monkeypatch.setenv("AUTO_HILLCLIMB_HERMES_TEST_PYTHON", str(tmp_path / "none" / "python"))
+        climb = self.source_climb(tmp_path, source_tests=["tests/test_loop.py"])
+        with pytest.raises(ClimbRefused, match=r"no hermes test environment at .*none/python"):
+            compose(climb)  # type: ignore[arg-type]

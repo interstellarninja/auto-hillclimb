@@ -1,7 +1,10 @@
 """`HermesTarget`: one case, run by the hermes agent in a throwaway home.
 
-    build      the parent's two surface files with the arm's changes applied, read and checked
-               (`surface.py`). No secret is ever in a variant.
+    build      the parent's surface files with the arm's changes applied, read and checked
+               (`surface.py`). No secret is ever in a variant. An arm that changes hermes
+               source gets a copy-on-write clone of the export with its files laid over,
+               and hermes's own tests are run against the clone; a failing run refuses the
+               arm (`source.py`).
     run_case   a fresh root outside the run directory, owner-only:
                    <root>/home/.hermes/   SOUL.md and config.yaml, copied from the variant
                    <root>/guard/          the scripts that shadow launchctl and its like
@@ -16,6 +19,9 @@
                after the run; the trace records each conversion.
     trace      every record of the run as one JSON line in ``<cell>/trace.jsonl``, with the
                value of any credential replaced before it is written
+    facts      what became of the iteration budget, read from the agent's own counters and
+               transcript by the driver, and whether a deliverable file exists: in the
+               trace's ``outcome`` record and in `RunOutcome.facts`
     afterwards the child's whole session is killed and the root is deleted, whatever happened
 
 The key is read from this process's environment and handed to the child's environment. It is
@@ -51,8 +57,19 @@ from auto_hillclimb.adapters.targets.hermes.process import (
     seatbelt_profile,
     write_guard,
 )
-from auto_hillclimb.adapters.targets.hermes.surface import HermesHome, load_home
-from auto_hillclimb.core.errors import TargetError
+from auto_hillclimb.adapters.targets.hermes.source import (
+    REFERENCE_DIR,
+    SOURCE_DIR,
+    changed_source,
+    ensure_clone,
+    is_test_file,
+    materialise,
+    run_source_tests,
+    source_fingerprint,
+    source_includes,
+)
+from auto_hillclimb.adapters.targets.hermes.surface import SURFACE_FILES, HermesHome, load_home
+from auto_hillclimb.core.errors import ArmRefused, TargetError
 from auto_hillclimb.core.ports import Meter
 from auto_hillclimb.core.types import (
     Arm,
@@ -70,6 +87,7 @@ __all__ = [
     "REDACTED",
     "ROOT_PREFIX",
     "SOURCES_DIR",
+    "SOURCE_CLONES_DIR",
     "TRACE_FILE",
     "HermesTarget",
     "Sandbox",
@@ -82,6 +100,8 @@ OUTPUT_DIR: Final = "output"
 SOURCES_DIR: Final = "sources"
 KEY_ENV: Final = "ANTHROPIC_API_KEY"
 ROOT_PREFIX: Final = "ahc-hermes-"
+#: Beside the run directory's ``variants/``: one clone of the export per source arm.
+SOURCE_CLONES_DIR: Final = "hermes-sources"
 Sandbox = Literal["auto", "seatbelt", "none"]
 
 _MIN_SECRET_CHARS: Final = 8
@@ -186,6 +206,10 @@ class HermesTarget:
         environ: Mapping[str, str] | None = None,
         temp_parent: Path | None = None,
         watch_every_s: float = 5.0,
+        test_python: Path | None = None,
+        source_tests: Sequence[str] = (),
+        reference_files: Sequence[str] = (),
+        source_tests_timeout_s: float = 900.0,
     ) -> None:
         """
         Args:
@@ -200,6 +224,10 @@ class HermesTarget:
             key_env: The environment variable that holds the provider key.
             environ: Where the key is read from; None is this process's environment.
             temp_parent: Where the throwaway roots are made; None is the system temp folder.
+            test_python: The interpreter hermes's own tests run under, for arms that change
+                hermes source.
+            source_tests: The hermes test files every source arm must keep passing.
+            reference_files: Hermes files copied into the variant for a proposer to read.
         """
         self._surface = surface
         self._meter = meter
@@ -214,6 +242,10 @@ class HermesTarget:
         self._environ = environ
         self._temp_parent = temp_parent
         self._watch_every_s = watch_every_s
+        self._test_python = test_python
+        self._source_tests = tuple(source_tests)
+        self._reference_files = tuple(reference_files)
+        self._source_tests_timeout_s = source_tests_timeout_s
 
     def surface(self) -> Surface:
         return self._surface
@@ -229,8 +261,49 @@ class HermesTarget:
             else:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(change.content, "utf-8")
+        sources = source_includes(self._surface.include)
+        fresh = not (dest / SOURCE_DIR).exists() and not (dest / REFERENCE_DIR).exists()
+        if (sources or self._reference_files) and fresh:
+            materialise(self._export(), dest, sources, self._reference_files)
+            for change in arm.files:
+                if change.content is not None:
+                    (dest / change.path).write_text(change.content, "utf-8")
         home = load_home(dest, model=self._model)
-        return Variant(arm_id=arm.id, root=str(dest), handle={"fingerprint": home.fingerprint})
+        handle = {"fingerprint": home.fingerprint}
+        changed = changed_source(dest, self._export(), sources) if sources else {}
+        if changed:
+            clone = dest.parent.parent / SOURCE_CLONES_DIR / dest.name
+            handle["checks"] = await self._check_source(clone, changed)
+            handle["source"] = str(clone)
+            handle["source_fingerprint"] = source_fingerprint(changed)
+        return Variant(arm_id=arm.id, root=str(dest), handle=handle)
+
+    def _export(self) -> Path:
+        if self._source is None or not self._source.is_dir():
+            raise TargetError("this climb changes hermes source and no export of it was found")
+        return self._source
+
+    async def _check_source(self, clone: Path, changed: Mapping[str, str]) -> str:
+        """Clone the export with the arm's files laid over it and run hermes's tests there.
+        Returns what the tests said; raises `ArmRefused` when they fail."""
+        if self._test_python is None:
+            raise TargetError("this arm changes hermes source and no test environment was found")
+        earlier = await ensure_clone(self._export(), clone, changed)
+        if earlier:
+            return earlier
+        files = sorted({*self._source_tests, *(rel for rel in changed if is_test_file(rel))})
+        check = await run_source_tests(
+            clone,
+            files,
+            python=self._test_python,
+            temp_parent=(self._temp_parent or Path(tempfile.gettempdir())).resolve(),
+            root_prefix=ROOT_PREFIX,
+            confined=self._confined(),
+            timeout_s=self._source_tests_timeout_s,
+        )
+        if not check.passed:
+            raise ArmRefused(f"{check.text}; the end of the run:\n{check.tail}")
+        return check.text
 
     def _ceiling(self, limits: Limits) -> float | None:
         ceilings = [c for c in (limits.max_cost_usd, self._max_agent_cost_usd) if c is not None]
@@ -263,15 +336,14 @@ class HermesTarget:
         home = root / "home" / ".hermes"
         home.mkdir(parents=True)
         (root / "home" / "tmp").mkdir()
-        for path in sorted(Path(variant.root).rglob("*")):
-            if path.is_file() and not path.is_symlink():
-                target = home / path.relative_to(variant.root)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, target)
+        for name in SURFACE_FILES:
+            shutil.copyfile(Path(variant.root) / name, home / name)
         (root / "task.txt").write_text(task, "utf-8")
         return home
 
-    def _command(self, root: Path, workdir: Path, budget_s: float, confined: bool) -> list[str]:
+    def _command(
+        self, root: Path, workdir: Path, budget_s: float, confined: bool, clone: Path | None = None
+    ) -> list[str]:
         argv = [
             str(self._python),
             str(self._driver),
@@ -291,6 +363,7 @@ class HermesTarget:
             Path(os.path.realpath(python)).parent.parent,
             self._driver.resolve(),
             *([self._source.resolve()] if self._source is not None else []),
+            *([clone.resolve()] if clone is not None else []),
         ]
         profile = root / "profile.sb"
         profile.write_text(
@@ -302,9 +375,11 @@ class HermesTarget:
         )
         return [SANDBOX_EXEC, "-f", str(profile), *argv]
 
-    def _child_env(self, root: Path, key: str) -> dict[str, str]:
+    def _child_env(self, root: Path, key: str, clone: Path | None = None) -> dict[str, str]:
         home = root / "home"
         return {
+            # First on the import path, so the clone's modules are the ones that load.
+            **({"PYTHONPATH": str(clone)} if clone is not None else {}),
             "HOME": str(home),
             "HERMES_HOME": str(home / ".hermes"),
             "TMPDIR": str(home / "tmp"),
@@ -370,6 +445,9 @@ class HermesTarget:
         workdir = Path(case.workdir).resolve()
         (workdir / OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
         confined = self._confined()
+        clone = Path(variant.handle["source"]) if variant.handle.get("source") else None
+        if clone is not None and not clone.is_dir():
+            raise TargetError(f"the variant's clone of hermes's source is gone: {clone.name}")
         ceiling = self._ceiling(limits)
         deadline_s = max(limits.timeout_s - _KILL_MARGIN_S, 1.0)
         budget_s = deadline_s - min(deadline_s * _BUDGET_MARGIN, _BUDGET_MARGIN_MAX_S)
@@ -397,6 +475,10 @@ class HermesTarget:
                     "toolsets": list(files.toolsets),
                     "max_turns": files.max_turns,
                     "reasoning_effort": files.reasoning_effort,
+                    "budget_settings": dict(files.budget_settings),
+                    "source": "variant" if clone is not None else "export",
+                    "source_fingerprint": variant.handle.get("source_fingerprint", ""),
+                    "source_checks": variant.handle.get("checks", ""),
                     "run_budget_s": round(budget_s, 3),
                     "deadline_s": round(deadline_s, 3),
                     "cost_ceiling_usd": ceiling,
@@ -424,7 +506,7 @@ class HermesTarget:
                     trace.write("text", {"text": "".join(answer)})
                     if kind == "tool_use":
                         answer.clear()
-                if kind in ("result", "usage"):
+                if kind in ("result", "usage", "budget", "modules"):
                     records[kind] = record
                 trace.write(kind, record)
 
@@ -435,9 +517,9 @@ class HermesTarget:
                 return f"cost_ceiling: {spent:.4f} of {ceiling:.4f} USD" if spent > ceiling else ""
 
             exit_ = await run_child(
-                self._command(root, workdir, budget_s, confined),
+                self._command(root, workdir, budget_s, confined, clone),
                 cwd=workdir,
-                env=self._child_env(root, key),
+                env=self._child_env(root, key, clone),
                 timeout_s=deadline_s,
                 on_line=on_line,
                 watch=over_ceiling,
@@ -470,8 +552,23 @@ class HermesTarget:
             scrubbed = self._scrub(workdir, secrets)
             written = self._written(workdir)
             result = records.get("result", {})
+            facts = self._facts(records.get("budget", {}), files, written)
+            loaded = records.get("modules", {}).get("files")
+            strays = (
+                sorted(
+                    name
+                    for name, where in loaded.items()
+                    if not Path(str(where)).resolve().is_relative_to(clone.resolve())
+                )
+                if clone is not None and isinstance(loaded, dict)
+                else []
+            )
             if tripped:
                 error = f"the agent's process tried to run: {'; '.join(tripped)[:300]}"
+            elif strays or (clone is not None and exit_.returncode == 0 and not loaded):
+                error = "the variant's source was not what ran: " + (
+                    ", ".join(strays) or "the driver did not say which modules it loaded"
+                )
             elif exit_.timed_out:
                 error = f"killed at its deadline of {deadline_s:g}s"
             elif exit_.stopped:
@@ -497,6 +594,7 @@ class HermesTarget:
                     and all(_int(reported.get(key)) == value for key, value in totals.items()),
                     "cost_usd": self._meter.cost(usage),
                     "hermes_estimated_cost_usd": reported.get("estimated_cost_usd"),
+                    "facts": facts,
                     "deliverables": list(written),
                     "converted_to_docx": _strings(converted),
                     "scrubbed": _strings(scrubbed),
@@ -513,7 +611,30 @@ class HermesTarget:
             artifacts=written,
             usage=usage,
             trace_path=str(trace.path),
+            facts=facts,
         )
+
+    @staticmethod
+    def _facts(
+        budget: Mapping[str, Any], files: HermesHome, written: Sequence[str]
+    ) -> dict[str, JsonValue]:
+        """The run's observed facts: the driver's reading of the iteration budget, and whether
+        a deliverable file exists. A driver that said nothing leaves the budget facts out."""
+        facts: dict[str, JsonValue] = {"deliverable_written": bool(written)}
+        if not budget:
+            return facts
+        tools = budget.get("final_call_tools")
+        facts.update(
+            {
+                "iterations": _int(budget.get("iterations")),
+                "max_turns": files.max_turns,
+                "budget_reached": bool(budget.get("budget_reached")),
+                "notice_shown": bool(budget.get("notice_shown")),
+                "final_call": bool(budget.get("final_call")),
+                "final_call_tools": [str(t) for t in tools] if isinstance(tools, list) else [],
+            }
+        )
+        return facts
 
     async def close(self, variant: Variant) -> None:
         with contextlib.suppress(OSError):

@@ -25,6 +25,7 @@ from statistics import mean
 from pydantic import JsonValue
 
 from auto_hillclimb.core.errors import (
+    ArmRefused,
     AutoHillclimbError,
     BaselineFailed,
     BudgetExhausted,
@@ -94,8 +95,22 @@ class ClimbMachine:
         meter: Meter,
         clock: Callable[[], float] = time.monotonic,
         max_new_cells: int | None = None,
+        review: bool = False,
+        owner_refusals: Mapping[str, str] | None = None,
+        last_round: int | None = None,
     ) -> None:
+        """
+        Args:
+            review: Pause, with no terminal, once a round's arms are checked and built and
+                before any of them is run, so the owner can read the diffs first.
+            owner_refusals: Arm id to reason: arms the owner refuses after that reading. They
+                are kept in the state, so a later run refuses them too.
+            last_round: End the climb after this round though more were declared.
+        """
         self._max_new_cells = max_new_cells
+        self._review = review
+        self._owner_refusals = dict(owner_refusals or {})
+        self._last_round = last_round
         self._given = climb
         self._target = target
         self._benchmark = benchmark
@@ -119,6 +134,9 @@ class ClimbMachine:
         state = self._ledger.load_state()
         if state.terminal is not None:
             return state.terminal
+        if self._owner_refusals:
+            self._save(owner_refusals={**state.owner_refusals, **self._owner_refusals})
+            self._ledger.event("owner_refusal", {"arms": ", ".join(sorted(self._owner_refusals))})
         self._runner = Runner(
             target=self._target,
             benchmark=self._benchmark,
@@ -228,7 +246,11 @@ class ClimbMachine:
         self._enter("noise", {"noise_floor": noise_floor})
 
         pool = Pool(base_id=BASE_ARM_ID, arms=(base,), attempts=(baseline[BASE_ARM_ID],))
-        for round in range(1, climb.budget.max_rounds + 1):
+        rounds = climb.budget.max_rounds
+        if self._last_round is not None and self._last_round < rounds:
+            rounds = max(self._last_round, 0)
+            self._enter("rounds_cut", {"last_round": rounds, "declared": climb.budget.max_rounds})
+        for round in range(1, rounds + 1):
             pool = await self._round(pool, round, cheap, full, trials, noise_floor)
 
         self._enter("finalise")
@@ -261,8 +283,11 @@ class ClimbMachine:
 
         self._enter("check", {"round": round, "arms": len(proposed)})
         accepted: list[Arm] = []
+        refusals = self._ledger.load_state().owner_refusals
         for arm in proposed:
             reason = check_arm(surface, arm)
+            if reason is None and arm.id in refusals:
+                reason = f"refused by the owner on reading the diff: {refusals[arm.id]}"
             if reason is None:
                 accepted.append(arm)
             else:
@@ -285,6 +310,14 @@ class ClimbMachine:
         for arm in entrants:
             try:
                 await self._build(arm, round)
+            except ArmRefused as exc:
+                # The target's own check of the built arm: a refusal, like the engine's.
+                self._record(
+                    arm,
+                    Attempt(
+                        arm_id=arm.id, round=round, stage="check", status="refused", reason=str(exc)
+                    ),
+                )
             except Exception as exc:
                 self._record(
                     arm,
@@ -298,6 +331,15 @@ class ClimbMachine:
                 )
             else:
                 runnable.append(arm)
+        if self._review and runnable:
+            run = {result.arm_id for result in self._ledger.case_results()}
+            if not any(arm.id in run for arm in runnable):
+                raise ClimbPaused(
+                    f"paused for review after round {round}'s check: "
+                    f"{len(runnable)} arm(s) built and not yet run ("
+                    + ", ".join(arm.id for arm in runnable)
+                    + "); their diffs are under arms/"
+                )
 
         survivors = runnable
         if cheap and runnable:
@@ -345,12 +387,30 @@ class ClimbMachine:
             self._enter("propose", {"round": plan.round, "parent": parent.id})
             slots = tuple(f"a{i}" for i in range(1, plan.arms + 1))
             held_out = {case.id for case in self._cases("held_out")}
+            shown = [r for r in self._ledger.case_results() if r.case_id not in held_out]
+            if not self._climb.judge_reasons:
+                shown = [
+                    r.model_copy(
+                        update={
+                            "criteria": tuple(
+                                c.model_copy(update={"reason": ""}) for c in r.criteria
+                            )
+                        }
+                    )
+                    for r in shown
+                ]
+            earlier = tuple(
+                self._ledger.load_arm(arm_id)
+                for proposal in state.proposals
+                for arm_id in proposal.arm_ids
+            )
             workcopy = self._sandbox.open(
                 Path(self._variants[parent.id].root),
                 self._climb.surface,
                 slots,
                 [row for row in self._ledger.rows() if row.stage != "finalise"],
-                [r for r in self._ledger.case_results() if r.case_id not in held_out],
+                shown,
+                earlier,
             )
             session: Path | None = None
             try:
@@ -552,6 +612,9 @@ class ClimbMachine:
                 provenance=arm.manifest.provenance if arm.manifest else "",
                 fingerprint=arm.fingerprint,
                 changed_paths=arm.changed_paths,
+                checks=self._variants[arm.id].handle.get("checks", "")
+                if arm.id in self._variants
+                else "",
                 cells=len(results),
                 mean_reward=attempt.mean_reward,
                 criteria_passed=sum(1 for v in verdicts if v == "pass"),

@@ -23,7 +23,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 __all__ = [
     "GUARDED",
@@ -76,10 +76,20 @@ def _quoted(path: Path | str) -> str:
 
 
 def seatbelt_profile(
-    *, writable: Sequence[Path], readable: Sequence[Path], read_only: Sequence[Path] = ()
+    *,
+    writable: Sequence[Path],
+    readable: Sequence[Path],
+    read_only: Sequence[Path] = (),
+    network: Literal["https", "loopback"] = "https",
 ) -> str:
     """A sandbox profile for one case. Paths must already be resolved: the kernel compares
-    real paths."""
+    real paths. ``network``: ``https`` is outbound port 443 only; ``loopback`` is this machine
+    only, for a child that must run offline."""
+    reach = (
+        '(allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder"))'
+        if network == "https"
+        else '(allow network* (local ip "localhost:*") (remote ip "localhost:*"))'
+    )
     write = " ".join(f"(subpath {_quoted(path)})" for path in writable)
     read = " ".join(
         f"({'subpath' if path.is_dir() else 'literal'} {_quoted(path)})"
@@ -100,7 +110,7 @@ def seatbelt_profile(
         f"(allow file-read* {read})",
         f"(deny process-exec {programs})",
         "(deny network*)",
-        '(allow network-outbound (remote tcp "*:443") (literal "/private/var/run/mDNSResponder"))',
+        reach,
         "(allow system-socket)",
     ]
     return "\n".join(lines) + "\n"

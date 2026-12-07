@@ -7,6 +7,8 @@
     <tmp>/feedback/<run>.md          read-only: per scored run, the criteria not passed and
                                      the judge's reason for each
     <tmp>/traces/<run>.jsonl         read-only: that run's trace, with long text cut
+    <tmp>/reference/...              read-only: the files the surface names as reference
+    <tmp>/attempts/<arm>.diff        read-only: the diff of each earlier arm of the climb
 
 The pristine snapshot is held outside the folder. Each arm's diff is computed here from the
 files found in its slot; nothing the proposer says about its own change is trusted.
@@ -42,6 +44,18 @@ __all__ = ["DirSandbox", "surface_files", "trimmed_trace"]
 #: The longest text a trimmed trace keeps of any one value, and the most lines of one trace.
 TRACE_TEXT_CHARS = 2_000
 TRACE_MAX_LINES = 400
+
+
+REFERENCE_DIR = "reference"
+ATTEMPTS_DIR = "attempts"
+
+
+def _freeze(top: Path) -> None:
+    """Make every file and folder under ``top`` read-only, deepest first."""
+    for folder, _, filenames in os.walk(top, topdown=False, followlinks=False):
+        for name in filenames:
+            (Path(folder) / name).chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+        Path(folder).chmod(stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP)
 
 
 def _trim(value: JsonValue) -> JsonValue:
@@ -80,7 +94,10 @@ def _feedback(result: CaseResult) -> str:
     missed = [c for c in result.criteria if c.verdict != "pass"]
     if missed:
         lines += ["", "## Criteria not passed, with the judge's reason", ""]
-        lines += [f"- {c.id} ({c.verdict}): {' '.join(c.reason.split())}" for c in missed]
+        lines += [
+            f"- {c.id} ({c.verdict})" + (f": {' '.join(c.reason.split())}" if c.reason else "")
+            for c in missed
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -162,8 +179,11 @@ class DirSandbox:
         slots: Sequence[str],
         rows: Sequence[LedgerRow],
         results: Sequence[CaseResult],
+        attempts: Sequence[Arm] = (),
     ) -> Workcopy:
         snapshot = surface_files(base, surface)
+        every, _, _ = _scan(base)
+        reference = {rel: text for rel, text in every.items() if surface.is_reference(rel)}
         if self._parent is not None:
             self._parent.mkdir(parents=True, exist_ok=True)
         root = Path(tempfile.mkdtemp(prefix="auto-hillclimb-", dir=self._parent))
@@ -189,10 +209,17 @@ class DirSandbox:
             trace = trimmed_trace(Path(result.trace_path)) if result.trace_path else None
             if trace is not None:
                 (traces / f"{_stem(result)}.jsonl").write_text(trace, "utf-8")
-        for folder in (ledger, feedback, traces):
-            for path in folder.iterdir():
-                path.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
-            folder.chmod(stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP)
+        for rel, text in reference.items():
+            target = root / REFERENCE_DIR / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, "utf-8")
+        tried = root / ATTEMPTS_DIR
+        tried.mkdir()
+        for arm in attempts:
+            (tried / f"{arm.id}.diff").write_text(arm.diff, "utf-8")
+        for top in (ledger, feedback, traces, tried, root / REFERENCE_DIR):
+            if top.is_dir():
+                _freeze(top)
         self._snapshots[str(root)] = snapshot
         return Workcopy(root=str(root), slots=tuple(slots))
 
@@ -234,8 +261,9 @@ class DirSandbox:
     def close(self, workcopy: Workcopy) -> None:
         self._snapshots.pop(workcopy.root, None)
         root = Path(workcopy.root)
-        for name in ("ledger", "feedback", "traces"):
-            folder = root / name
-            if folder.is_dir() and not folder.is_symlink():
-                folder.chmod(stat.S_IRWXU)
+        for name in ("ledger", "feedback", "traces", ATTEMPTS_DIR, REFERENCE_DIR):
+            top = root / name
+            if top.is_dir() and not top.is_symlink():
+                for folder, _, _ in os.walk(top, followlinks=False):
+                    Path(folder).chmod(stat.S_IRWXU)
         shutil.rmtree(root, ignore_errors=True)

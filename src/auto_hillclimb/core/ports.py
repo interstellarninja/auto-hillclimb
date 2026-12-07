@@ -161,7 +161,10 @@ class Sandbox(Protocol):
         slots: Sequence[str],
         rows: Sequence[LedgerRow],
         results: Sequence[CaseResult],
-    ) -> Workcopy: ...
+        attempts: Sequence[Arm] = (),
+    ) -> Workcopy:
+        """``attempts``: earlier arms of the climb, whose diffs the proposer may read."""
+        ...
 
     def collect(self, workcopy: Workcopy, parent: Arm, ids: Mapping[str, str]) -> Sequence[Arm]:
         """One arm per slot the proposer touched, each diffed against the snapshot."""

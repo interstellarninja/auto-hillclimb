@@ -69,6 +69,7 @@ class TestClimb:
         climb = make_climb(tmp_path)
         body = climb.model_dump(mode="json")
         assert (body.pop("noise_reading"), body.pop("control")) == ("repeat", True)
+        assert (body.pop("judge_reasons"), body["surface"].pop("reference")) == (True, [])
         earlier = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
         assert climb.fingerprint() == earlier
 
@@ -78,7 +79,16 @@ class TestClimb:
         climb = make_climb(tmp_path)
         single = climb.model_copy(update={"noise_reading": "none"})
         bare = climb.model_copy(update={"control": False})
-        assert len({climb.fingerprint(), single.fingerprint(), bare.fingerprint()}) == 3
+        blind = climb.model_copy(update={"judge_reasons": False})
+        surface = climb.surface.model_copy(update={"reference": ("notes/**",)})
+        fingerprints = {
+            climb.fingerprint(),
+            single.fingerprint(),
+            bare.fingerprint(),
+            blind.fingerprint(),
+            climb.model_copy(update={"surface": surface}).fingerprint(),
+        }
+        assert len(fingerprints) == 5
 
     def test_given_a_declared_climb_when_a_field_is_assigned_then_it_is_refused(
         self, tmp_path: Path

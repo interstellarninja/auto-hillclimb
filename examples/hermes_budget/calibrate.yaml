@@ -1,0 +1,39 @@
+# Calibration for the iteration-budget race: the unchanged hermes agent on one search task
+# with no budget in play, to read how many iterations the task takes. One scored cell: the
+# proposer is the scripted one with an empty script, so the round proposes nothing.
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/calibrate.yaml
+#   uv run auto-hillclimb report runs/hermes-budget-calibrate     (the `iterations` column)
+id: hermes-budget-calibrate
+target: hermes
+benchmark: lab
+proposer: fake
+reward_id: criterion_pass_rate
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home
+  root: home-uncapped
+  include: [config.yaml]
+
+budget:
+  cap_usd: 0.80
+  max_rounds: 1
+  case_timeout_s: 1500
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.80
+  cell_ceiling_usd: 0.80
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.60
+  sandbox: auto
+
+benchmark_options:
+  tag: v1.4.0
+  tasks:
+    - banking-finance/identify-issues-in-borrower-financial-statements

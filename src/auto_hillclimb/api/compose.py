@@ -1,7 +1,7 @@
 """The composition root: load a climb declaration and build the adapters it names.
 
-Relative paths in a declaration (``surface.root`` and ``benchmark_options.path``) are read
-against the folder the declaration is in.
+Relative paths in a declaration (``surface.root``, and in any of the three option mappings a
+key named ``path`` or ending in ``_path``) are read against the folder the declaration is in.
 
 No adapter is named here. Each is found by the name the declaration gives it, in one of three
 entry-point groups, and what the entry point names is a factory called with the climb and
@@ -68,9 +68,12 @@ def load_climb(path: Path) -> Climb:
     surface = raw.get("surface")
     if isinstance(surface, dict) and "root" in surface:
         surface["root"] = resolve_path(surface["root"], folder)
-    options = raw.get("benchmark_options")
-    if isinstance(options, dict) and "path" in options:
-        options["path"] = resolve_path(options["path"], folder)
+    for section in ("target_options", "benchmark_options", "proposer_options"):
+        options = raw.get(section)
+        if isinstance(options, dict):
+            for key in options:
+                if key == "path" or (isinstance(key, str) and key.endswith("_path")):
+                    options[key] = resolve_path(options[key], folder)
     return Climb.model_validate(raw)
 
 
