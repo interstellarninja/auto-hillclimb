@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from auto_hillclimb.core.errors import ClimbRefused
-from auto_hillclimb.core.reward import CriterionPassRate, get_reward
+from auto_hillclimb.core.reward import CriterionPassRate, TaskPass, get_reward
 from auto_hillclimb.core.types import CaseResult, CriterionResult, Verdict
 
 
@@ -43,6 +43,32 @@ class TestCriterionPassRate:
 
     def test_given_a_new_version_when_hashed_then_the_hash_changes(self) -> None:
         assert self.reward.content_hash != CriterionPassRate(version=2).content_hash
+
+
+class TestTaskPass:
+    reward = TaskPass()
+
+    def _result(self, task: Verdict, *tests: Verdict) -> CaseResult:
+        criteria = (
+            CriterionResult(id="task", verdict=task),
+            *(CriterionResult(id=f"test:{i}", verdict=v) for i, v in enumerate(tests)),
+        )
+        return result().model_copy(update={"criteria": criteria})
+
+    def test_given_the_benchmarks_own_pass_when_computed_then_the_reward_is_one(self) -> None:
+        assert self.reward.compute(self._result("pass", "pass", "pass")) == 1.0
+
+    def test_given_the_benchmarks_own_fail_when_computed_then_passed_tests_earn_nothing(
+        self,
+    ) -> None:
+        assert self.reward.compute(self._result("fail", "pass", "pass", "pass")) == 0.0
+        assert self.reward.compute(self._result("ungraded", "pass")) == 0.0
+
+    def test_given_no_task_criterion_when_computed_then_the_reward_is_zero(self) -> None:
+        assert self.reward.compute(result("pass", "pass")) == 0.0
+
+    def test_given_its_id_when_looked_up_then_it_is_a_declared_reward(self) -> None:
+        assert get_reward("task_pass") == TaskPass()
 
 
 class TestGetReward:

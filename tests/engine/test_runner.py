@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from pathlib import Path
 from unittest.mock import ANY
@@ -82,10 +83,26 @@ class SlowTarget(FakeTarget):
 
 
 class SpyBenchmark(FakeBenchmark):
-    """Records what the engine hands the scorer: the cell's folder and what is left to spend."""
+    """Records what the engine hands the scorer: the cell's folder and what is left to spend;
+    and each case it staged and each it was told to release, with the thread it was staged
+    on."""
 
     limits: list[float | None]
     workdirs: list[str | None]
+    staged: list[str]
+    released: list[str]
+    stage_threads: list[int]
+    break_stage_on: str | None = None
+
+    def stage(self, case: Case, workdir: Path) -> CaseInput:
+        if case.id == self.break_stage_on:
+            raise RuntimeError(f"no environment for {case.id}")
+        self.staged.append(case.id)
+        self.stage_threads.append(threading.get_ident())
+        return super().stage(case, workdir)
+
+    def release(self, staged: CaseInput) -> None:
+        self.released.append(staged.case_id)
 
     async def score(self, case: Case, outcome: RunOutcome, limits: Limits) -> CaseScore:
         self.limits.append(limits.max_cost_usd)
@@ -113,6 +130,9 @@ class World:
         self.benchmark = SpyBenchmark(cases_path(self.climb))
         self.benchmark.limits = []
         self.benchmark.workdirs = []
+        self.benchmark.staged = []
+        self.benchmark.released = []
+        self.benchmark.stage_threads = []
         self.ledger = FileLedger(tmp_path / "run")
         self.ledger.declare(self.climb, benchmark_hash="b", scorer_hash="s")
         self.gate = SpyGate(cap_usd)
@@ -327,6 +347,58 @@ class TestRunnerRun:
         ]
         assert world.gate.reserved_usd == 0.0
         assert world.gate.spent_usd == pytest.approx(0.011)
+
+
+class TestRunnerRelease:
+    async def test_given_a_scored_cell_when_run_then_what_it_was_staged_in_is_given_back(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        await world.runner.run(await world.cells("c1", "c2"))
+        assert world.benchmark.staged == ["c1", "c2"]
+        assert world.benchmark.released == ["c1", "c2"]
+
+    async def test_given_a_case_that_crashes_when_run_then_it_is_still_given_back(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path, faults=(FakeFault(kind="crash", case="c2"),))
+        batch = await world.runner.run(await world.cells("c2"))
+        assert batch.results[("base", "c2", 0)].status == "crashed"
+        assert world.benchmark.released == ["c2"]
+
+    async def test_given_a_case_that_hangs_when_its_time_runs_out_then_it_is_still_given_back(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path, faults=(FakeFault(kind="hang", case="c2"),), case_timeout_s=0.05)
+        batch = await world.runner.run(await world.cells("c2"))
+        assert batch.results[("base", "c2", 0)].status == "timeout"
+        assert world.benchmark.released == ["c2"]
+
+    async def test_given_the_process_dies_in_a_cell_when_run_then_it_is_still_given_back(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        world.target.die_on = "c2"
+        with pytest.raises(Killed):
+            await world.runner.run(await world.cells("c2"))
+        assert world.benchmark.released == ["c2"]
+
+    async def test_given_a_case_that_cannot_be_staged_when_run_then_it_crashes_with_none_to_give(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        world.benchmark.break_stage_on = "c2"
+        batch = await world.runner.run(await world.cells("c2", "c3"))
+        assert batch.results[("base", "c2", 0)].error == "RuntimeError: no environment for c2"
+        assert world.benchmark.released == ["c3"]
+
+    async def test_given_a_cell_when_staged_then_it_is_off_the_event_loops_thread(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        await world.runner.run(await world.cells("c1"))
+        assert world.benchmark.stage_threads != [threading.get_ident()]
+        assert len(world.benchmark.stage_threads) == 1
 
 
 class CostlyProposer:

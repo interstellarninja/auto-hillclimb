@@ -29,6 +29,7 @@ __all__ = [
     "Climb",
     "ClimbState",
     "CriterionResult",
+    "Environment",
     "FileChange",
     "LedgerRow",
     "Limits",
@@ -271,13 +272,31 @@ class Variant(Frozen):
     handle: dict[str, str] = Field(default_factory=dict)
 
 
+class Environment(Frozen):
+    """Where a staged case is to be run when that is not a folder on this machine: a container
+    the benchmark has started. The benchmark owns it (it starts it in ``stage``, runs its
+    tests in it in ``score`` and removes it in ``release``); the target runs its agent in it."""
+
+    kind: Literal["docker"] = "docker"
+    #: The name of the running container.
+    container: str = Field(min_length=1)
+    #: The task's working directory inside the container.
+    workdir: str = Field(min_length=1)
+    #: How long the benchmark gives an agent on this case. None: the cell's own timeout.
+    agent_timeout_s: float | None = Field(default=None, gt=0.0)
+
+
 class CaseInput(Frozen):
     case_id: str
     prompt: str
     context: str | None = None
+    #: The cell's folder on this machine. With an ``environment`` the case itself is not
+    #: here: the folder holds only what the adapters record about the run.
     workdir: str
     trial: int = 0
     files: tuple[str, ...] = ()
+    #: None: the case is the folder ``workdir``.
+    environment: Environment | None = None
 
 
 class Limits(Frozen):

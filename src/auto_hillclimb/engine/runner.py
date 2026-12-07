@@ -26,6 +26,7 @@ from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
     PROPOSER_KEY,
     Budget,
+    CaseInput,
     CaseResult,
     CaseScore,
     CellKey,
@@ -159,8 +160,12 @@ class Runner:
         judge_cost = 0.0
         error: str | None = None
         timed_out = False
+        staged: CaseInput | None = None
         try:
-            staged = self._benchmark.stage(cell.case, self._ledger.cell_dir(cell.key))
+            # Off the event loop: a benchmark that builds and starts an environment blocks.
+            staged = await asyncio.to_thread(
+                self._benchmark.stage, cell.case, self._ledger.cell_dir(cell.key)
+            )
             case_input = staged.model_copy(update={"trial": cell.trial})
             outcome = await asyncio.wait_for(
                 self._target.run_case(cell.variant, case_input, limits), limits.timeout_s
@@ -175,6 +180,10 @@ class Runner:
             error = f"no result within {limits.timeout_s:g}s"
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
+        finally:
+            # Also on a cancellation: whatever the case was staged in is given back.
+            if staged is not None:
+                self._benchmark.release(staged)
         usage = [*(outcome.usage if outcome else ()), *(score.usage if score else ())]
         result = CaseResult(
             arm_id=cell.variant.arm_id,

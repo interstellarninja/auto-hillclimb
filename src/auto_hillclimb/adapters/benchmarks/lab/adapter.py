@@ -144,6 +144,9 @@ class LabBenchmark:
             files=files,
         )
 
+    def release(self, staged: CaseInput) -> None:
+        return None
+
     async def score(self, case: Case, outcome: RunOutcome, limits: Limits) -> CaseScore:
         if outcome.workdir is None:
             raise BenchmarkError("a LAB run is scored from its working folder, and none was given")

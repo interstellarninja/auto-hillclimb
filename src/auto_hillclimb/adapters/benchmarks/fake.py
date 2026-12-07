@@ -88,6 +88,9 @@ class FakeBenchmark:
         (workdir / "prompt.txt").write_text(case.prompt, "utf-8")
         return CaseInput(case_id=case.id, prompt=case.prompt, workdir=str(workdir))
 
+    def release(self, staged: CaseInput) -> None:
+        return None
+
     async def score(self, case: Case, outcome: RunOutcome, limits: Limits) -> CaseScore:
         definition = self._load()[case.id]
         output = outcome.output.lower()

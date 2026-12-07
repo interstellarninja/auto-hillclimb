@@ -78,12 +78,21 @@ class BenchmarkAdapter(Protocol):
         disjoint from both."""
         ...
 
-    def stage(self, case: Case, workdir: Path) -> CaseInput: ...
+    def stage(self, case: Case, workdir: Path) -> CaseInput:
+        """Lay one case out for a run. May block (a benchmark that builds an environment
+        does): the engine calls it off the event loop."""
+        ...
 
     async def score(self, case: Case, outcome: RunOutcome, limits: Limits) -> CaseScore:
         """Score one run. ``outcome.workdir`` is the cell's folder; ``limits.max_cost_usd``
         is what is left of the cell's ceiling for judging, which the adapter must not pass
         (a criterion it cannot afford to judge is ``ungraded``)."""
+        ...
+
+    def release(self, staged: CaseInput) -> None:
+        """Give back whatever ``stage`` took for this case beyond its folder (a container it
+        started). Called once for every staged case, after scoring or after a crash, a
+        timeout or a cancellation; must not raise."""
         ...
 
     def content_hash(self) -> str:
