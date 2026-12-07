@@ -8,7 +8,7 @@
 #
 #   export ANTHROPIC_API_KEY=...
 #   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/smoke.yaml
-id: hermes-budget-smoke
+id: hermes-haiku-smoke
 target: hermes
 benchmark: fake
 proposer: replay
@@ -35,7 +35,7 @@ budget:
   cell_ceiling_usd: 0.12
 
 target_options:
-  model: claude-sonnet-5-5
+  model: claude-haiku-5-5
   max_agent_cost_usd: 0.10
   sandbox: auto
   source_tests:

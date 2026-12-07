@@ -46,7 +46,10 @@ The driver reads these from the agent's own counters and transcript after the tu
 | `budget_reached` | the turn's exit reason says the iterations ran out |
 | `notice_shown` | a tool result of the turn carries a system notice about the iteration budget |
 | `final_call`, `final_call_tools` | the tools the model called after the request hermes adds when the budget runs out |
+| `first_write` | the model call, counted from one, that first called a file-writing tool |
 | `deliverable_written` | a file exists under `output/` when the run ends |
+
+The driver also reads the tokens of each model call off each response. When those add up to the store's totals, the run is priced call by call (`usage_rows: per_call` in the trace): a model priced by the length of each prompt cannot be priced from totals.
 
 ## How one case is run, and why not through `hermes chat`
 

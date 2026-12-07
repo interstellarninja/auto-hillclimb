@@ -37,6 +37,10 @@ PRICING: dict[str, Pricing] = {
     "claude-sonnet-5-5": Pricing(2.0, 10.0, 0.10, 2.50),
     # Claude Sonnet 5: the same but for cache hits at the standard 0.1x input, $0.20.
     "claude-sonnet-5": Pricing(2.0, 10.0, 0.20, 2.50),
+    # Claude Haiku 5.5 is priced by prompt length, request by request: $0.10 input, $0.50
+    # output, $0.01 cache hits, $0.125 writes for a prompt of up to 100,000 tokens, and five
+    # times each above it. A prompt's length counts fresh input, cache reads and cache writes.
+    # Confirmed against the page on 7 December 2026 ("Model pricing", "Long context pricing").
     "claude-haiku-5-5": Pricing(
         0.10,
         0.50,

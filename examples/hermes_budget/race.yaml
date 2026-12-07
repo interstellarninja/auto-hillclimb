@@ -1,8 +1,8 @@
 # The iteration-budget race: what should hermes do when its iteration budget runs out?
 #
-# DECLARED, NOT YET RUN. Calibration found that one run of the first search task costs more
-# than this race's cap can carry (docs/notes/hermes-iteration-budget-calibration.md). The
-# caps below were set before that was known and must be set again before a run.
+# DECLARED, NOT YET RUN. The agent is on Claude Haiku 5.5 (the judge stays on Sonnet 5.5).
+# The iteration budget in `home/config.yaml` and the caps below are to be set from the
+# calibration (`calibrate-haiku.yaml`) before a run.
 #
 #   base    today: one more call with no tools, asking for a summary
 #   r1-a1   a notice at half the budget that says to start saving the work product now
@@ -72,8 +72,8 @@ budget:
   proposer_estimate_usd: 1.50
 
 target_options:
-  model: claude-sonnet-5-5
-  max_agent_cost_usd: 0.60
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.50
   sandbox: auto
   # Hermes's own tests for the touched modules. Every source arm must keep them passing, with
   # any test file it adds or changes: about two minutes, offline, before any spend.
@@ -102,8 +102,8 @@ target_options:
 benchmark_options:
   tag: v1.4.0
   tasks:
-    - banking-finance/identify-issues-in-borrower-financial-statements
     - banking-finance/compare-borrower-covenant-compliance-analysis
+    - banking-finance/identify-issues-in-compliance-certificate
 
 proposer_options:
   model: sonnet

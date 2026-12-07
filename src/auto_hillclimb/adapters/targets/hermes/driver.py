@@ -7,7 +7,9 @@ interpreter, never imported by this package.
     stdout one JSON object per line: hermes's own stream records (``system``, ``text``,
            ``tool_use``, ``tool_result``, ``result``), then one ``usage`` record, one
            ``budget`` record (what became of the iteration budget, read from the agent and
-           its transcript) and one ``modules`` record (which files the loop was loaded from)
+           its transcript), one ``calls`` record (the tokens of each model call, read from
+           each response as it came back) and one ``modules`` record (which files the loop
+           was loaded from)
 
 The hermes command line always runs a turn through its gateway owner, which on macOS it
 starts as a launchd job. This driver builds the agent the way hermes's batch runner does
@@ -60,6 +62,55 @@ NOTICE_MARK = "[SYSTEM NOTICE"
 TEXT_KEPT = 600
 
 
+WRITE_TOOLS = ("write_file", "patch")
+CALL_SEAMS = ("_interruptible_api_call", "_interruptible_streaming_api_call")
+
+
+def _count(value: Any) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+class CallRecorder:
+    """The usage of every model response, once each, in the order they came back. Some
+    models are priced by the length of each request's prompt, which the store's per-model
+    totals cannot say."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, int]] = []
+        self._seen: set[Any] = set()
+
+    def record(self, response: Any) -> None:
+        usage = getattr(response, "usage", None)
+        key = getattr(response, "id", None) or id(response)
+        if usage is None or key in self._seen:
+            return
+        self._seen.add(key)
+        self.calls.append(
+            {
+                "input_tokens": _count(getattr(usage, "input_tokens", 0)),
+                "output_tokens": _count(getattr(usage, "output_tokens", 0)),
+                "cache_read_tokens": _count(getattr(usage, "cache_read_input_tokens", 0)),
+                "cache_write_tokens": _count(getattr(usage, "cache_creation_input_tokens", 0)),
+            }
+        )
+
+    def attach(self, agent: Any) -> None:
+        """Wrap the agent's two model-call methods. One may call the other: a response is
+        recorded once, by its id."""
+        for name in CALL_SEAMS:
+            inner = getattr(agent, name, None)
+            if callable(inner):
+                setattr(agent, name, self._wrapped(inner))
+
+    def _wrapped(self, inner: Any) -> Any:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            response = inner(*args, **kwargs)
+            self.record(response)
+            return response
+
+        return call
+
+
 def _text_of(content: Any) -> str:
     if isinstance(content, str):
         return content
@@ -101,6 +152,10 @@ def budget_record(agent: Any, result: dict[str, Any]) -> dict[str, Any]:
     after = rows[after_at:] if after_at is not None else []
     final_tools = [name for m in after if m.get("role") == "assistant" for name in _tool_names(m)]
     reason = str(result.get("turn_exit_reason") or "")
+    # One entry per model call of the turn that the budget counted: the tools it called.
+    counted = rows[task_at:after_at] if after_at is not None else rows[task_at:]
+    by_call = [_tool_names(m) for m in counted if m.get("role") == "assistant"]
+    writes = [i for i, names in enumerate(by_call, 1) if any(n in WRITE_TOOLS for n in names)]
     return {
         "type": "budget",
         "iterations": getattr(budget, "used", None),
@@ -118,6 +173,9 @@ def budget_record(agent: Any, result: dict[str, Any]) -> dict[str, Any]:
         "final_call": reason.startswith("max_iterations_reached") and bool(final_tools),
         "final_call_tools": final_tools,
         "rows_after_budget": [str(m.get("role")) for m in after],
+        "tools_by_call": by_call,
+        "first_write_call": writes[0] if writes else None,
+        "calls_after_first_write": len(by_call) - writes[0] if writes else None,
     }
 
 
@@ -187,6 +245,8 @@ def main(argv: list[str] | None = None) -> int:
         skip_background_review=True,
     )
     emitter.attach(agent)
+    recorder = CallRecorder()
+    recorder.attach(agent)
     result: dict[str, Any] = {"failed": True, "error": "the turn did not run"}
     code = 1
     try:
@@ -212,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
                 }
             )
             _emit(budget_record(agent, result))
+            _emit({"type": "calls", "calls": recorder.calls})
             _emit(modules_record())
     return code
 

@@ -189,6 +189,28 @@ def _totals(rows: Sequence[UsageRow]) -> dict[str, JsonValue]:
     }
 
 
+def _per_call(calls: object, totals: Sequence[UsageRow]) -> tuple[UsageRow, ...]:
+    """One usage row per model call, from what the driver read off each response. Used only
+    when there is one model and the calls account for at least its totals; otherwise empty,
+    and the totals stand. The calls can come to more than the totals: hermes's store does
+    not count the summary call it makes when the iteration budget runs out."""
+    if not isinstance(calls, list) or not calls or len(totals) != 1:
+        return ()
+    rows = tuple(
+        UsageRow(
+            model=totals[0].model,
+            input_tokens=_int(call.get("input_tokens")),
+            output_tokens=_int(call.get("output_tokens")),
+            cached_input_tokens=_int(call.get("cache_read_tokens")),
+            cache_write_tokens=_int(call.get("cache_write_tokens")),
+        )
+        for call in calls
+        if isinstance(call, dict)
+    )
+    seen, stored = _totals(rows), _totals(totals)
+    return rows if all(_int(seen[key]) >= _int(stored[key]) for key in stored) else ()
+
+
 class HermesTarget:
     def __init__(
         self,
@@ -506,7 +528,7 @@ class HermesTarget:
                     trace.write("text", {"text": "".join(answer)})
                     if kind == "tool_use":
                         answer.clear()
-                if kind in ("result", "usage", "budget", "modules"):
+                if kind in ("result", "usage", "budget", "modules", "calls"):
                     records[kind] = record
                 trace.write(kind, record)
 
@@ -548,6 +570,15 @@ class HermesTarget:
                     ),
                 )
             totals = _totals(usage)
+            per_call = _per_call(records.get("calls", {}).get("calls"), usage)
+            beyond: dict[str, JsonValue] = {}
+            if per_call:
+                beyond = {
+                    key: _int(value) - _int(totals[key])
+                    for key, value in _totals(per_call).items()
+                    if _int(value) > _int(totals[key])
+                }
+                usage = per_call
             converted = self._finish_deliverables(workdir)
             scrubbed = self._scrub(workdir, secrets)
             written = self._written(workdir)
@@ -589,6 +620,11 @@ class HermesTarget:
                     "turn_exit_reason": str(reported.get("turn_exit_reason") or ""),
                     "usage": [row.model_dump(mode="json") for row in usage],
                     "usage_source": source,
+                    # ``per_call``: one row per model call, so a model priced by the length
+                    # of each prompt is priced call by call. ``per_model``: the totals only.
+                    "usage_rows": "per_call" if per_call else "per_model",
+                    # Tokens the driver saw on responses that hermes's store did not count.
+                    "tokens_beyond_store": beyond,
                     "reported_totals": {key: _int(reported.get(key)) for key in totals},
                     "usage_agrees": bool(reported)
                     and all(_int(reported.get(key)) == value for key, value in totals.items()),
@@ -632,6 +668,7 @@ class HermesTarget:
                 "notice_shown": bool(budget.get("notice_shown")),
                 "final_call": bool(budget.get("final_call")),
                 "final_call_tools": [str(t) for t in tools] if isinstance(tools, list) else [],
+                "first_write": _int(budget.get("first_write_call")) or None,
             }
         )
         return facts

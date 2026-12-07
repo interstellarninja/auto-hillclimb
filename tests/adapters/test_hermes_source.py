@@ -20,7 +20,7 @@ from auto_hillclimb.adapters.targets.hermes import (
     HermesTarget,
 )
 from auto_hillclimb.adapters.targets.hermes.adapter import SOURCE_CLONES_DIR
-from auto_hillclimb.adapters.targets.hermes.driver import budget_record
+from auto_hillclimb.adapters.targets.hermes.driver import CallRecorder, budget_record
 from auto_hillclimb.adapters.targets.hermes.process import seatbelt_available
 from auto_hillclimb.adapters.targets.hermes.source import MARKER, source_includes
 from auto_hillclimb.core.errors import ArmRefused, TargetError
@@ -71,13 +71,25 @@ if MODE != "no_deliverable":
     pathlib.Path("output/memo.md").write_text("# Memo\n" + loop.NOTICE + "\n")
 emit(type="text", text="Done.")
 emit(type="result", session_id="s1", exit_code=0, text="Done.", tokens={}, duration_ms=5)
-emit(type="usage", model="claude-sonnet-5-5", provider="anthropic", api_calls=4, completed=True,
-     turn_exit_reason="max_iterations_reached(4/4)", estimated_cost_usd=0.0,
-     input_tokens=10, output_tokens=5, cache_read_tokens=0, cache_write_tokens=0)
+if MODE not in ("priced_by_call", "calls_that_do_not_add_up", "a_call_the_store_missed"):
+    emit(type="usage", model="claude-sonnet-5-5", provider="anthropic", api_calls=4,
+         completed=True, turn_exit_reason="max_iterations_reached(4/4)", estimated_cost_usd=0.0,
+         input_tokens=10, output_tokens=5, cache_read_tokens=0, cache_write_tokens=0)
 emit(type="budget", iterations=4, max_iterations=4, api_calls=4, budget_reached=True,
      notice_shown="save" in loop.NOTICE, notice_text=loop.NOTICE,
      final_call=bool(loop.FINAL_TOOLS), final_call_tools=loop.FINAL_TOOLS,
      home_files=sorted(p.name for p in home.iterdir() if p.is_file()))
+BY_CALL = ("priced_by_call", "calls_that_do_not_add_up", "a_call_the_store_missed")
+if MODE in BY_CALL:
+    each = 70000 if MODE == "calls_that_do_not_add_up" else 80000
+    extra = [{"input_tokens": 90000, "output_tokens": 200, "cache_read_tokens": 0,
+              "cache_write_tokens": 0}] if MODE == "a_call_the_store_missed" else []
+    emit(type="usage", model="claude-haiku-5-5", provider="anthropic", api_calls=2,
+         completed=True, turn_exit_reason="done", estimated_cost_usd=0.0,
+         input_tokens=0, output_tokens=1000, cache_read_tokens=0, cache_write_tokens=160000)
+    emit(type="calls", calls=[
+        {"input_tokens": 0, "output_tokens": 500, "cache_read_tokens": 0,
+         "cache_write_tokens": each}] * 2 + extra)
 if MODE != "says_nothing_of_modules":
     emit(type="modules", files={"agent.loop": loop.__file__})
 """
@@ -305,6 +317,7 @@ class TestRunWithSource:
             "notice_shown": True,
             "final_call": True,
             "final_call_tools": ["write_file"],
+            "first_write": None,
         }
         assert world.outcome()["facts"] == outcome.facts
         assert "save the work now" in (world.workdir / "output" / "memo.md").read_text("utf-8")
@@ -344,6 +357,79 @@ class TestRunWithSource:
         assert outcome.artifacts == ()
 
 
+class TestPricedByCall:
+    async def test_given_calls_that_add_up_when_a_run_ends_then_each_call_is_priced_on_its_own(
+        self, world: SourceWorld
+    ) -> None:
+        target = world.target("priced_by_call")
+        outcome = await world.run_case(target, await world.base_variant(target))
+        assert [row.cache_write_tokens for row in outcome.usage] == [80000, 80000]
+        recorded = world.outcome()
+        # Two prompts of 80,000 tokens are each under the 100,000 at which the price rises:
+        # 160,000 x $0.125 + 1,000 x $0.50, per million tokens.
+        assert (recorded["usage_rows"], recorded["cost_usd"]) == ("per_call", 0.0205)
+
+    async def test_given_calls_that_do_not_add_up_when_a_run_ends_then_the_totals_are_priced(
+        self, world: SourceWorld
+    ) -> None:
+        target = world.target("calls_that_do_not_add_up")
+        outcome = await world.run_case(target, await world.base_variant(target))
+        assert [row.cache_write_tokens for row in outcome.usage] == [160000]
+        recorded = world.outcome()
+        # One prompt of 160,000 tokens is over it: 160,000 x $0.625 + 1,000 x $2.50.
+        assert (recorded["usage_rows"], recorded["cost_usd"]) == ("per_model", 0.1025)
+
+    async def test_given_a_call_the_store_did_not_count_when_a_run_ends_then_it_is_priced_too(
+        self, world: SourceWorld
+    ) -> None:
+        target = world.target("a_call_the_store_missed")
+        outcome = await world.run_case(target, await world.base_variant(target))
+        assert len(outcome.usage) == 3
+        recorded = world.outcome()
+        assert recorded["tokens_beyond_store"] == {"input_tokens": 90000, "output_tokens": 200}
+        # The two counted calls as before, and 90,000 x $0.10 + 200 x $0.50 for the third.
+        assert (recorded["usage_rows"], recorded["cost_usd"]) == ("per_call", 0.0296)
+
+
+def response(ident: str, **usage: int) -> Any:
+    return SimpleNamespace(id=ident, usage=SimpleNamespace(**usage))
+
+
+class TestCallRecorder:
+    def test_given_one_seam_that_calls_the_other_when_recorded_then_a_response_counts_once(
+        self,
+    ) -> None:
+        class Agent:
+            def _interruptible_api_call(self, kwargs: dict[str, Any]) -> Any:
+                return response(
+                    kwargs["id"],
+                    input_tokens=3,
+                    output_tokens=7,
+                    cache_read_input_tokens=11,
+                    cache_creation_input_tokens=13,
+                )
+
+            def _interruptible_streaming_api_call(self, kwargs: dict[str, Any]) -> Any:
+                return self._interruptible_api_call(kwargs)
+
+        agent, recorder = Agent(), CallRecorder()
+        recorder.attach(agent)
+        agent._interruptible_streaming_api_call({"id": "m1"})
+        agent._interruptible_api_call({"id": "m2"})
+        one = {
+            "input_tokens": 3,
+            "output_tokens": 7,
+            "cache_read_tokens": 11,
+            "cache_write_tokens": 13,
+        }
+        assert recorder.calls == [one, one]
+
+    def test_given_a_response_with_no_usage_when_recorded_then_it_is_left_out(self) -> None:
+        recorder = CallRecorder()
+        recorder.record(SimpleNamespace(id="m1"))
+        assert recorder.calls == []
+
+
 def call(name: str) -> dict[str, Any]:
     return {"id": name, "type": "function", "function": {"name": name, "arguments": "{}"}}
 
@@ -381,6 +467,9 @@ class TestBudgetRecord:
                 "final_call_tools",
                 "budget_request",
                 "rows_after_budget",
+                "tools_by_call",
+                "first_write_call",
+                "calls_after_first_write",
             )
         } == {
             "iterations": 2,
@@ -391,6 +480,9 @@ class TestBudgetRecord:
             "final_call_tools": [],
             "budget_request": "Summarise without calling any more tools.",
             "rows_after_budget": ["user", "assistant"],
+            "tools_by_call": [["read_file"], ["read_file"]],
+            "first_write_call": None,
+            "calls_after_first_write": None,
         }
 
     def test_given_a_notice_on_a_tool_result_and_a_last_round_when_read_then_both_are_seen(
@@ -433,3 +525,5 @@ class TestBudgetRecord:
             False,
             False,
         )
+        assert (record["tools_by_call"], record["first_write_call"]) == ([["write_file"], []], 1)
+        assert record["calls_after_first_write"] == 1

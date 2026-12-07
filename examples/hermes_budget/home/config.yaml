@@ -1,15 +1,14 @@
-# The hermes home for the iteration-budget race. `agent.max_turns: 2` is the iteration
-# budget: with no budget the first search task took three model calls at this reasoning
-# effort (read every document, write the deliverable, answer), so two is one below what the
-# task takes and the fewest in which it can be done at all. An arm switches its behaviour on
-# by adding `budget_*` keys under `agent`. Every other section is fixed.
+# The hermes home for the iteration-budget race: the agent on Claude Haiku 5.5 at `medium`
+# reasoning effort, which is what hermes uses when the setting is left empty.
+# `agent.max_turns` is the iteration budget. An arm switches its behaviour on by adding
+# `budget_*` keys under `agent`. Every other section is fixed.
 platform_toolsets:
   cli: [file]
 agent:
   max_turns: 2
-  reasoning_effort: low
+  reasoning_effort: medium
 model:
-  default: claude-sonnet-5-5
+  default: claude-haiku-5-5
   provider: anthropic
 auth:
   adopt_external_logins: false

@@ -1,0 +1,45 @@
+# Calibration for the iteration-budget race with the agent on Claude Haiku 5.5: the unchanged
+# hermes agent on the two search tasks with no budget in play, each run to its end and judged
+# in full. The report's columns say how many model calls each run took and at which call the
+# deliverable was first written. Two scored cells: the proposer is the scripted one with an
+# empty script, so the round proposes nothing.
+#
+# The two tasks have the smallest sets of source documents in the declared subset and ask for
+# one focused piece of work each (a covenant recalculation, a review of one certificate).
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/calibrate-haiku.yaml
+id: hermes-haiku-calibrate
+target: hermes
+benchmark: lab
+proposer: fake
+reward_id: criterion_pass_rate
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home
+  root: home-haiku-unbound
+  include: [config.yaml]
+
+budget:
+  cap_usd: 1.50
+  max_rounds: 1
+  case_timeout_s: 1500
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.60
+  # One cell, agent plus judge. The agent's own ceiling leaves 0.30 for the judge.
+  cell_ceiling_usd: 0.80
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.50
+  sandbox: auto
+
+benchmark_options:
+  tag: v1.4.0
+  tasks:
+    - banking-finance/compare-borrower-covenant-compliance-analysis
+    - banking-finance/identify-issues-in-compliance-certificate

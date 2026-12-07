@@ -302,7 +302,8 @@ class TestHermesBudgetExamples:
         [
             ("calibrate", "hermes-budget-calibrate", "fake", 0.80),
             ("unbound", "hermes-budget-unbound", "replay", 1.40),
-            ("smoke", "hermes-budget-smoke", "replay", 0.25),
+            ("smoke", "hermes-haiku-smoke", "replay", 0.25),
+            ("calibrate-haiku", "hermes-haiku-calibrate", "fake", 1.50),
             ("race", "hermes-budget", "claude_code", 5.50),
         ],
     )
