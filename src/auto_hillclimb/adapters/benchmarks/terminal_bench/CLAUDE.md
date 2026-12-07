@@ -31,7 +31,7 @@ A run whose tests wrote no readable reward, or did not end in their time, is an 
 
 ## Architecture
 
-The images the benchmark's authors published (`docker_image` in `task.toml`) are for amd64 only. On an arm64 machine they run under emulation, several times slower, against time limits that were set for native speed. So the image is built here from the task's own Dockerfile, for this machine's architecture: every base image in the set is multi-architecture. Two things follow. The packages a Dockerfile installs are today's, not those of the published image. And a task whose Dockerfile fetches something that is no longer there cannot be built (`fix-git` clones a repository that is gone); such a task is left out of the declared subset.
+The images the benchmark's authors published (`docker_image` in `task.toml`) are for amd64 only. On an arm64 machine they run under emulation, several times slower, against time limits that were set for native speed. So the image is built here from the task's own Dockerfile, for this machine's architecture: every base image in the set is multi-architecture. Two things follow. The packages a Dockerfile installs are today's, not those of the published image. And a task whose Dockerfile fetches something that is no longer there cannot be built (`fix-git` clones a repository that is gone); such a task is left out of the declared subset. On arm64 an Ubuntu image also installs from another mirror than on amd64, which can be slow enough for an image not to build within the task's own build time; the declared subset is Debian-based.
 
 ## The scorer's proof
 
@@ -55,4 +55,4 @@ The images the benchmark's authors published (`docker_image` in `task.toml`) are
 
 ## Status
 
-Built. The declared subset's scorer was proved on each task; one calibration of the hermes target was run on the search tasks. Tasks with several containers, a graphics processor or no network are refused.
+Built. The declared subset's scorer was proved on each of its eight tasks, and the hermes target was calibrated on the four search tasks (`docs/notes/terminal-bench-calibration.md`). No agent has been run on the held-out tasks. Tasks with several containers, a graphics processor or no network are refused.

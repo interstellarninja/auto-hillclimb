@@ -196,10 +196,12 @@ call: the task's own solution must be marked a pass and an untouched container a
 Everything the adapter starts carries the label `auto-hillclimb=1`, has a memory limit and a
 lifetime, and mounts no folder of this machine. The hermes target runs inside these
 containers with `target_options.runs_in: container`; `examples/terminal_bench_hermes/` holds
-a smoke and a calibration declaration, and the hermes target's notes say how its Linux
-runtime is built. Figures from this adapter are not comparable with published Terminal-Bench
-figures: the images are rebuilt here, not the ones the authors published (those are for
-amd64 only), and only a declared subset of tasks is run.
+the declarations that were run (a smoke, two calibrations, a probe under an iteration budget
+and a source-arm smoke), the hermes target's notes say how its Linux runtime is built, and
+`docs/notes/terminal-bench-calibration.md` says what the first calibration found. Figures
+from this adapter are not comparable with published Terminal-Bench figures: the images are
+rebuilt here, not the ones the authors published (those are for amd64 only), and only a
+declared subset of tasks is run.
 
 ## The spend cap
 

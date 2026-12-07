@@ -75,7 +75,7 @@ How a run ends: hermes is asked to end its own turn a minute before the time the
 
 Approval prompts are switched off for these runs (`HERMES_YOLO_MODE`): there is nobody to answer one, and the container is the boundary.
 
-Building the runtime volume, once per hermes lock file (about 270 MB; four minutes, nearly all of it downloads). The volume's name ends in the first twelve characters of the SHA-256 of `uv.lock`, so a new lock file is a new volume:
+Building the runtime volume, once per hermes lock file (about 250 MB; four minutes, nearly all of it downloads). The volume's name ends in the first twelve characters of the SHA-256 of `uv.lock`, so a new lock file is a new volume:
 
 ```
 CACHE=~/.cache/auto-hillclimb
