@@ -257,27 +257,34 @@ TERMINAL_BENCH_EXAMPLES = EXAMPLE.parent / "terminal_bench_hermes"
 
 
 class TestHermesInAContainer:
-    def test_given_the_examples_when_loaded_then_their_caps_come_to_less_than_four_dollars(
+    def test_given_the_examples_when_loaded_then_their_caps_come_to_four_dollars_at_most(
         self,
     ) -> None:
-        smoke = load_climb(TERMINAL_BENCH_EXAMPLES / "smoke.yaml")
-        calibrate = load_climb(TERMINAL_BENCH_EXAMPLES / "calibrate.yaml")
-        for climb in (smoke, calibrate):
+        names = ("smoke", "calibrate", "calibrate-long", "source-smoke", "probe-budget")
+        climbs = {name: load_climb(TERMINAL_BENCH_EXAMPLES / f"{name}.yaml") for name in names}
+        for climb in climbs.values():
             assert (climb.target, climb.benchmark, climb.reward_id) == (
                 "hermes",
                 "terminal_bench",
                 "task_pass",
             )
             assert climb.target_options["runs_in"] == "container"
+            assert climb.target_options["model"] == "claude-haiku-5-5"
             assert (climb.noise_reading, climb.control, climb.budget.concurrency) == (
                 "none",
                 False,
                 1,
             )
-        assert (smoke.budget.cap_usd, calibrate.budget.cap_usd) == (0.30, 2.40)
-        assert calibrate.budget.cell_ceiling_usd == 0.60
-        assert calibrate.target_options["max_agent_cost_usd"] == 0.60
-        assert len(calibrate.benchmark_options["tasks"]) == 4  # type: ignore[arg-type]
+            ceiling = climb.budget.cell_ceiling_usd
+            assert ceiling is not None and ceiling <= 0.60
+        assert {name: climb.budget.cap_usd for name, climb in climbs.items()} == {
+            "smoke": 0.30,
+            "calibrate": 2.40,
+            "calibrate-long": 1.00,
+            "source-smoke": 0.15,
+            "probe-budget": 0.15,
+        }
+        assert sum(climb.budget.cap_usd for climb in climbs.values()) <= 4.00 + 1e-9
 
     def _climb(self, tmp_path: Path, **target_options: object) -> Climb:
         return load_climb(TERMINAL_BENCH_EXAMPLES / "smoke.yaml").model_copy(

@@ -33,7 +33,7 @@ from auto_hillclimb.adapters.benchmarks.lab.judge import JudgeConfig, JudgeModel
 from auto_hillclimb.adapters.benchmarks.lab.scoring import TaskScore
 from auto_hillclimb.adapters.benchmarks.terminal_bench import fetch as tb_fetch
 from auto_hillclimb.adapters.benchmarks.terminal_bench.adapter import TerminalBenchBenchmark
-from auto_hillclimb.core.errors import BudgetExhausted, ClimbRefused
+from auto_hillclimb.core.errors import BenchmarkError, BudgetExhausted, ClimbRefused
 from auto_hillclimb.core.reward import TASK_CRITERION
 from auto_hillclimb.core.types import UsageRow
 from auto_hillclimb.services.budget import BudgetGuard
@@ -83,7 +83,13 @@ def check_terminal_bench(
     for task in tasks:
         verdicts: dict[str, str] = {}
         for name, reference in (("reference", True), ("untouched", False)):
-            score = bench.check(task, out_dir / task / name, reference=reference)
+            try:
+                score = bench.check(task, out_dir / task / name, reference=reference)
+            except BenchmarkError as exc:
+                # One task that cannot be built or marked does not stop the others.
+                verdicts[name] = "error"
+                lines.append(f"{task:<28} {name:<10} error {str(exc)[:160]}")
+                continue
             verdict = next(c.verdict for c in score.criteria if c.id == TASK_CRITERION)
             tests = [c for c in score.criteria if c.id != TASK_CRITERION]
             passed = sum(1 for c in tests if c.verdict == "pass")

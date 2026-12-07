@@ -40,10 +40,13 @@ REPO_URL: Final = "https://github.com/harbor-framework/terminal-bench-2"
 DEFAULT_COMMIT: Final = "2fd12b88aafdd04a52c298e3940bcb189f9766d6"
 FETCH_RECORD: Final = "FETCH.json"
 
-#: The declared subset. Every task here builds for this machine's own architecture from a
-#: multi-architecture base image and from files that are still there to fetch, gives the
-#: agent 900 seconds, asks for one processor and 2 GB, and downloads nothing large. Each
-#: split holds one easy, two medium and one hard task by the benchmark's own labels.
+#: The declared subset. Every task here is built from a Debian-based, multi-architecture base
+#: image and from files that are still there to fetch, so it builds for this machine's own
+#: architecture in a minute or two; gives the agent 900 seconds; asks for one processor and
+#: 2 GB; and downloads nothing large. By the benchmark's own labels the search tasks are one
+#: easy, two medium and one hard, and the held-out tasks three medium and one hard (of the
+#: benchmark's four easy tasks, one is in the search set, one can no longer be built, and two
+#: install large packages from a slow mirror on arm64).
 DEFAULT_SEARCH: Final[tuple[str, ...]] = (
     "cobol-modernization",
     "sqlite-db-truncate",
@@ -51,9 +54,9 @@ DEFAULT_SEARCH: Final[tuple[str, ...]] = (
     "cancel-async-tasks",
 )
 DEFAULT_HELD_OUT: Final[tuple[str, ...]] = (
-    "prove-plus-comm",
-    "regex-log",
-    "git-leak-recovery",
+    "nginx-request-logging",
+    "kv-store-grpc",
+    "multi-source-data-merger",
     "fix-code-vulnerability",
 )
 

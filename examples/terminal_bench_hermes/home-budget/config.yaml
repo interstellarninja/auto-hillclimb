@@ -1,0 +1,23 @@
+# Hermes inside a task container under an iteration budget: `agent.max_turns` is the budget.
+# Three is one or two calls short of what the smoke's task took the unchanged agent with no
+# budget, so the budget is reached. An arm switches its behaviour on by adding `budget_*`
+# keys under `agent`.
+platform_toolsets:
+  cli: [terminal, file]
+agent:
+  max_turns: 3
+  reasoning_effort: medium
+model:
+  default: claude-haiku-5-5
+  provider: anthropic
+auth:
+  adopt_external_logins: false
+auxiliary:
+  title_generation:
+    enabled: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+updates:
+  check: false

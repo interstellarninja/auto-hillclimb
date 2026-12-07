@@ -1,0 +1,51 @@
+# A live smoke of a hermes source arm inside a Terminal-Bench 2 task container, for about a
+# cent: the unchanged agent, then one owner-written arm, on one task under an iteration budget
+# of three. It checks what no stand-in can: that the arm's clone of the export is what runs
+# inside the container, that hermes's own tests gate the arm first, and that the driver reads
+# the budget facts from a real turn there. The arm is laid out for the replay proposer under
+# runs/tb2-hermes-arms/smoke/<name>/ (tree/ and manifest.json): `config.yaml` with
+# `budget_warning_ratio: 0.5` added under `agent`, and a comment added to
+# `hermes-src/agent/turn_iteration_prep.py` so that it is a source arm.
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run auto-hillclimb run examples/terminal_bench_hermes/source-smoke.yaml
+id: tb2-hermes-source-smoke
+target: hermes
+benchmark: terminal_bench
+proposer: replay
+reward_id: task_pass
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home_and_source
+  root: home-budget
+  include:
+    - config.yaml
+    - hermes-src/agent/turn_iteration_prep.py
+  max_files_changed: 2
+
+budget:
+  cap_usd: 0.15
+  max_rounds: 1
+  case_timeout_s: 960
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.05
+  cell_ceiling_usd: 0.07
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.07
+  runs_in: container
+  source_tests:
+    - tests/agent/test_iteration_budget_warning.py
+
+benchmark_options:
+  tasks: [sqlite-db-truncate]
+  volumes:
+    - {name: ahc-hermes-runtime-e46a7b030a9b, target: /opt/auto-hillclimb/runtime}
+
+proposer_options:
+  arms_path: ../../runs/tb2-hermes-arms/smoke

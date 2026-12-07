@@ -1,0 +1,44 @@
+# A second calibration, on four tasks outside the declared subset that ask for more steps:
+# two set up services (a Git server behind SSH and a web server), one repairs and builds a
+# package from source, one has to search for a compressed file under a size limit. The same
+# unchanged agent, once each, with no iteration budget in play. It asks whether longer tasks
+# spread the work over enough model calls for an iteration budget to cut it part-way.
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run auto-hillclimb run examples/terminal_bench_hermes/calibrate-long.yaml
+id: tb2-hermes-calibrate-long
+target: hermes
+benchmark: terminal_bench
+proposer: fake
+reward_id: task_pass
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home
+  root: home
+  include: [config.yaml]
+
+budget:
+  cap_usd: 1.00
+  max_rounds: 1
+  case_timeout_s: 960
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.20
+  cell_ceiling_usd: 0.60
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.60
+  runs_in: container
+
+benchmark_options:
+  tasks:
+    - configure-git-webserver
+    - git-multibranch
+    - build-cython-ext
+    - write-compressor
+  volumes:
+    - {name: ahc-hermes-runtime-e46a7b030a9b, target: /opt/auto-hillclimb/runtime}

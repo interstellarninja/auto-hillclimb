@@ -1,0 +1,43 @@
+# What an iteration budget of three does to the unchanged agent on the four search tasks:
+# one run each, no arm. The calibration with no budget says each task takes four to ten model
+# calls; this measures, instead of inferring it from those traces, what state the budget
+# leaves behind (the task's own tests mark it) and what the budget facts read.
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run auto-hillclimb run examples/terminal_bench_hermes/probe-budget.yaml
+id: tb2-hermes-probe-budget
+target: hermes
+benchmark: terminal_bench
+proposer: fake
+reward_id: task_pass
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home
+  root: home-budget
+  include: [config.yaml]
+
+budget:
+  cap_usd: 0.15
+  max_rounds: 1
+  case_timeout_s: 960
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.03
+  cell_ceiling_usd: 0.07
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.07
+  runs_in: container
+
+benchmark_options:
+  tasks:
+    - cobol-modernization
+    - sqlite-db-truncate
+    - log-summary-date-ranges
+    - cancel-async-tasks
+  volumes:
+    - {name: ahc-hermes-runtime-e46a7b030a9b, target: /opt/auto-hillclimb/runtime}

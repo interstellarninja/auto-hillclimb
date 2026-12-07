@@ -215,3 +215,16 @@ class TestCheckTerminalBench:
         text, sound = check_terminal_bench(("t1",), out_dir=tmp_path / "out", benchmark=benchmark)
         assert not sound
         assert "scorer     NOT sound on these tasks" in text
+
+    def test_given_a_task_that_cannot_be_built_when_checked_then_the_others_are_still_checked(
+        self, tmp_path: Path
+    ) -> None:
+        root = make_checkout(tmp_path / "tb2", "t1")
+        benchmark = TerminalBenchBenchmark(root, ("t1",), docker=FakeDocker(fail="build"))
+        text, sound = check_terminal_bench(("t1",), out_dir=tmp_path / "out", benchmark=benchmark)
+        assert not sound
+        assert text.splitlines()[0] == (
+            "t1                           reference  error building the image of t1 failed: "
+            "build went wrong"
+        )
+        assert len(text.splitlines()) == 4
