@@ -92,7 +92,7 @@ class TestCompose:
         ("field", "known"),
         [
             ("target", "fake, hermes"),
-            ("benchmark", "fake, lab"),
+            ("benchmark", "fake, lab, terminal_bench"),
             ("proposer", "claude_code, fake, replay"),
         ],
     )
@@ -135,6 +135,7 @@ class TestRegistration:
         assert {name: entry.value for name, entry in registered(BENCHMARK_GROUP).items()} == {
             "fake": "auto_hillclimb.adapters.benchmarks.fake:create",
             "lab": "auto_hillclimb.adapters.benchmarks.lab.factory:create",
+            "terminal_bench": "auto_hillclimb.adapters.benchmarks.terminal_bench.factory:create",
         }
         assert {name: entry.value for name, entry in registered(PROPOSER_GROUP).items()} == {
             "fake": "auto_hillclimb.adapters.proposers.fake:create",

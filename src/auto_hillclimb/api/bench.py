@@ -3,6 +3,12 @@ run with the real judge under a spend cap.
 
     bench fetch lab --tag v1.4.0 --tasks banking-finance/<task> ...
     bench score lab --task banking-finance/<task> --run-dir <dir with output/> --cap-usd 1.50
+    bench fetch terminal-bench [--commit <40 hex>]
+    bench check terminal-bench --task <task> ...
+
+``bench check`` proves a Terminal-Bench task's scorer with no agent and no model call: the
+task's own solution in a fresh container must be marked a pass, and an untouched container a
+fail.
 
 ``bench score`` prints an estimate first and makes no call when the estimate is over the cap.
 The cap is held by the same budget guard a climb uses: the run is one reservation, the judge
@@ -25,12 +31,21 @@ from auto_hillclimb.adapters.benchmarks.lab.factory import DEFAULT_JUDGE_MODEL
 from auto_hillclimb.adapters.benchmarks.lab.fetch import DEFAULT_TAG, cache_root, fetch
 from auto_hillclimb.adapters.benchmarks.lab.judge import JudgeConfig, JudgeModel, LabJudge
 from auto_hillclimb.adapters.benchmarks.lab.scoring import TaskScore
+from auto_hillclimb.adapters.benchmarks.terminal_bench import fetch as tb_fetch
+from auto_hillclimb.adapters.benchmarks.terminal_bench.adapter import TerminalBenchBenchmark
 from auto_hillclimb.core.errors import BudgetExhausted, ClimbRefused
+from auto_hillclimb.core.reward import TASK_CRITERION
 from auto_hillclimb.core.types import UsageRow
 from auto_hillclimb.services.budget import BudgetGuard
 from auto_hillclimb.services.metering import PriceTableMeter
 
-__all__ = ["ScoreReport", "fetch_lab", "score_lab"]
+__all__ = [
+    "ScoreReport",
+    "check_terminal_bench",
+    "fetch_lab",
+    "fetch_terminal_bench",
+    "score_lab",
+]
 
 
 def fetch_lab(
@@ -44,6 +59,40 @@ def fetch_lab(
         f"tasks      {', '.join(record.tasks)}\n"
         f"downloaded {record.pack_kib / 1024:.2f} MiB of packed objects\n"
     )
+
+
+def fetch_terminal_bench(commit: str = tb_fetch.DEFAULT_COMMIT, *, dest: Path | None = None) -> str:
+    record = tb_fetch.fetch(commit, dest=dest)
+    where = dest or tb_fetch.cache_root(commit)
+    return f"Terminal-Bench 2 at {record.commit}\ncheckout   {where}\n"
+
+
+def check_terminal_bench(
+    tasks: Sequence[str],
+    *,
+    out_dir: Path,
+    commit: str = tb_fetch.DEFAULT_COMMIT,
+    root: Path | None = None,
+    benchmark: TerminalBenchBenchmark | None = None,
+) -> tuple[str, bool]:
+    """Mark each task twice with no agent: after its own solution, and untouched. Returns the
+    report and whether every task's scorer said pass for the first and fail for the second."""
+    bench = benchmark or TerminalBenchBenchmark(root or tb_fetch.cache_root(commit), tasks)
+    lines: list[str] = []
+    sound = True
+    for task in tasks:
+        verdicts: dict[str, str] = {}
+        for name, reference in (("reference", True), ("untouched", False)):
+            score = bench.check(task, out_dir / task / name, reference=reference)
+            verdict = next(c.verdict for c in score.criteria if c.id == TASK_CRITERION)
+            tests = [c for c in score.criteria if c.id != TASK_CRITERION]
+            passed = sum(1 for c in tests if c.verdict == "pass")
+            verdicts[name] = verdict
+            lines.append(f"{task:<28} {name:<10} {verdict:<5} {passed} of {len(tests)} tests")
+        sound = sound and verdicts == {"reference": "pass", "untouched": "fail"}
+    lines.append("scorer     " + ("sound" if sound else "NOT sound") + " on these tasks")
+    lines.append(f"record     {out_dir}")
+    return "\n".join(lines) + "\n", sound
 
 
 @dataclass(frozen=True)

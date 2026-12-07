@@ -35,6 +35,7 @@ hermes = "auto_hillclimb.adapters.targets.hermes:create"
 [project.entry-points."auto_hillclimb.benchmarks"]
 fake = "auto_hillclimb.adapters.benchmarks.fake:create"
 lab = "auto_hillclimb.adapters.benchmarks.lab.factory:create"
+terminal_bench = "auto_hillclimb.adapters.benchmarks.terminal_bench.factory:create"
 
 [project.entry-points."auto_hillclimb.proposers"]
 fake = "auto_hillclimb.adapters.proposers.fake:create"
@@ -70,3 +71,4 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["docker: needs a Docker daemon; skipped when there is none"]

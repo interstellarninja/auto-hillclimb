@@ -11,6 +11,9 @@ auto-hillclimb report <run_dir>                      print the scoreboard again
 auto-hillclimb report --compare <run_dir> <run_dir>  several runs side by side, one line per arm
 auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
 auto-hillclimb bench score lab --task T --run-dir D        judge one stored run under a cap
+auto-hillclimb bench fetch terminal-bench                  Terminal-Bench 2 at its pinned commit
+auto-hillclimb bench check terminal-bench --tasks T ...    mark each task's own solution and an
+                                                           untouched container, with no agent
 """
 
 from __future__ import annotations
@@ -25,7 +28,13 @@ from pydantic import ValidationError
 
 from auto_hillclimb.adapters.benchmarks.lab.factory import DEFAULT_JUDGE_MODEL
 from auto_hillclimb.adapters.benchmarks.lab.fetch import DEFAULT_TAG
-from auto_hillclimb.api.bench import fetch_lab, score_lab
+from auto_hillclimb.adapters.benchmarks.terminal_bench.fetch import DEFAULT_COMMIT
+from auto_hillclimb.api.bench import (
+    check_terminal_bench,
+    fetch_lab,
+    fetch_terminal_bench,
+    score_lab,
+)
 from auto_hillclimb.api.compose import compose, load_climb
 from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused, ClimbRefused
 from auto_hillclimb.modes.workflow import run_workflow
@@ -128,11 +137,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     bench = commands.add_parser("bench", help="fetch a benchmark's tasks or score one run")
     actions = bench.add_subparsers(dest="action", required=True)
     fetch = actions.add_parser("fetch", help="fetch only the tasks asked for, at a pinned tag")
-    fetch.add_argument("benchmark", choices=["lab"])
+    fetch.add_argument("benchmark", choices=["lab", "terminal-bench"])
     fetch.add_argument("--tag", default=DEFAULT_TAG)
-    fetch.add_argument("--tasks", nargs="+", required=True, metavar="AREA/TASK")
+    fetch.add_argument("--commit", default=DEFAULT_COMMIT, help="terminal-bench: the commit")
+    fetch.add_argument("--tasks", nargs="+", default=[], metavar="AREA/TASK")
     fetch.add_argument("--also", nargs="*", default=[], metavar="PATH")
     fetch.add_argument("--cache-dir", type=Path, default=None)
+    check = actions.add_parser(
+        "check", help="prove a scorer with no agent: the solution passes, nothing done fails"
+    )
+    check.add_argument("benchmark", choices=["terminal-bench"])
+    check.add_argument("--tasks", nargs="+", required=True, metavar="TASK")
+    check.add_argument("--commit", default=DEFAULT_COMMIT)
+    check.add_argument("--cache-dir", type=Path, default=None)
+    check.add_argument("--out", type=Path, default=None)
     score = actions.add_parser("score", help="judge one stored run's deliverable under a cap")
     score.add_argument("benchmark", choices=["lab"])
     score.add_argument("--task", required=True, metavar="AREA/TASK")
@@ -155,7 +173,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 refuse=args.refuse,
                 last_round=args.last_round,
             )
+        if args.command == "bench" and args.action == "check":
+            text, sound = check_terminal_bench(
+                args.tasks,
+                out_dir=args.out or Path("runs") / "bench-check",
+                commit=args.commit,
+                root=args.cache_dir,
+            )
+            sys.stdout.write(text)
+            return 0 if sound else 3
         if args.command == "bench" and args.action == "fetch":
+            if args.benchmark == "terminal-bench":
+                sys.stdout.write(fetch_terminal_bench(args.commit, dest=args.cache_dir))
+                return 0
+            if not args.tasks:
+                parser.error("bench fetch lab needs --tasks")
             sys.stdout.write(
                 fetch_lab(args.tasks, tag=args.tag, dest=args.cache_dir, also=args.also)
             )

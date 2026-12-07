@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from auto_hillclimb.adapters.benchmarks.lab.adapter import LabBenchmark
-from auto_hillclimb.api.bench import ScoreReport, score_lab
+from auto_hillclimb.adapters.benchmarks.terminal_bench.adapter import TerminalBenchBenchmark
+from auto_hillclimb.adapters.common.docker import Done
+from auto_hillclimb.api.bench import ScoreReport, check_terminal_bench, score_lab
 from auto_hillclimb.api.cli import main
 from auto_hillclimb.api.compose import compose
 from auto_hillclimb.core.errors import ClimbRefused
@@ -22,6 +25,7 @@ from tests.lab_support import (
     write_docx,
 )
 from tests.support import make_climb
+from tests.terminal_bench_support import FakeDocker, make_checkout
 
 LEVERAGE = str(CRITERIA[1]["title"])
 
@@ -176,3 +180,38 @@ class TestComposeLab:
         )
         with pytest.raises(ClimbRefused, match="tasks must be a list of task names"):
             compose(climb)
+
+
+class SolvingDocker(FakeDocker):
+    """A stand-in Docker whose tests pass exactly when the task's solution was run first."""
+
+    def run(self, argv: Sequence[str], *, timeout_s: float, stdin: bytes | None = None) -> Done:
+        if argv[1] == "run":
+            self.reward = "0"
+        if "/solution/solve.sh" in " ".join(argv):
+            self.reward = "1"
+        return super().run(argv, timeout_s=timeout_s, stdin=stdin)
+
+
+class TestCheckTerminalBench:
+    def test_given_a_sound_scorer_when_checked_then_the_solution_passes_and_untouched_fails(
+        self, tmp_path: Path
+    ) -> None:
+        root = make_checkout(tmp_path / "tb2", "t1")
+        benchmark = TerminalBenchBenchmark(root, ("t1",), docker=SolvingDocker(image=True))
+        text, sound = check_terminal_bench(("t1",), out_dir=tmp_path / "out", benchmark=benchmark)
+        assert sound
+        assert text.splitlines()[:3] == [
+            "t1                           reference  pass  1 of 1 tests",
+            "t1                           untouched  fail  1 of 1 tests",
+            "scorer     sound on these tasks",
+        ]
+
+    def test_given_a_scorer_that_passes_anything_when_checked_then_it_is_said_not_to_be_sound(
+        self, tmp_path: Path
+    ) -> None:
+        root = make_checkout(tmp_path / "tb2", "t1")
+        benchmark = TerminalBenchBenchmark(root, ("t1",), docker=FakeDocker(image=True))
+        text, sound = check_terminal_bench(("t1",), out_dir=tmp_path / "out", benchmark=benchmark)
+        assert not sound
+        assert "scorer     NOT sound on these tasks" in text
