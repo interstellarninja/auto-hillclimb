@@ -252,6 +252,16 @@ class TestBuildWithSource:
         again = await world.arm_variant(world.target(test_python=nowhere), {LOOP_PATH: SAVING})
         assert again.handle == first.handle
 
+    async def test_given_a_run_directory_named_relatively_when_an_arm_is_built_then_it_is_cloned(
+        self, world: SourceWorld, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(world.tmp)
+        world.run = Path("run")
+        variant = await world.arm_variant(world.target(), {LOOP_PATH: SAVING})
+        clone = Path(variant.handle["source"])
+        assert clone.is_absolute()
+        assert (clone / "agent" / "loop.py").read_text("utf-8") == SAVING
+
     async def test_given_only_a_setting_changed_when_built_then_there_is_no_clone_and_no_check(
         self, world: SourceWorld
     ) -> None:

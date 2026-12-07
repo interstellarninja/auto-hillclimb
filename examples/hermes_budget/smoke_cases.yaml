@@ -1,0 +1,11 @@
+# A three-line task for the live smoke of the hermes target: two tool rounds, so an iteration
+# budget of two is reached. Scored by keyword, with no judge call.
+cases:
+  - id: note
+    split: full
+    prompt: >-
+      Use your file tools for this, one step per reply. First write the single line `ready`
+      to `output/note.md`. Then read `output/note.md` back. Then answer with the one word
+      done.
+    criteria:
+      - {id: says_done, keyword: "done"}

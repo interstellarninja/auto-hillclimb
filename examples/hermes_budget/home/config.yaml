@@ -1,0 +1,24 @@
+# The hermes home for the iteration-budget race. `agent.max_turns: 2` is the iteration
+# budget: with no budget the first search task took three model calls at this reasoning
+# effort (read every document, write the deliverable, answer), so two is one below what the
+# task takes and the fewest in which it can be done at all. An arm switches its behaviour on
+# by adding `budget_*` keys under `agent`. Every other section is fixed.
+platform_toolsets:
+  cli: [file]
+agent:
+  max_turns: 2
+  reasoning_effort: low
+model:
+  default: claude-sonnet-5-5
+  provider: anthropic
+auth:
+  adopt_external_logins: false
+auxiliary:
+  title_generation:
+    enabled: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+updates:
+  check: false

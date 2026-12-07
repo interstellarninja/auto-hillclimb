@@ -1,0 +1,112 @@
+# The iteration-budget race: what should hermes do when its iteration budget runs out?
+#
+# DECLARED, NOT YET RUN. Calibration found that one run of the first search task costs more
+# than this race's cap can carry (docs/notes/hermes-iteration-budget-calibration.md). The
+# caps below were set before that was known and must be set again before a run.
+#
+#   base    today: one more call with no tools, asking for a summary
+#   r1-a1   a notice at half the budget that says to start saving the work product now
+#   r1-a2   one last round with only the file-writing tools, then a final message that says
+#           what is not finished
+#   r1-a3   both
+#
+# The arms are the owner's, written as changes to hermes source by the proposer from
+# `brief.md`. The split: two search tasks here; two held-out tasks, never in this climb, in
+# `evidence.yaml`. All four have four or five source documents and one `.docx` deliverable.
+# The first measure is the `deliverable_written` column of the report, the second the
+# criteria passed. One trial per cell: the noise is not measured, so the engine selects
+# nothing and the owner reads the table.
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/race.yaml --review
+#       runs the base, calls the proposer, tests each arm against hermes's own tests, and
+#       pauses before any arm is run: read runs/hermes-budget/arms/<arm>/patch.diff
+#   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/race.yaml \
+#       [--refuse r1-a2="why"] [--last-round 1]
+#       a refused arm is sent back in round 2; --last-round 1 ends the climb when none was
+id: hermes-budget
+target: hermes
+benchmark: lab
+proposer: claude_code
+reward_id: criterion_pass_rate
+arms_per_round: 3
+noise_reading: none
+control: false
+# The proposer is shown verdicts, never the judge's reasons.
+judge_reasons: false
+
+surface:
+  kind: hermes_home_and_source
+  root: home
+  # The variant's settings, then hermes source at its path in hermes's tree. A wildcard
+  # permits a new file. Widened beyond the five files the race began with: agent_init.py
+  # (where hermes reads `agent.*` settings), iteration_budget.py (the small module the budget
+  # helpers live in; four of the five files are over hermes's 2,000-line limit and may not
+  # grow), turn_finalizer.py (where the end of the budget is handled), and the two places
+  # hermes documents a config key.
+  include:
+    - config.yaml
+    - hermes-src/agent/turn_iteration_prep.py
+    - hermes-src/agent/chat_completion_helpers.py
+    - hermes-src/agent/context_compressor.py
+    - hermes-src/agent/conversation_loop.py
+    - hermes-src/hermes_cli/config_defaults.py
+    - hermes-src/agent/agent_init.py
+    - hermes-src/agent/iteration_budget.py
+    - hermes-src/agent/turn_finalizer.py
+    - hermes-src/website/docs/user-guide/configuration.md
+    - hermes-src/cli-config.yaml.example
+    - hermes-src/tests/agent/test_iteration_budget_warning.py
+    - hermes-src/tests/agent/test_iteration_*.py
+  max_files_changed: 12
+  reference: ["hermes-ref/**"]
+
+budget:
+  cap_usd: 5.50
+  max_rounds: 2
+  case_timeout_s: 1500
+  trials: 1
+  concurrency: 2
+  cell_estimate_usd: 0.60
+  cell_ceiling_usd: 0.80
+  proposer_estimate_usd: 1.50
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.60
+  sandbox: auto
+  # Hermes's own tests for the touched modules. Every source arm must keep them passing, with
+  # any test file it adds or changes: about two minutes, offline, before any spend.
+  source_tests:
+    - tests/agent/test_iteration_budget_warning.py
+    - tests/agent/test_turn_finalizer_iteration_limit_exit.py
+    - tests/agent/test_verification_continuation_budget.py
+    - tests/agent/test_router_timeout_shim.py
+    - tests/agent/test_run_agent.py
+    - tests/agent/test_api_content_sidecar.py
+    - tests/agent/test_run_budget.py
+    - tests/agent/test_kanban_budget_checkpoint.py
+  # Read-only context for the proposer.
+  reference_files:
+    - AGENTS.md
+    - CONTRIBUTING.md
+    - run_agent.py
+    - agent/turn_finalizer.py
+    - agent/turn_tool_round.py
+    - agent/tool_executor.py
+    - agent/message_metadata.py
+    - tools/file_tools.py
+    - tests/agent/test_turn_finalizer_iteration_limit_exit.py
+    - tests/agent/test_run_agent.py
+
+benchmark_options:
+  tag: v1.4.0
+  tasks:
+    - banking-finance/identify-issues-in-borrower-financial-statements
+    - banking-finance/compare-borrower-covenant-compliance-analysis
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 2.00
+  timeout_s: 2700
+  prompt_path: brief.md

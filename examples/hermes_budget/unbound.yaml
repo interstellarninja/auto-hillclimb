@@ -1,0 +1,94 @@
+# No budget in play: the unchanged agent, then the race's winning arm, on one search task
+# with 40 rounds allowed. The base cell is the second calibration run (how many iterations
+# the task takes under the race's settings). The arm's cell is the check that the change does
+# no harm when the budget does not bind.
+#
+# Only the base cell has been run (docs/notes/hermes-iteration-budget-calibration.md): there
+# is no winning arm yet.
+#
+# The arm is the owner's: the winner's files, with `max_turns: 40` in its config.yaml, laid
+# out for the replay proposer under runs/hermes-budget-arms/unbound/<name>/ (tree/ and
+# manifest.json). The folder may be empty while only the base cell is wanted:
+#
+#   mkdir -p runs/hermes-budget-arms/unbound
+#   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/unbound.yaml --max-cells 1
+#   ... after the race, lay the winner out there and run again without --max-cells
+id: hermes-budget-unbound
+target: hermes
+benchmark: lab
+proposer: replay
+reward_id: criterion_pass_rate
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home_and_source
+  root: home-unbound
+  # The variant's settings, then hermes source at its path in hermes's tree. A wildcard
+  # permits a new file. Widened beyond the five files the race began with: agent_init.py
+  # (where hermes reads `agent.*` settings), iteration_budget.py (the small module the budget
+  # helpers live in; four of the five files are over hermes's 2,000-line limit and may not
+  # grow), turn_finalizer.py (where the end of the budget is handled), and the two places
+  # hermes documents a config key.
+  include:
+    - config.yaml
+    - hermes-src/agent/turn_iteration_prep.py
+    - hermes-src/agent/chat_completion_helpers.py
+    - hermes-src/agent/context_compressor.py
+    - hermes-src/agent/conversation_loop.py
+    - hermes-src/hermes_cli/config_defaults.py
+    - hermes-src/agent/agent_init.py
+    - hermes-src/agent/iteration_budget.py
+    - hermes-src/agent/turn_finalizer.py
+    - hermes-src/website/docs/user-guide/configuration.md
+    - hermes-src/cli-config.yaml.example
+    - hermes-src/tests/agent/test_iteration_budget_warning.py
+    - hermes-src/tests/agent/test_iteration_*.py
+  max_files_changed: 12
+  reference: ["hermes-ref/**"]
+
+budget:
+  cap_usd: 1.40
+  max_rounds: 1
+  case_timeout_s: 1500
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.60
+  cell_ceiling_usd: 0.80
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.60
+  sandbox: auto
+  # Hermes's own tests for the touched modules. Every source arm must keep them passing, with
+  # any test file it adds or changes: about two minutes, offline, before any spend.
+  source_tests:
+    - tests/agent/test_iteration_budget_warning.py
+    - tests/agent/test_turn_finalizer_iteration_limit_exit.py
+    - tests/agent/test_verification_continuation_budget.py
+    - tests/agent/test_router_timeout_shim.py
+    - tests/agent/test_run_agent.py
+    - tests/agent/test_api_content_sidecar.py
+    - tests/agent/test_run_budget.py
+    - tests/agent/test_kanban_budget_checkpoint.py
+  # Read-only context for the proposer.
+  reference_files:
+    - AGENTS.md
+    - CONTRIBUTING.md
+    - run_agent.py
+    - agent/turn_finalizer.py
+    - agent/turn_tool_round.py
+    - agent/tool_executor.py
+    - agent/message_metadata.py
+    - tools/file_tools.py
+    - tests/agent/test_turn_finalizer_iteration_limit_exit.py
+    - tests/agent/test_run_agent.py
+
+benchmark_options:
+  tag: v1.4.0
+  tasks:
+    - banking-finance/identify-issues-in-borrower-financial-statements
+
+proposer_options:
+  arms_path: ../../runs/hermes-budget-arms/unbound

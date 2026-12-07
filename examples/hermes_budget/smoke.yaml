@@ -1,0 +1,48 @@
+# A live smoke of hermes source on the surface, for a few cents: the unchanged agent, then
+# one owner-written arm, on a three-line task under an iteration budget of two. It checks
+# what no stand-in can: that a clone of the export is what runs, that hermes's tests gate the
+# arm, and that the driver reads the budget facts from a real turn. The arm is laid out for
+# the replay proposer under runs/hermes-budget-arms/smoke/<name>/ (tree/ and manifest.json):
+# `config.yaml` with `budget_warning_ratio: 0.5` added under `agent`, and a comment added to
+# `hermes-src/agent/turn_iteration_prep.py` so that it is a source arm.
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/smoke.yaml
+id: hermes-budget-smoke
+target: hermes
+benchmark: fake
+proposer: replay
+reward_id: criterion_pass_rate
+arms_per_round: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home_and_source
+  root: home
+  include:
+    - config.yaml
+    - hermes-src/agent/turn_iteration_prep.py
+  max_files_changed: 2
+
+budget:
+  cap_usd: 0.25
+  max_rounds: 1
+  case_timeout_s: 300
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.10
+  cell_ceiling_usd: 0.12
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.10
+  sandbox: auto
+  source_tests:
+    - tests/agent/test_iteration_budget_warning.py
+
+benchmark_options:
+  path: smoke_cases.yaml
+
+proposer_options:
+  arms_path: ../../runs/hermes-budget-arms/smoke

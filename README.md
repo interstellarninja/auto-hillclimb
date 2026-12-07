@@ -11,8 +11,11 @@ evaluated, and nothing is called a win unless it clears the noise.
 
 This is a first build: a thin slice, end to end on live inference, on two different harnesses
 (the hermes agent and a private reference harness) and one benchmark task. What it found is in
-[`docs/notes/first-build-findings.md`](docs/notes/first-build-findings.md). The design of
-record is [`docs/architecture.html`](docs/architecture.html).
+[`docs/notes/first-build-findings.md`](docs/notes/first-build-findings.md). Since then the
+hermes adapter can race changes to hermes's own source, gated by hermes's own tests; what the
+first calibration for such a race found is in
+[`docs/notes/hermes-iteration-budget-calibration.md`](docs/notes/hermes-iteration-budget-calibration.md).
+The design of record is [`docs/architecture.html`](docs/architecture.html).
 
 ## The loop
 

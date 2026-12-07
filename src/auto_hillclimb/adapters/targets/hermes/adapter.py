@@ -272,7 +272,7 @@ class HermesTarget:
         handle = {"fingerprint": home.fingerprint}
         changed = changed_source(dest, self._export(), sources) if sources else {}
         if changed:
-            clone = dest.parent.parent / SOURCE_CLONES_DIR / dest.name
+            clone = dest.resolve().parent.parent / SOURCE_CLONES_DIR / dest.name
             handle["checks"] = await self._check_source(clone, changed)
             handle["source"] = str(clone)
             handle["source_fingerprint"] = source_fingerprint(changed)

@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
+from auto_hillclimb.adapters.proposers.claude_code import ClaudeCodeProposer
 from auto_hillclimb.adapters.proposers.fake import FakeProposer
 from auto_hillclimb.adapters.targets import fake as fake_target
 from auto_hillclimb.adapters.targets.fake import FakeTarget
@@ -27,7 +28,7 @@ from auto_hillclimb.api.compose import (
     registered,
 )
 from auto_hillclimb.core.errors import ClimbRefused
-from auto_hillclimb.core.types import UsageRow
+from auto_hillclimb.core.types import ProposerBrief, UsageRow
 from tests.support import make_climb
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "fake_climb.yaml"
@@ -290,3 +291,55 @@ class TestHermesSourceSurface:
         climb = self.source_climb(tmp_path, source_tests=["tests/test_loop.py"])
         with pytest.raises(ClimbRefused, match=r"no hermes test environment at .*none/python"):
             compose(climb)  # type: ignore[arg-type]
+
+
+BUDGET_EXAMPLES = EXAMPLE.parent / "hermes_budget"
+
+
+class TestHermesBudgetExamples:
+    @pytest.mark.parametrize(
+        ("name", "climb_id", "proposer", "cap"),
+        [
+            ("calibrate", "hermes-budget-calibrate", "fake", 0.80),
+            ("unbound", "hermes-budget-unbound", "replay", 1.40),
+            ("smoke", "hermes-budget-smoke", "replay", 0.25),
+            ("race", "hermes-budget", "claude_code", 5.50),
+        ],
+    )
+    def test_given_a_declaration_of_the_budget_race_when_loaded_then_it_is_what_it_says(
+        self, name: str, climb_id: str, proposer: str, cap: float
+    ) -> None:
+        climb = load_climb(BUDGET_EXAMPLES / f"{name}.yaml")
+        assert (climb.id, climb.target, climb.proposer) == (climb_id, "hermes", proposer)
+        assert (climb.budget.cap_usd, climb.noise_reading, climb.control) == (cap, "none", False)
+        assert Path(climb.surface.root).is_dir()
+
+    def test_given_the_race_when_loaded_then_the_proposer_reads_the_brief_and_no_judge_reasons(
+        self,
+    ) -> None:
+        climb = load_climb(BUDGET_EXAMPLES / "race.yaml")
+        assert climb.proposer_options["prompt_path"] == str(BUDGET_EXAMPLES / "brief.md")
+        assert (climb.judge_reasons, climb.arms_per_round, climb.surface.reference) == (
+            False,
+            3,
+            ("hermes-ref/**",),
+        )
+        assert "SOUL.md" not in climb.surface.include
+        assert "hermes-src/agent/turn_iteration_prep.py" in climb.surface.include
+
+    def test_given_the_brief_when_filled_then_no_blank_is_left(self) -> None:
+        climb = load_climb(BUDGET_EXAMPLES / "race.yaml")
+        proposer = ClaudeCodeProposer(prompt_path=BUDGET_EXAMPLES / "brief.md")
+        brief = ProposerBrief(
+            climb_id=climb.id,
+            round=1,
+            parent_id="base",
+            slots=("a1", "a2", "a3"),
+            reward_id=climb.reward_id,
+            noise_floor=None,
+            max_files_changed=climb.surface.max_files_changed,
+            include=climb.surface.include,
+        )
+        text = proposer.prompt(brief, 3)
+        assert "$" not in text
+        assert "There are 3 slots: `a1`, `a2`, `a3`." in text

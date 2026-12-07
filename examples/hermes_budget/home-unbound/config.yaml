@@ -1,0 +1,23 @@
+# A home with no iteration budget in play (40 rounds) and `reasoning_effort: none`, which for
+# this model means no up-front thinking. It was tried as a cheaper setting for the race and
+# was dearer: the second calibration run made five model calls and wrote about 79,000 output
+# tokens. The race's own home keeps `low`.
+platform_toolsets:
+  cli: [file]
+agent:
+  max_turns: 40
+  reasoning_effort: none
+model:
+  default: claude-sonnet-5-5
+  provider: anthropic
+auth:
+  adopt_external_logins: false
+auxiliary:
+  title_generation:
+    enabled: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+updates:
+  check: false
