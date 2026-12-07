@@ -1,0 +1,198 @@
+"""The run directory: the one ledger of a climb, and what makes it resumable.
+
+<run>/climb.json             the declaration, written once; its hash is in the state
+<run>/state.json             noise reading, proposals, selections, terminal (atomic)
+<run>/cases.jsonl            one `CaseResult` per line, appended as each cell ends;
+                             the resume key is (arm, case, trial)
+<run>/ledger.jsonl           one `LedgerRow` per attempt, refused and crashed included
+<run>/events.jsonl           every state the machine entered, with a timestamp
+<run>/arms/<id>/arm.json     the arm as the engine computed it
+<run>/arms/<id>/patch.diff   its diff, for people
+<run>/arms/<id>/session.jsonl   the proposer session that wrote it (also under
+                                <run>/proposals/round-<n>/)
+<run>/variants/<id>/         the target's build of an arm
+<run>/work/<arm>/<case>/<t>/ one cell's working folder
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TypeVar
+
+from pydantic import BaseModel, JsonValue
+
+from auto_hillclimb.core.errors import ClimbDrift, LedgerConflict, TerminalAlreadyWritten
+from auto_hillclimb.core.types import (
+    Arm,
+    CaseResult,
+    CellKey,
+    Climb,
+    ClimbState,
+    LedgerRow,
+    Terminal,
+)
+
+__all__ = ["FileLedger"]
+
+M = TypeVar("M", bound=BaseModel)
+
+
+class FileLedger:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    @property
+    def _climb_path(self) -> Path:
+        return self.root / "climb.json"
+
+    @property
+    def _state_path(self) -> Path:
+        return self.root / "state.json"
+
+    def exists(self) -> bool:
+        return self._climb_path.exists()
+
+    def load_climb(self) -> Climb:
+        return Climb.model_validate_json(self._climb_path.read_text("utf-8"))
+
+    def declare(self, climb: Climb, *, benchmark_hash: str, scorer_hash: str) -> Climb:
+        if not self.exists():
+            declared = climb.model_copy(
+                update={
+                    "benchmark_hash": climb.benchmark_hash or benchmark_hash,
+                    "scorer_hash": climb.scorer_hash or scorer_hash,
+                }
+            )
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._atomic(self._climb_path, declared.model_dump_json(indent=1))
+            self.save_state(
+                ClimbState(climb_id=declared.id, climb_fingerprint=declared.fingerprint())
+            )
+            return declared
+        stored = self.load_climb()
+        if stored.fingerprint() != self.load_state().climb_fingerprint:
+            raise ClimbDrift(f"{self._climb_path} was edited after the climb was declared")
+        given = climb.model_copy(
+            update={
+                "benchmark_hash": climb.benchmark_hash or stored.benchmark_hash,
+                "scorer_hash": climb.scorer_hash or stored.scorer_hash,
+            }
+        )
+        if given != stored:
+            before, after = stored.model_dump(mode="json"), given.model_dump(mode="json")
+            moved = sorted(name for name in before if before[name] != after[name])
+            raise ClimbDrift(
+                f"the declaration differs from the one in {self._climb_path}: {', '.join(moved)}"
+            )
+        return stored
+
+    def load_state(self) -> ClimbState:
+        return ClimbState.model_validate_json(self._state_path.read_text("utf-8"))
+
+    def save_state(self, state: ClimbState) -> None:
+        self._atomic(self._state_path, state.model_dump_json(indent=1))
+
+    def case_results(self) -> list[CaseResult]:
+        return self._read(self.root / "cases.jsonl", CaseResult)
+
+    def append_case(self, result: CaseResult) -> None:
+        self._append(self.root / "cases.jsonl", result.model_dump_json())
+
+    def rows(self) -> list[LedgerRow]:
+        return self._read(self.root / "ledger.jsonl", LedgerRow)
+
+    def record(self, row: LedgerRow) -> bool:
+        for existing in self.rows():
+            if existing.key == row.key:
+                if existing.status != row.status:
+                    raise LedgerConflict(
+                        f"arm {row.arm_id} is recorded as {existing.status}; "
+                        f"a second row says {row.status}"
+                    )
+                return False
+        self._append(self.root / "ledger.jsonl", row.model_dump_json())
+        return True
+
+    def event(self, name: str, detail: Mapping[str, JsonValue] | None = None) -> None:
+        line = {"at": datetime.now(UTC).isoformat(), "event": name, **(detail or {})}
+        self._append(self.root / "events.jsonl", json.dumps(line))
+
+    def events(self) -> list[dict[str, JsonValue]]:
+        path = self.root / "events.jsonl"
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in self._lines(path)]
+
+    def save_arm(self, arm: Arm) -> None:
+        folder = self.root / "arms" / arm.id
+        folder.mkdir(parents=True, exist_ok=True)
+        self._atomic(folder / "arm.json", arm.model_dump_json(indent=1))
+        self._atomic(folder / "patch.diff", arm.diff)
+
+    def load_arm(self, arm_id: str) -> Arm:
+        path = self.root / "arms" / arm_id / "arm.json"
+        return Arm.model_validate_json(path.read_text("utf-8"))
+
+    def save_session(self, round: int, arm_ids: Sequence[str], source: Path | None) -> None:
+        if source is None or not source.is_file():
+            return
+        folders = [self.root / "proposals" / f"round-{round}"]
+        folders += [self.root / "arms" / arm_id for arm_id in arm_ids]
+        for folder in folders:
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, folder / "session.jsonl")
+
+    def variant_dir(self, arm_id: str) -> Path:
+        return self.root / "variants" / arm_id
+
+    def cell_dir(self, key: CellKey) -> Path:
+        return self.root / "work" / key[0] / key[1] / str(key[2])
+
+    def finish(self, terminal: Terminal) -> Terminal:
+        state = self.load_state()
+        if state.terminal is not None:
+            raise TerminalAlreadyWritten(
+                f"climb {state.climb_id} already ended as {state.terminal.kind}"
+            )
+        self.save_state(state.model_copy(update={"terminal": terminal}))
+        self.event("terminal", terminal.model_dump(mode="json"))
+        return terminal
+
+    @staticmethod
+    def _atomic(path: Path, text: str) -> None:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(text, "utf-8")
+        os.replace(tmp, path)
+
+    @staticmethod
+    def _lines(path: Path) -> list[str]:
+        """The whole lines of an append-only file. A process killed mid-write leaves a last
+        line with no newline: it is not a record and is left out."""
+        text = path.read_text("utf-8")
+        lines = text.split("\n")
+        return [line for line in lines[:-1] if line]
+
+    def _read(self, path: Path, model: type[M]) -> list[M]:
+        if not path.exists():
+            return []
+        return [model.model_validate_json(line) for line in self._lines(path)]
+
+    @staticmethod
+    def _append(path: Path, line: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a+b") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            if size:
+                handle.seek(size - 1)
+                if handle.read(1) != b"\n":
+                    data = path.read_bytes()
+                    handle.truncate(data.rfind(b"\n") + 1)
+            handle.write(line.encode("utf-8") + b"\n")
+            handle.flush()
+            os.fsync(handle.fileno())

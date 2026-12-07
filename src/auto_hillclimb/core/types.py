@@ -1,0 +1,492 @@
+"""The declared types: every value that crosses a port or lands in the run directory."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Sequence
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
+
+__all__ = [
+    "BASE_ARM_ID",
+    "BASE_REPEAT_ARM_ID",
+    "PROPOSER_KEY",
+    "Arm",
+    "ArmKind",
+    "ArmStanding",
+    "Attempt",
+    "AttemptStatus",
+    "Budget",
+    "CaseInput",
+    "CaseResult",
+    "CaseScore",
+    "CaseStatus",
+    "CellKey",
+    "Climb",
+    "ClimbState",
+    "CriterionResult",
+    "FileChange",
+    "LedgerRow",
+    "Limits",
+    "Manifest",
+    "Pool",
+    "ProposalRecord",
+    "ProposerBrief",
+    "ProposerResult",
+    "Reservation",
+    "RoundPlan",
+    "Route",
+    "RowKind",
+    "RunOutcome",
+    "Selection",
+    "Split",
+    "Stage",
+    "Surface",
+    "Terminal",
+    "TerminalKind",
+    "UsageRow",
+    "Variant",
+    "Verdict",
+    "Workcopy",
+    "arm_fingerprint",
+]
+
+Route = Literal["capabilities", "red", "blue"]
+Split = Literal["cheap", "full", "held_out"]
+ArmKind = Literal["base", "control", "candidate"]
+Verdict = Literal["pass", "fail", "ungraded"]
+CaseStatus = Literal["scored", "crashed", "timeout"]
+#: ``abandoned``: the climb ended before the arm reached a stage.
+#: ``proposed``: a proposer call that returned (its row carries the call's cost).
+AttemptStatus = Literal[
+    "refused", "crashed", "gated", "timeout", "scored", "stopped", "abandoned", "proposed"
+]
+Stage = Literal["baseline", "propose", "check", "build", "cheap", "full", "finalise"]
+#: What a ledger row is about: an arm, or one proposer call.
+RowKind = Literal["base", "control", "candidate", "proposer"]
+TerminalKind = Literal["reported", "stopped", "failed"]
+UsageRole = Literal["agent", "judge", "proposer"]
+
+#: (arm id, case id, trial): the key of one evaluation cell and of its spend reservation.
+CellKey = tuple[str, str, int]
+
+BASE_ARM_ID = "base"
+BASE_REPEAT_ARM_ID = "base-repeat"
+#: The arm slot of a proposer call's reservation key; never an arm id.
+PROPOSER_KEY = "proposer"
+
+
+class Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+@lru_cache(maxsize=256)
+def _glob(pattern: str) -> re.Pattern[str]:
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:[^/]+/)*")
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out))
+
+
+class Surface(Frozen):
+    """What a proposer may change: files under ``root`` matching an ``include`` glob.
+
+    Globs are POSIX-style and relative to ``root``: ``*`` and ``?`` stay inside one path
+    segment, ``**/`` spans any number of folders.
+    """
+
+    kind: str = Field(min_length=1)
+    root: str = Field(min_length=1)
+    include: tuple[str, ...] = Field(min_length=1)
+    max_files_changed: int = Field(default=1, ge=1)
+
+    def contains(self, path: str) -> bool:
+        parts = path.split("/")
+        if path.startswith("/") or ".." in parts or "" in parts:
+            return False
+        return any(_glob(pattern).fullmatch(path) for pattern in self.include)
+
+
+class Budget(Frozen):
+    cap_usd: float = Field(gt=0.0)
+    max_rounds: int = Field(ge=1)
+    case_timeout_s: float = Field(gt=0.0)
+    trials: int = Field(default=1, ge=1)
+    concurrency: int = Field(default=4, ge=1)
+    #: What one cell is assumed to cost before any has been measured.
+    cell_estimate_usd: float = Field(gt=0.0)
+    #: The most one cell (agent plus judge) may cost. An adapter enforces it or the engine
+    #: reports the cell as over it. None: the ceiling of a cell is what was reserved for it.
+    cell_ceiling_usd: float | None = Field(default=None, gt=0.0)
+    proposer_estimate_usd: float = Field(default=0.0, ge=0.0)
+    #: The most the base arm's own cells may spend: the baseline and the noise reading.
+    baseline_cap_usd: float | None = Field(default=None, gt=0.0)
+    #: The most the rounds may spend: every proposer call and every other arm's cells.
+    rounds_cap_usd: float | None = Field(default=None, gt=0.0)
+    max_turns: int | None = Field(default=None, ge=1)
+    max_consecutive_errors: int | None = Field(default=None, ge=1)
+    max_total_errors: int | None = Field(default=None, ge=1)
+
+
+_LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (("noise_reading", "repeat"), ("control", True))
+
+
+class Climb(Frozen):
+    """One declared climb. Written once to ``climb.json``; a later change is refused."""
+
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]*$")
+    target: str = Field(min_length=1)
+    surface: Surface
+    benchmark: str = Field(min_length=1)
+    #: Empty means every case the benchmark has.
+    case_ids: tuple[str, ...] = ()
+    route: Route = "capabilities"
+    scenario: str = "improve"
+    topology: Literal["race"] = "race"
+    proposer: str = Field(min_length=1)
+    arms_per_round: int = Field(default=2, ge=1)
+    reward_id: str = Field(min_length=1)
+    #: The mean cheap-stage reward an arm needs to reach the full stage.
+    cheap_gate: float = Field(default=0.0, ge=0.0, le=1.0)
+    #: The smallest lead over the base that can win, whatever the noise reading says: with a
+    #: noise reading of zero a lead of one part in a thousand is still not a finding. The
+    #: default is about one criterion in fifty.
+    min_effect: float = Field(default=0.02, ge=0.0, le=1.0)
+    #: ``repeat``: the base arm is scored twice and the difference is the noise reading.
+    #: ``none``: it is scored once, the noise reading is not measured, and no arm can win.
+    noise_reading: Literal["repeat", "none"] = "repeat"
+    #: False: a round runs no unchanged control beside its arms.
+    control: bool = True
+    budget: Budget
+    #: Empty in a declaration means "record what is measured at declare".
+    benchmark_hash: str = ""
+    scorer_hash: str = ""
+    target_options: dict[str, JsonValue] = Field(default_factory=dict)
+    benchmark_options: dict[str, JsonValue] = Field(default_factory=dict)
+    proposer_options: dict[str, JsonValue] = Field(default_factory=dict)
+
+    def fingerprint(self) -> str:
+        body = self.model_dump(mode="json")
+        # A field added after the first run directories were written is left out at its
+        # default, so those directories keep the fingerprint they were declared with.
+        for name, default in _LATER_FIELDS:
+            if body.get(name) == default:
+                del body[name]
+        canonical = json.dumps(body, sort_keys=True)
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class UsageRow(Frozen):
+    """The tokens of one model call, for a target or judge that reports no cost."""
+
+    model: str
+    role: UsageRole = "agent"
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    cached_input_tokens: int = Field(default=0, ge=0)
+    cache_write_tokens: int = Field(default=0, ge=0)
+
+
+class Manifest(Frozen):
+    """What a proposer says about one arm."""
+
+    changes: str
+    provenance: str
+
+
+class FileChange(Frozen):
+    """One file of an arm after the change; ``content`` None means the file is removed."""
+
+    path: str
+    content: str | None
+
+
+def arm_fingerprint(parent_fingerprint: str | None, files: Sequence[FileChange]) -> str:
+    body = json.dumps(
+        [parent_fingerprint, [[f.path, f.content] for f in sorted(files, key=lambda f: f.path)]]
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+class Arm(Frozen):
+    """One candidate: a change against its parent, computed by the engine, not the proposer."""
+
+    id: str = Field(min_length=1)
+    parent_id: str | None = None
+    kind: ArmKind
+    diff: str = ""
+    files: tuple[FileChange, ...] = ()
+    manifest: Manifest | None = None
+    symlinks: tuple[str, ...] = ()
+    binary: tuple[str, ...] = ()
+    fingerprint: str
+
+    @property
+    def changed_paths(self) -> tuple[str, ...]:
+        return tuple(f.path for f in self.files)
+
+
+class Variant(Frozen):
+    """A runnable build of one arm. ``root`` mirrors the layout of ``Surface.root``."""
+
+    arm_id: str
+    root: str
+    handle: dict[str, str] = Field(default_factory=dict)
+
+
+class CaseInput(Frozen):
+    case_id: str
+    prompt: str
+    context: str | None = None
+    workdir: str
+    trial: int = 0
+    files: tuple[str, ...] = ()
+
+
+class Limits(Frozen):
+    """What one case run may use. The engine enforces the timeout; an adapter the rest."""
+
+    timeout_s: float = Field(gt=0.0)
+    max_cost_usd: float | None = None
+    max_turns: int | None = None
+    max_consecutive_errors: int | None = None
+    max_total_errors: int | None = None
+
+
+class RunOutcome(Frozen):
+    output: str = ""
+    artifacts: tuple[str, ...] = ()
+    usage: tuple[UsageRow, ...] = ()
+    #: None when the target reports tokens only; the meter prices ``usage`` then.
+    cost_usd: float | None = None
+    trace_path: str | None = None
+    #: The cell's working folder. Filled by the engine after the run, never by the target.
+    workdir: str | None = None
+
+
+class CriterionResult(Frozen):
+    id: str
+    verdict: Verdict
+    reason: str = ""
+
+
+class CaseScore(Frozen):
+    criteria: tuple[CriterionResult, ...] = ()
+    #: Hard gates by name. Never folded into a reward.
+    gates: dict[str, bool] = Field(default_factory=dict)
+    usage: tuple[UsageRow, ...] = ()
+    cost_usd: float | None = None
+
+
+class CaseResult(Frozen):
+    """One (arm, case, trial) cell. One line of ``cases.jsonl``."""
+
+    arm_id: str
+    case_id: str
+    trial: int = Field(ge=0)
+    route: Route
+    split: Split
+    status: CaseStatus
+    criteria: tuple[CriterionResult, ...] = ()
+    reward: float | None = None
+    gates: dict[str, bool] = Field(default_factory=dict)
+    agent_cost_usd: float = 0.0
+    judge_cost_usd: float = 0.0
+    #: True when the run ended without a measured cost and its reservation was charged.
+    cost_estimated: bool = False
+    #: True when the cell cost more than its ceiling (`Budget.cell_ceiling_usd`, else what
+    #: was reserved for it). The true cost is what is recorded and settled either way.
+    over_ceiling: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
+    wall_time_s: float = 0.0
+    trace_path: str | None = None
+    error: str | None = None
+
+    @property
+    def key(self) -> CellKey:
+        return (self.arm_id, self.case_id, self.trial)
+
+    @property
+    def cost_usd(self) -> float:
+        return self.agent_cost_usd + self.judge_cost_usd
+
+
+class Attempt(Frozen):
+    """One arm at one stage: its cells and what became of it."""
+
+    arm_id: str
+    round: int = Field(ge=0)
+    stage: Stage
+    status: AttemptStatus
+    case_results: tuple[CaseResult, ...] = ()
+    mean_reward: float | None = None
+    cost_usd: float = 0.0
+    reason: str = ""
+
+
+class LedgerRow(Frozen):
+    """One attempt as recorded. One line of ``ledger.jsonl``; cells are in ``cases.jsonl``."""
+
+    arm_id: str
+    parent_id: str | None
+    kind: RowKind
+    round: int
+    stage: Stage
+    status: AttemptStatus
+    reason: str = ""
+    changes: str = ""
+    provenance: str = ""
+    fingerprint: str
+    changed_paths: tuple[str, ...] = ()
+    cells: int = 0
+    mean_reward: float | None = None
+    criteria_passed: int = 0
+    criteria_total: int = 0
+    cost_usd: float = 0.0
+    wall_time_s: float = 0.0
+    selected: bool = False
+
+    @property
+    def key(self) -> tuple[str, bool]:
+        return (self.arm_id, self.stage == "finalise")
+
+
+class Pool(Frozen):
+    """Every arm that reached the full stage, and the arm the next round starts from."""
+
+    base_id: str
+    arms: tuple[Arm, ...] = ()
+    attempts: tuple[Attempt, ...] = ()
+
+    def arm(self, arm_id: str) -> Arm:
+        for arm in self.arms:
+            if arm.id == arm_id:
+                return arm
+        raise KeyError(arm_id)
+
+    def attempt(self, arm_id: str) -> Attempt:
+        for attempt in self.attempts:
+            if attempt.arm_id == arm_id:
+                return attempt
+        raise KeyError(arm_id)
+
+
+class RoundPlan(Frozen):
+    round: int
+    parent_id: str
+    arms: int = Field(ge=1)
+    control: bool = True
+
+
+class ArmStanding(Frozen):
+    """One arm against the round's base."""
+
+    arm_id: str
+    kind: ArmKind
+    eligible: bool
+    mean_reward: float | None = None
+    lead: float | None = None
+    reward_low: float | None = None
+    reward_high: float | None = None
+    criteria_passed: int = 0
+    criteria_total: int = 0
+    pass_rate_low: float = 0.0
+    pass_rate_high: float = 0.0
+    #: Exact McNemar p over criteria paired with the base's.
+    mcnemar_p: float | None = None
+    note: str = ""
+
+
+class Selection(Frozen):
+    round: int
+    base_id: str
+    winner_id: str | None
+    #: None: the climb did not measure it (`Climb.noise_reading` is ``none``).
+    noise_floor: float | None
+    min_effect: float = 0.0
+    standings: tuple[ArmStanding, ...] = ()
+    reason: str = ""
+
+
+class ProposerBrief(Frozen):
+    climb_id: str
+    round: int
+    parent_id: str
+    #: Slot names under ``arms/`` in the working copy; one arm per slot.
+    slots: tuple[str, ...]
+    reward_id: str
+    #: None: not measured in this climb.
+    noise_floor: float | None
+    max_files_changed: int
+    include: tuple[str, ...]
+    max_cost_usd: float | None = None
+
+
+class ProposerResult(Frozen):
+    slots: tuple[str, ...] = ()
+    usage: tuple[UsageRow, ...] = ()
+    cost_usd: float | None = None
+    session_path: str | None = None
+
+
+class Workcopy(Frozen):
+    """The proposer's temporary folder: ``arms/<slot>/tree`` per slot and ``ledger/``."""
+
+    root: str
+    slots: tuple[str, ...]
+
+
+class Reservation(Frozen):
+    key: CellKey
+    amount: float
+
+
+class ProposalRecord(Frozen):
+    """One finished proposer call. Its presence in the state is what stops a second call."""
+
+    round: int
+    parent_id: str
+    arm_ids: tuple[str, ...] = ()
+    cost_usd: float = 0.0
+    error: str | None = None
+
+
+class Terminal(Frozen):
+    kind: TerminalKind
+    reason: str = ""
+    winner_id: str | None = None
+
+
+class ClimbState(Frozen):
+    """``state.json``: what the cells and the ledger rows cannot say on their own."""
+
+    schema_version: Literal[1] = 1
+    climb_id: str
+    climb_fingerprint: str
+    noise_floor: float | None = None
+    base_id: str = BASE_ARM_ID
+    proposals: tuple[ProposalRecord, ...] = ()
+    selections: tuple[Selection, ...] = ()
+    #: Mean held-out reward by arm id, written once at finalise.
+    held_out: dict[str, float | None] = Field(default_factory=dict)
+    terminal: Terminal | None = None

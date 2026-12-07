@@ -1,0 +1,927 @@
+"""The climb, end to end on fakes. One class per behaviour of the state machine."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
+from auto_hillclimb.adapters.proposers.fake import ScriptedArm
+from auto_hillclimb.adapters.targets.fake import FakeFault
+from auto_hillclimb.core.errors import ClimbDrift, ClimbPaused, ClimbRefused
+from auto_hillclimb.core.task import Case
+from auto_hillclimb.core.types import (
+    CaseInput,
+    CaseScore,
+    CellKey,
+    Climb,
+    LedgerRow,
+    Limits,
+    ProposalRecord,
+    ProposerBrief,
+    ProposerResult,
+    RunOutcome,
+    Terminal,
+    Variant,
+)
+from auto_hillclimb.services.ledger import FileLedger
+from tests.support import (
+    CITES,
+    CONCISE,
+    NO_MANIFEST,
+    NOTE,
+    OUTSIDE,
+    SYMLINK,
+    Killed,
+    SpyProposer,
+    SpyTarget,
+    appends,
+    cases_path,
+    make_climb,
+    run_climb,
+)
+
+Summary = tuple[str, str | None, int, str, str, bool, int, str, str]
+
+
+def summary(rows: list[LedgerRow]) -> list[Summary]:
+    """The arms' rows; a proposer call's row is asserted on its own (`TestProposerRow`)."""
+    return [
+        (
+            r.arm_id,
+            r.parent_id,
+            r.round,
+            r.stage,
+            r.status,
+            r.selected,
+            r.cells,
+            f"{r.criteria_passed}/{r.criteria_total}",
+            r.reason,
+        )
+        for r in rows
+        if r.kind != "proposer"
+    ]
+
+
+def in_round(rows: list[LedgerRow], round: int) -> list[LedgerRow]:
+    return [r for r in rows if r.round == round and r.stage != "finalise" and r.kind != "proposer"]
+
+
+def rewards(rows: list[LedgerRow]) -> dict[str, float | None]:
+    return {
+        r.arm_id: None if r.mean_reward is None else round(r.mean_reward, 4)
+        for r in rows
+        if r.stage != "finalise" and r.kind != "proposer"
+    }
+
+
+def terminal_events(ledger: FileLedger) -> list[str]:
+    return [str(e["kind"]) for e in ledger.events() if e["event"] == "terminal"]
+
+
+BASE_ARMS = ("base", "base-repeat")
+#: The development cases of the test world; the held-out one never reaches a proposer.
+ALL_CASES = ("c1", "c2", "c3")
+
+BASELINE: list[Summary] = [
+    ("base", None, 0, "baseline", "scored", False, 3, "1/8", ""),
+    ("base-repeat", "base", 0, "baseline", "scored", False, 3, "1/8", ""),
+]
+ROUND_1_REFUSED: list[Summary] = [
+    ("r1-a3", "base", 1, "check", "refused", False, 0, "0/0", "outside the surface: scorer.py"),
+    ("r1-a4", "base", 1, "check", "refused", False, 0, "0/0", "no manifest"),
+]
+
+
+class TestClimbWithAWinner:
+    async def test_given_arms_that_help_when_the_climb_runs_then_it_reports_the_winner(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        terminal = await run_climb(make_climb(tmp_path), run)
+        ledger = FileLedger(run)
+        rows = ledger.rows()
+        assert terminal == Terminal(
+            kind="reported", reason="a winner cleared the noise reading", winner_id="r2-a1"
+        )
+        assert summary(rows) == [
+            *BASELINE,
+            *ROUND_1_REFUSED,
+            ("r1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
+            ("r1-a1", "base", 1, "full", "scored", True, 3, "4/8", ""),
+            ("r1-a2", "base", 1, "full", "scored", False, 3, "3/8", ""),
+            (
+                "r2-a2",
+                "r1-a1",
+                2,
+                "check",
+                "refused",
+                False,
+                0,
+                "0/0",
+                "symlink in the arm: prompt.txt",
+            ),
+            ("r2-control", "r1-a1", 2, "full", "scored", False, 3, "4/8", ""),
+            ("r2-a1", "r1-a1", 2, "full", "scored", True, 3, "6/8", ""),
+            ("base", None, 2, "finalise", "scored", False, 1, "0/2", ""),
+            ("r2-a1", "r1-a1", 2, "finalise", "scored", False, 1, "2/2", ""),
+        ]
+        assert rewards(rows) == {
+            "base": 0.1111,
+            "base-repeat": 0.1111,
+            "r1-a3": None,
+            "r1-a4": None,
+            "r1-control": 0.1111,
+            "r1-a1": 0.5,
+            "r1-a2": 0.3333,
+            "r2-a2": None,
+            "r2-control": 0.5,
+            "r2-a1": 0.7778,
+        }
+
+    async def test_given_a_finished_climb_when_its_state_is_read_then_it_holds_the_whole_story(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        await run_climb(make_climb(tmp_path), run)
+        ledger = FileLedger(run)
+        state = ledger.load_state()
+        assert (state.noise_floor, state.base_id) == (0.0, "r2-a1")
+        assert state.proposals == (
+            ProposalRecord(round=1, parent_id="base", arm_ids=("r1-a1", "r1-a2", "r1-a3", "r1-a4")),
+            ProposalRecord(round=2, parent_id="r1-a1", arm_ids=("r2-a1", "r2-a2")),
+        )
+        assert [(s.round, s.base_id, s.winner_id) for s in state.selections] == [
+            (1, "base", "r1-a1"),
+            (2, "r1-a1", "r2-a1"),
+        ]
+        assert state.held_out == {"base": 0.0, "r2-a1": 1.0}
+        cases = ledger.case_results()
+        assert len(cases) == len({c.key for c in cases}) == 23
+        assert sum(c.cost_usd for c in cases) == pytest.approx(23 * 0.011)
+
+    async def test_given_a_climb_when_it_runs_then_the_engine_adds_one_control_per_round(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        await run_climb(make_climb(tmp_path), run)
+        ledger = FileLedger(run)
+        controls = [ledger.load_arm(r.arm_id) for r in ledger.rows() if r.kind == "control"]
+        assert [(a.id, a.parent_id, a.files, a.manifest) for a in controls] == [
+            ("r1-control", "base", (), None),
+            ("r2-control", "r1-a1", (), None),
+        ]
+
+    async def test_given_a_winner_when_the_next_round_is_proposed_then_it_starts_from_the_winner(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        await run_climb(make_climb(tmp_path), run)
+        assert (run / "arms" / "r2-a1" / "patch.diff").read_text() == (
+            "--- a/prompt.txt\n+++ b/prompt.txt\n@@ -1,2 +1,3 @@\n"
+            " Answer the question that is asked.\n Always cite sources.\n+Show your steps.\n"
+        )
+
+
+NOISY_CASES = """\
+cases:
+  - id: c1
+    split: cheap
+    prompt: "Summarise."
+    criteria:
+      - {id: answers, keyword: "answer the question"}
+      - {id: cites, keyword: "cite sources"}
+      - {id: concise, keyword: "be concise"}
+      - {id: steps, keyword: "show your steps"}
+  - id: c2
+    split: full
+    prompt: "List."
+    criteria:
+      - {id: answers, keyword: "answer the question"}
+      - {id: cites, keyword: "cite sources"}
+"""
+#: The second baseline run loses a criterion on c2: 0.375 against 0.125, a noise of 0.25.
+NOISE = FakeFault(kind="omit", case="c2", arm="base-repeat", keyword="answer")
+
+
+class TestClimbWithNoWinner:
+    async def test_given_a_lead_inside_the_noise_when_the_climb_runs_then_no_arm_wins(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cases=NOISY_CASES, max_rounds=1)
+        terminal = await run_climb(climb, run, script=[[CONCISE]], faults=[NOISE])
+        ledger = FileLedger(run)
+        assert terminal == Terminal(kind="reported", reason="no arm cleared the noise reading")
+        assert ledger.load_state().noise_floor == 0.25
+        assert rewards(ledger.rows()) == {
+            "base": 0.375,
+            "base-repeat": 0.125,
+            "r1-control": 0.375,
+            "r1-a1": 0.5,
+        }
+        assert [(r.arm_id, r.status, r.selected) for r in in_round(ledger.rows(), 1)] == [
+            ("r1-control", "scored", False),
+            ("r1-a1", "scored", False),
+        ]
+        assert ledger.load_state().base_id == "base"
+
+    async def test_given_the_same_lead_and_no_noise_when_the_climb_runs_then_the_arm_wins(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path, cases=NOISY_CASES, max_rounds=1)
+        terminal = await run_climb(climb, tmp_path / "run", script=[[CONCISE]])
+        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+
+    async def test_given_no_noise_and_a_lead_below_the_minimum_effect_when_run_then_no_arm_wins(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cases=NOISY_CASES, max_rounds=1).model_copy(
+            update={"min_effect": 0.2}
+        )
+        terminal = await run_climb(climb, run, script=[[CONCISE]])
+        state = FileLedger(run).load_state()
+        assert terminal == Terminal(kind="reported", reason="no arm cleared the noise reading")
+        assert (state.noise_floor, state.base_id) == (0.0, "base")
+        assert [(s.winner_id, s.min_effect) for s in state.selections] == [(None, 0.2)]
+        assert state.selections[0].standings[1].lead == pytest.approx(0.125)
+
+    async def test_given_a_proposer_with_nothing_to_offer_when_the_climb_runs_then_it_reports(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        terminal = await run_climb(make_climb(tmp_path), run, script=[])
+        assert terminal == Terminal(kind="reported", reason="no arm cleared the noise reading")
+        assert [r.arm_id for r in FileLedger(run).rows()] == [
+            "base",
+            "base-repeat",
+            "r1-proposer",
+            "r2-proposer",
+            "base",
+        ]
+
+
+class TestRefusedArms:
+    async def test_given_arms_the_check_refuses_when_the_climb_runs_then_each_is_a_row_and_unbuilt(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1)
+        target = SpyTarget(climb)
+        await run_climb(climb, run, script=[[OUTSIDE, NO_MANIFEST, SYMLINK, CITES]], target=target)
+        rows = FileLedger(run).rows()
+        assert summary([r for r in rows if r.status == "refused"]) == [
+            (
+                "r1-a1",
+                "base",
+                1,
+                "check",
+                "refused",
+                False,
+                0,
+                "0/0",
+                "outside the surface: scorer.py",
+            ),
+            ("r1-a2", "base", 1, "check", "refused", False, 0, "0/0", "no manifest"),
+            (
+                "r1-a3",
+                "base",
+                1,
+                "check",
+                "refused",
+                False,
+                0,
+                "0/0",
+                "symlink in the arm: prompt.txt",
+            ),
+        ]
+        assert [r.arm_id for r in rows].count("r1-a1") == 1
+        assert target.built == ["base", "base-repeat", "r1-control", "r1-a4"]
+        assert sorted({arm for arm, _, _ in target.ran}) == [
+            "base",
+            "base-repeat",
+            "r1-a4",
+            "r1-control",
+        ]
+        assert sorted(p.name for p in (run / "variants").iterdir()) == [
+            "base",
+            "base-repeat",
+            "r1-a4",
+            "r1-control",
+        ]
+
+    async def test_given_only_refused_arms_when_the_round_ends_then_no_control_is_run(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1)
+        target = SpyTarget(climb)
+        await run_climb(climb, run, script=[[OUTSIDE]], target=target)
+        assert [r.arm_id for r in FileLedger(run).rows()] == [
+            "base",
+            "base-repeat",
+            "r1-proposer",
+            "r1-a1",
+            "base",
+        ]
+        assert target.built == ["base", "base-repeat"]
+
+    async def test_given_an_arm_changing_two_files_when_one_is_allowed_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        two = ScriptedArm(
+            append={"prompt.txt": "Cite sources."}, write={"extra.txt": "x"}, manifest=NOTE
+        )
+        climb = make_climb(tmp_path, max_rounds=1)
+        wide = climb.model_copy(
+            update={"surface": climb.surface.model_copy(update={"include": ("*.txt",)})}
+        )
+        await run_climb(wide, run, script=[[two]])
+        assert [(r.status, r.reason) for r in in_round(FileLedger(run).rows(), 1)] == [
+            ("refused", "2 files changed; the surface allows 1")
+        ]
+
+
+class TestCrashAndTimeout:
+    async def test_given_a_case_that_crashes_and_one_that_hangs_when_run_then_the_climb_goes_on(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        faults = [
+            FakeFault(kind="crash", case="c2", arm="r1-a1"),
+            FakeFault(kind="hang", case="c3", arm="r1-a2"),
+        ]
+        terminal = await run_climb(make_climb(tmp_path, case_timeout_s=0.25), run, faults=faults)
+        ledger = FileLedger(run)
+        assert (terminal.kind, terminal.winner_id) == ("reported", "r2-a1")
+        assert [
+            (c.key, c.status, c.error) for c in ledger.case_results() if c.status != "scored"
+        ] == [
+            (("r1-a1", "c2", 0), "crashed", "RuntimeError: fake target crashed on c2"),
+            (("r1-a2", "c3", 0), "timeout", "no result within 0.25s"),
+        ]
+        assert summary([r for r in ledger.rows() if r.round == 1 and r.stage == "full"]) == [
+            ("r1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
+            ("r1-a1", "base", 1, "full", "crashed", False, 3, "3/6", "crashed on c2#0"),
+            ("r1-a2", "base", 1, "full", "timeout", False, 3, "2/5", "timed out on c3#0"),
+        ]
+        assert summary([r for r in ledger.rows() if r.round == 2 and r.stage == "full"]) == [
+            ("r2-control", "base", 2, "full", "scored", False, 3, "1/8", ""),
+            ("r2-a1", "base", 2, "full", "scored", True, 3, "3/8", ""),
+        ]
+
+    async def test_given_an_arm_the_target_cannot_build_when_run_then_it_is_one_crashed_row(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        empty = ScriptedArm(write={"prompt.txt": ""}, manifest=NOTE)
+        terminal = await run_climb(make_climb(tmp_path, max_rounds=1), run, script=[[empty, CITES]])
+        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a2")
+        assert summary([r for r in FileLedger(run).rows() if r.arm_id == "r1-a1"]) == [
+            (
+                "r1-a1",
+                "base",
+                1,
+                "build",
+                "crashed",
+                False,
+                0,
+                "0/0",
+                "TargetError: arm r1-a1 leaves the harness with no instructions",
+            ),
+        ]
+
+    async def test_given_a_base_arm_that_crashes_when_run_then_the_climb_fails(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        proposer = SpyProposer()
+        terminal = await run_climb(
+            make_climb(tmp_path),
+            run,
+            faults=[FakeFault(kind="crash", case="c3")],
+            proposer=proposer,
+        )
+        assert terminal == Terminal(
+            kind="failed",
+            reason="BaselineFailed: the base arm was not scored on every case: "
+            "base crashed, base-repeat crashed",
+        )
+        assert [(r.arm_id, r.status) for r in FileLedger(run).rows()] == [
+            ("base", "crashed"),
+            ("base-repeat", "crashed"),
+        ]
+        assert proposer.rounds == []
+
+
+class TestCheapGate:
+    async def test_given_an_arm_below_the_cheap_gate_when_run_then_it_stops_at_the_cheap_stage(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1, cheap_gate=0.5)
+        target = SpyTarget(climb)
+        await run_climb(climb, run, script=[[appends("Be polite."), CITES]], target=target)
+        assert summary([r for r in in_round(FileLedger(run).rows(), 1)]) == [
+            (
+                "r1-a1",
+                "base",
+                1,
+                "cheap",
+                "gated",
+                False,
+                1,
+                "1/3",
+                "cheap-stage reward 0.3333333333333333 is below the gate 0.5",
+            ),
+            ("r1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
+            ("r1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
+        ]
+        assert [key for key in target.ran if key[0] == "r1-a1"] == [("r1-a1", "c1", 0)]
+
+    async def test_given_an_arm_failing_a_hard_gate_when_run_then_its_reward_does_not_save_it(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        rewrite = ScriptedArm(write={"prompt.txt": "Cite sources.\nBe concise.\n"}, manifest=NOTE)
+        terminal = await run_climb(make_climb(tmp_path, max_rounds=1), run, script=[[rewrite]])
+        assert terminal.winner_id is None
+        assert summary([r for r in FileLedger(run).rows() if r.arm_id == "r1-a1"]) == [
+            ("r1-a1", "base", 1, "cheap", "gated", False, 1, "2/3", "hard gate failed: c1:answers"),
+        ]
+
+
+class OverrunTarget(SpyTarget):
+    """A target whose one named cell reports a cost far above what was reserved for it."""
+
+    def __init__(self, climb: Climb, *, on: CellKey, cost_usd: float) -> None:
+        super().__init__(climb)
+        self._on = on
+        self._cost_usd = cost_usd
+
+    async def run_case(self, variant: Variant, case: CaseInput, limits: Limits) -> RunOutcome:
+        outcome = await super().run_case(variant, case, limits)
+        if (variant.arm_id, case.case_id, case.trial) == self._on:
+            return outcome.model_copy(update={"cost_usd": self._cost_usd})
+        return outcome
+
+
+class TestSpendCap:
+    async def test_given_a_cap_that_runs_out_in_round_one_when_run_then_the_climb_stops_under_it(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cap_usd=0.12)
+        target = SpyTarget(climb)
+        terminal = await run_climb(climb, run, target=target)
+        ledger = FileLedger(run)
+        spent = sum(c.cost_usd for c in ledger.case_results())
+        assert terminal == Terminal(
+            kind="stopped", reason="the spend cap was reached during the full stage"
+        )
+        assert spent == pytest.approx(0.110)
+        assert spent <= climb.budget.cap_usd
+        assert len(target.ran) == len(ledger.case_results()) == 10
+        cut = "the spend cap was reached during the full stage"
+        assert summary(ledger.rows()) == [
+            *BASELINE,
+            *ROUND_1_REFUSED,
+            ("r1-control", "base", 1, "full", "stopped", False, 2, "1/5", cut),
+            ("r1-a1", "base", 1, "full", "stopped", False, 1, "2/3", cut),
+            ("r1-a2", "base", 1, "full", "stopped", False, 1, "2/3", cut),
+        ]
+
+    async def test_given_a_cell_costing_more_than_reserved_when_run_then_the_climb_is_stopped(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cap_usd=0.05)
+        target = OverrunTarget(climb, on=("base", "c2", 0), cost_usd=0.2)
+        proposer = SpyProposer()
+        terminal = await run_climb(climb, run, target=target, proposer=proposer)
+        ledger = FileLedger(run)
+        reason = "the spend cap was passed during the baseline stage: spent 0.2120 of 0.0500 USD"
+        assert terminal == Terminal(kind="stopped", reason=reason)
+        assert target.ran == [("base", "c1", 0), ("base", "c2", 0)]
+        assert [
+            (c.case_id, round(c.cost_usd, 6), c.over_ceiling) for c in ledger.case_results()
+        ] == [
+            ("c1", 0.011, False),
+            ("c2", 0.201, True),
+        ]
+        assert [(r.arm_id, r.status, r.cells, r.reason) for r in ledger.rows()] == [
+            ("base", "stopped", 2, reason),
+            ("base-repeat", "stopped", 0, reason),
+        ]
+        assert proposer.rounds == []
+
+    async def test_given_the_last_cell_of_a_climb_passing_the_cap_when_run_then_it_still_stops(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cap_usd=0.07, max_rounds=1)
+        target = OverrunTarget(climb, on=("base-repeat", "c3", 0), cost_usd=0.2)
+        terminal = await run_climb(climb, run, target=target, script=[])
+        ledger = FileLedger(run)
+        reason = "the spend cap was passed during the baseline stage: spent 0.2560 of 0.0700 USD"
+        assert terminal == Terminal(kind="stopped", reason=reason)
+        assert len(ledger.case_results()) == 6
+        assert [(r.arm_id, r.status, r.cells) for r in ledger.rows()] == [
+            ("base", "stopped", 3),
+            ("base-repeat", "stopped", 3),
+        ]
+
+    async def test_given_a_cap_below_the_baseline_when_run_then_no_arm_is_ever_proposed(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        proposer = SpyProposer()
+        climb = make_climb(tmp_path, cap_usd=0.04)
+        terminal = await run_climb(climb, run, proposer=proposer)
+        ledger = FileLedger(run)
+        assert terminal == Terminal(
+            kind="stopped", reason="the spend cap was reached during the baseline stage"
+        )
+        assert sum(c.cost_usd for c in ledger.case_results()) == pytest.approx(0.033)
+        assert [(r.arm_id, r.status, r.cells) for r in ledger.rows()] == [
+            ("base", "stopped", 3),
+            ("base-repeat", "stopped", 0),
+        ]
+        assert proposer.rounds == []
+
+
+class TestKillAndResume:
+    @pytest.mark.parametrize("kill_after", [2, 7, 12, 17, 22])
+    async def test_given_a_climb_killed_mid_run_when_run_again_then_finished_cells_are_not_rerun(
+        self, tmp_path: Path, kill_after: int
+    ) -> None:
+        climb = make_climb(tmp_path, concurrency=2)
+        reference = FileLedger(tmp_path / "reference")
+        await run_climb(climb, reference.root)
+
+        run = tmp_path / "run"
+        ledger = FileLedger(run)
+        proposer = SpyProposer()
+        with pytest.raises(Killed):
+            await run_climb(
+                climb, run, target=SpyTarget(climb, kill_after=kill_after), proposer=proposer
+            )
+        finished = {c.key for c in ledger.case_results()}
+        assert ledger.load_state().terminal is None
+        assert 0 < len(finished) <= kill_after
+
+        resumed = SpyTarget(climb)
+        terminal = await run_climb(climb, run, target=resumed, proposer=proposer)
+
+        assert finished & set(resumed.ran) == set()
+        assert len(resumed.ran) == 23 - len(finished)
+        assert proposer.rounds == [1, 2]
+        assert terminal == reference.load_state().terminal
+        assert ledger.rows() == reference.rows()
+        assert ledger.load_state() == reference.load_state()
+        assert sorted(ledger.case_results(), key=lambda c: c.key) == sorted(
+            reference.case_results(), key=lambda c: c.key
+        )
+
+
+class TestDeclare:
+    async def test_given_a_run_directory_when_resumed_with_a_changed_climb_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SpyTarget(climb, kill_after=4))
+        ledger = FileLedger(run)
+        before = (ledger.load_state(), ledger.rows(), ledger.case_results())
+        target = SpyTarget(climb)
+        with pytest.raises(ClimbDrift, match=r"climb\.json: budget$"):
+            await run_climb(make_climb(tmp_path, cap_usd=100.0), run, target=target)
+        assert (ledger.load_state(), ledger.rows(), ledger.case_results()) == before
+        assert target.ran == []
+
+    async def test_given_an_edited_climb_file_when_resumed_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SpyTarget(climb, kill_after=4))
+        stored = json.loads((run / "climb.json").read_text())
+        stored["budget"]["cap_usd"] = 100.0
+        (run / "climb.json").write_text(json.dumps(stored))
+        with pytest.raises(ClimbDrift, match="was edited after the climb was declared"):
+            await run_climb(make_climb(tmp_path, cap_usd=100.0), run)
+
+    async def test_given_a_surface_the_target_does_not_expose_when_declared_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path)
+        other = climb.model_copy(
+            update={"surface": climb.surface.model_copy(update={"include": ("**/*",)})}
+        )
+        with pytest.raises(ClimbRefused, match="not the surface the target exposes"):
+            await run_climb(other, tmp_path / "run", target=SpyTarget(climb))
+        assert (tmp_path / "run").exists() is False
+
+    async def test_given_a_case_the_benchmark_lacks_when_declared_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(update={"case_ids": ("c1", "nope")})
+        with pytest.raises(ClimbRefused, match="no case named: nope"):
+            await run_climb(climb, tmp_path / "run")
+        assert (tmp_path / "run").exists() is False
+
+    async def test_given_chosen_case_ids_when_the_climb_runs_then_only_those_cases_are_scored(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"case_ids": ("c1", "c2")})
+        await run_climb(climb, run, script=[[CITES]])
+        assert sorted({c.case_id for c in FileLedger(run).case_results()}) == ["c1", "c2"]
+
+
+class TamperingProposer(SpyProposer):
+    """A proposer that reaches outside its working copy and edits the benchmark."""
+
+    def __init__(self, climb: Climb) -> None:
+        super().__init__()
+        self._cases = cases_path(climb)
+
+    async def propose(self, workcopy: Path, brief: ProposerBrief, n: int) -> ProposerResult:
+        with self._cases.open("a") as handle:
+            handle.write("# an easier benchmark\n")
+        return await super().propose(workcopy, brief, n)
+
+
+class SwappedJudgeBenchmark(FakeBenchmark):
+    """A benchmark whose judge model is swapped once it has scored ``swap_after`` cells: the
+    cases and the rubric stay the same, only who marks them changes."""
+
+    def __init__(self, path: Path, *, swap_after: int) -> None:
+        super().__init__(path)
+        self._swap_after = swap_after
+        self._scored = 0
+
+    async def score(self, case: Case, outcome: RunOutcome, limits: Limits) -> CaseScore:
+        score = await super().score(case, outcome, limits)
+        self._scored += 1
+        if self._scored == self._swap_after:
+            self._judge_model = "another-judge"
+        return score
+
+
+class TestFrozenEvaluation:
+    async def test_given_a_benchmark_changed_after_declare_when_a_stage_starts_then_the_climb_fails(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        target = SpyTarget(climb)
+        terminal = await run_climb(climb, run, target=target, proposer=TamperingProposer(climb))
+        assert terminal == Terminal(
+            kind="failed",
+            reason="EvaluationDrift: the benchmark changed since the climb was declared",
+        )
+        assert sorted({arm for arm, _, _ in target.ran}) == ["base", "base-repeat"]
+        assert target.built == ["base", "base-repeat", "r1-control", "r1-a1", "r1-a2"]
+        left = "the climb failed before this arm was staged: EvaluationDrift"
+        assert summary(FileLedger(run).rows()) == [
+            *BASELINE,
+            *ROUND_1_REFUSED,
+            ("r1-control", "base", 1, "build", "abandoned", False, 0, "0/0", left),
+            ("r1-a1", "base", 1, "build", "abandoned", False, 0, "0/0", left),
+            ("r1-a2", "base", 1, "build", "abandoned", False, 0, "0/0", left),
+        ]
+
+    async def test_given_a_judge_changed_after_declare_when_a_stage_starts_then_the_climb_fails(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        target = SpyTarget(climb)
+        benchmark = SwappedJudgeBenchmark(cases_path(climb), swap_after=6)
+        terminal = await run_climb(climb, run, target=target, benchmark=benchmark)
+        assert terminal == Terminal(
+            kind="failed",
+            reason="EvaluationDrift: the scorer changed since the climb was declared",
+        )
+        assert sorted({arm for arm, _, _ in target.ran}) == ["base", "base-repeat"]
+        assert FileLedger(run).load_climb().benchmark_hash == benchmark.content_hash()
+
+    async def test_given_a_pinned_hash_that_is_not_the_benchmarks_when_run_then_the_climb_fails(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(update={"benchmark_hash": "0" * 64})
+        target = SpyTarget(climb)
+        terminal = await run_climb(climb, tmp_path / "run", target=target)
+        assert (terminal.kind, target.ran) == ("failed", [])
+
+    async def test_given_a_proposer_when_it_is_called_then_its_copy_holds_only_surface_and_ledger(
+        self, tmp_path: Path
+    ) -> None:
+        proposer = SpyProposer()
+        await run_climb(make_climb(tmp_path, max_rounds=1), tmp_path / "run", proposer=proposer)
+        assert proposer.seen == [
+            [
+                "arms/a1/tree/prompt.txt",
+                "arms/a2/tree/prompt.txt",
+                "arms/a3/tree/prompt.txt",
+                "arms/a4/tree/prompt.txt",
+                *sorted(
+                    f"feedback/{arm}__{case}__t0.md" for arm in BASE_ARMS for case in ALL_CASES
+                ),
+                "ledger/cases.jsonl",
+                "ledger/ledger.jsonl",
+            ]
+        ]
+
+
+class TestOneTerminal:
+    async def test_given_a_finished_climb_when_run_again_then_no_second_terminal_is_written(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        first = await run_climb(climb, run)
+        ledger = FileLedger(run)
+        rows = ledger.rows()
+        target, proposer = SpyTarget(climb), SpyProposer()
+        second = await run_climb(climb, run, target=target, proposer=proposer)
+        assert second == first
+        assert terminal_events(ledger) == ["reported"]
+        assert (target.built, target.ran, proposer.rounds) == ([], [], [])
+        assert ledger.rows() == rows
+
+    @pytest.mark.parametrize(
+        ("cap_usd", "faults", "kind"),
+        [
+            (0.12, [], "stopped"),
+            (1.0, [FakeFault(kind="crash", case="c3")], "failed"),
+        ],
+    )
+    async def test_given_a_stopped_or_failed_climb_when_run_again_then_its_terminal_stands(
+        self, tmp_path: Path, cap_usd: float, faults: list[FakeFault], kind: str
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cap_usd=cap_usd)
+        first = await run_climb(climb, run, faults=faults)
+        second = await run_climb(climb, run)
+        assert (first.kind, second) == (kind, first)
+        assert terminal_events(FileLedger(run)) == [kind]
+
+
+class TestPause:
+    async def test_given_a_limit_of_one_new_cell_when_run_then_it_pauses_with_no_terminal(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        target = SpyTarget(climb)
+        proposer = SpyProposer()
+        with pytest.raises(ClimbPaused, match="paused during the baseline stage"):
+            await run_climb(climb, run, target=target, proposer=proposer, max_new_cells=1)
+        ledger = FileLedger(run)
+        assert target.ran == [("base", "c1", 0)]
+        assert [r.key for r in ledger.case_results()] == [("base", "c1", 0)]
+        assert ledger.rows() == []
+        assert ledger.load_state().terminal is None
+        assert terminal_events(ledger) == []
+        assert proposer.rounds == []
+
+    async def test_given_a_limit_that_ends_with_the_baseline_when_run_then_no_proposer_is_called(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        proposer = SpyProposer()
+        with pytest.raises(ClimbPaused, match="paused before the round 1 proposer call"):
+            await run_climb(climb, run, proposer=proposer, max_new_cells=6)
+        ledger = FileLedger(run)
+        assert summary(ledger.rows()) == BASELINE
+        assert ledger.load_state().noise_floor == 0.0
+        assert ledger.load_state().terminal is None
+        assert proposer.rounds == []
+
+    async def test_given_a_paused_climb_when_resumed_then_the_ledger_is_an_unpaused_runs(
+        self, tmp_path: Path
+    ) -> None:
+        paused, straight = tmp_path / "paused", tmp_path / "straight"
+        climb = make_climb(tmp_path)
+        target = SpyTarget(climb)
+        with pytest.raises(ClimbPaused):
+            await run_climb(climb, paused, target=target, max_new_cells=4)
+        with pytest.raises(ClimbPaused):
+            await run_climb(climb, paused, target=target, max_new_cells=2)
+        terminal = await run_climb(climb, paused, target=target)
+        assert terminal == await run_climb(climb, straight)
+        assert len(target.ran) == len(set(target.ran)) == len(FileLedger(straight).case_results())
+        assert FileLedger(paused).rows() == FileLedger(straight).rows()
+
+
+class TestProposerRow:
+    async def test_given_a_round_when_the_proposer_returns_then_its_call_is_one_ledger_row(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        await run_climb(make_climb(tmp_path, max_rounds=1), run)
+        rows = [r for r in FileLedger(run).rows() if r.kind == "proposer"]
+        assert rows == [
+            LedgerRow(
+                arm_id="r1-proposer",
+                parent_id="base",
+                kind="proposer",
+                round=1,
+                stage="propose",
+                status="proposed",
+                changes="4 arm(s) proposed",
+                fingerprint="",
+            )
+        ]
+
+    async def test_given_a_session_file_when_the_proposer_returns_then_it_is_kept_by_each_arm(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+
+        class Talkative(SpyProposer):
+            async def propose(self, workcopy: Path, brief: ProposerBrief, n: int) -> ProposerResult:
+                result = await super().propose(workcopy, brief, n)
+                (workcopy / "session.jsonl").write_text('{"said": "hello"}\n', "utf-8")
+                return result.model_copy(
+                    update={"session_path": str(workcopy / "session.jsonl"), "cost_usd": 0.01}
+                )
+
+        await run_climb(make_climb(tmp_path, max_rounds=1), run, proposer=Talkative())
+        kept = sorted(p.relative_to(run).as_posix() for p in run.rglob("session.jsonl"))
+        assert kept == [
+            "arms/r1-a1/session.jsonl",
+            "arms/r1-a2/session.jsonl",
+            "arms/r1-a3/session.jsonl",
+            "arms/r1-a4/session.jsonl",
+            "proposals/round-1/session.jsonl",
+        ]
+        assert (run / "arms/r1-a1/session.jsonl").read_text("utf-8") == '{"said": "hello"}\n'
+        (row,) = [r for r in FileLedger(run).rows() if r.kind == "proposer"]
+        assert (row.cost_usd, row.status) == (0.01, "proposed")
+
+
+class TestSingleBaseline:
+    """`noise_reading: none`: the base arm is scored once and nothing can be selected."""
+
+    async def test_given_no_noise_reading_when_the_climb_runs_then_the_base_is_scored_once(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"noise_reading": "none"})
+        target = SpyTarget(climb)
+        await run_climb(climb, run, target=target)
+        ledger = FileLedger(run)
+        assert [r.arm_id for r in ledger.rows() if r.stage == "baseline"] == ["base"]
+        assert sorted({arm for arm, _, _ in target.ran if arm.startswith("base")}) == ["base"]
+        assert ledger.load_state().noise_floor is None
+
+    async def test_given_no_noise_reading_when_an_arm_leads_then_no_arm_is_selected(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"noise_reading": "none"})
+        terminal = await run_climb(climb, run)
+        ledger = FileLedger(run)
+        rows = ledger.rows()
+        assert terminal == Terminal(
+            kind="reported",
+            reason="the noise reading was not measured, so no arm could be selected",
+        )
+        assert rewards(rows)["r1-a1"] == 0.5
+        assert [r.arm_id for r in rows if r.selected] == []
+        (selection,) = ledger.load_state().selections
+        assert (selection.winner_id, selection.noise_floor) == (None, None)
+        assert selection.reason == (
+            "the noise reading was not measured (the base arm was scored once), so no lead "
+            "over base can be told from noise and no arm is selected"
+        )
+        assert ledger.load_state().base_id == "base"
+
+
+class TestRoundWithoutAControl:
+    async def test_given_control_off_when_a_round_runs_then_no_control_arm_is_built_or_run(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"control": False})
+        target = SpyTarget(climb)
+        await run_climb(climb, run, target=target)
+        rows = FileLedger(run).rows()
+        assert [r.arm_id for r in rows if r.kind == "control"] == []
+        assert [arm for arm in target.built if "control" in arm] == []
+        assert sorted({arm for arm, _, _ in target.ran}) == [
+            "base",
+            "base-repeat",
+            "r1-a1",
+            "r1-a2",
+        ]

@@ -1,0 +1,71 @@
+[project]
+name = "auto-hillclimb"
+version = "0.0.1"
+description = "Auto hill-climb loop for agent harnesses"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.8",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+# The LAB judge's model client. The core package installs and tests without it.
+anthropic = ["anthropic>=1.0"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8",
+    "mypy>=1.11",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "types-pyyaml>=6.0",
+]
+
+[project.scripts]
+auto-hillclimb = "auto_hillclimb.api.cli:main"
+
+# How the composition root finds an adapter: `target: <name>` in a climb declaration is looked
+# up in `auto_hillclimb.targets`, and so on. Each entry names a factory called with the climb
+# and the meter. Another distribution registers its own adapters under the same groups.
+[project.entry-points."auto_hillclimb.targets"]
+fake = "auto_hillclimb.adapters.targets.fake:create"
+hermes = "auto_hillclimb.adapters.targets.hermes:create"
+
+[project.entry-points."auto_hillclimb.benchmarks"]
+fake = "auto_hillclimb.adapters.benchmarks.fake:create"
+lab = "auto_hillclimb.adapters.benchmarks.lab.factory:create"
+
+[project.entry-points."auto_hillclimb.proposers"]
+fake = "auto_hillclimb.adapters.proposers.fake:create"
+claude_code = "auto_hillclimb.adapters.proposers.claude_code:create"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/auto_hillclimb"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["auto_hillclimb", "tests"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-ra"

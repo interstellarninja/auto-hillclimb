@@ -1,0 +1,30 @@
+# The fake benchmark: a criterion passes when its keyword appears in the target's output.
+cases:
+  - id: c1
+    split: cheap
+    prompt: "Summarise the covenant terms."
+    gates:
+      - {id: answers, keyword: "answer the question"}
+    criteria:
+      - {id: answers, keyword: "answer the question"}
+      - {id: cites, keyword: "cite sources"}
+      - {id: concise, keyword: "be concise"}
+  - id: c2
+    split: full
+    prompt: "List the reporting deadlines."
+    criteria:
+      - {id: cites, keyword: "cite sources"}
+      - {id: steps, keyword: "show your steps"}
+  - id: c3
+    split: full
+    prompt: "Compare the two ratios."
+    criteria:
+      - {id: cites, keyword: "cite sources"}
+      - {id: concise, keyword: "be concise"}
+      - {id: steps, keyword: "show your steps"}
+  - id: h1
+    split: held_out
+    prompt: "Explain the cure period."
+    criteria:
+      - {id: cites, keyword: "cite sources"}
+      - {id: steps, keyword: "show your steps"}

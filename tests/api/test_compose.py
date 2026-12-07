@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+from importlib import metadata
+from pathlib import Path
+
+import pytest
+
+from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
+from auto_hillclimb.adapters.proposers.fake import FakeProposer
+from auto_hillclimb.adapters.targets import fake as fake_target
+from auto_hillclimb.adapters.targets.fake import FakeTarget
+from auto_hillclimb.adapters.targets.hermes import (
+    HERMES_EXPORT_ENV,
+    HERMES_PYTHON_ENV,
+    HermesTarget,
+    hermes_paths,
+)
+from auto_hillclimb.api import compose as compose_module
+from auto_hillclimb.api.compose import (
+    BENCHMARK_GROUP,
+    FAKE_MODEL,
+    PROPOSER_GROUP,
+    TARGET_GROUP,
+    compose,
+    load_climb,
+    registered,
+)
+from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.core.types import UsageRow
+from tests.support import make_climb
+
+EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "fake_climb.yaml"
+
+
+class TestLoadClimb:
+    def test_given_the_example_when_loaded_then_relative_paths_are_read_against_its_folder(
+        self,
+    ) -> None:
+        climb = load_climb(EXAMPLE)
+        assert climb.id == "fake-climb"
+        assert climb.surface.root == str(EXAMPLE.parent / "fake_harness")
+        assert climb.benchmark_options["path"] == str(EXAMPLE.parent / "fake_bench" / "cases.yaml")
+        assert (climb.budget.cap_usd, climb.budget.trials, climb.arms_per_round) == (1.0, 2, 4)
+
+    def test_given_a_file_that_is_not_a_mapping_when_loaded_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        path = tmp_path / "climb.yaml"
+        path.write_text("- just\n- a list\n")
+        with pytest.raises(ClimbRefused, match="is not a climb declaration"):
+            load_climb(path)
+
+
+class TestCompose:
+    def test_given_a_fake_climb_when_composed_then_the_fake_adapters_are_built(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path)
+        built = compose(climb)
+        assert (type(built.target), type(built.benchmark), type(built.proposer)) == (
+            FakeTarget,
+            FakeBenchmark,
+            FakeProposer,
+        )
+        assert built.target.surface() == climb.surface
+        assert built.meter.cost([UsageRow(model="fake-model", input_tokens=1_000_000)]) == 1.0
+
+    @pytest.mark.parametrize(
+        ("field", "known"),
+        [
+            ("target", "fake, hermes"),
+            ("benchmark", "fake, lab"),
+            ("proposer", "claude_code, fake"),
+        ],
+    )
+    def test_given_an_adapter_name_nobody_registered_when_composed_then_the_refusal_lists_them(
+        self, tmp_path: Path, field: str, known: str
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(update={field: "mystery"})
+        with pytest.raises(ClimbRefused) as refused:
+            compose(climb)
+        assert str(refused.value) == f"unknown {field} 'mystery'; registered: {known}"
+
+    def test_given_the_fake_adapters_when_they_report_usage_then_the_meter_prices_their_model(
+        self,
+    ) -> None:
+        assert fake_target.FAKE_MODEL == FAKE_MODEL
+
+
+class _Entry:
+    """Stands in for an installed distribution's entry point."""
+
+    def __init__(self, name: str, value: str, loaded: object) -> None:
+        self.name = name
+        self.value = value
+        self._loaded = loaded
+
+    def load(self) -> object:
+        if isinstance(self._loaded, Exception):
+            raise self._loaded
+        return self._loaded
+
+
+class TestRegistration:
+    def test_given_this_package_when_its_groups_are_read_then_each_built_in_is_registered(
+        self,
+    ) -> None:
+        assert {name: entry.value for name, entry in registered(TARGET_GROUP).items()} == {
+            "fake": "auto_hillclimb.adapters.targets.fake:create",
+            "hermes": "auto_hillclimb.adapters.targets.hermes:create",
+        }
+        assert {name: entry.value for name, entry in registered(BENCHMARK_GROUP).items()} == {
+            "fake": "auto_hillclimb.adapters.benchmarks.fake:create",
+            "lab": "auto_hillclimb.adapters.benchmarks.lab.factory:create",
+        }
+        assert {name: entry.value for name, entry in registered(PROPOSER_GROUP).items()} == {
+            "fake": "auto_hillclimb.adapters.proposers.fake:create",
+            "claude_code": "auto_hillclimb.adapters.proposers.claude_code:create",
+        }
+
+    def test_given_a_target_another_distribution_registered_when_composed_then_its_factory_runs(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(update={"target": "plugged"})
+        seen: list[object] = []
+
+        def create(climb_: object, meter: object) -> FakeTarget:
+            seen.extend((climb_, meter))
+            return FakeTarget(climb.surface)
+
+        real = metadata.entry_points
+
+        def entries(*, group: str) -> object:
+            found = list(real(group=group))
+            if group == TARGET_GROUP:
+                found.append(_Entry("plugged", "other_dist:create", create))  # type: ignore[arg-type]
+            return found
+
+        monkeypatch.setattr(compose_module, "entry_points", entries)
+        built = compose(climb)
+        assert type(built.target) is FakeTarget
+        assert seen == [climb, built.meter]
+
+    def test_given_two_distributions_with_one_name_when_read_then_it_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def entries(*, group: str) -> object:
+            return [_Entry("same", "a:create", None), _Entry("same", "b:create", None)]
+
+        monkeypatch.setattr(compose_module, "entry_points", entries)
+        with pytest.raises(ClimbRefused, match="two adapters named 'same': a:create and b:create"):
+            registered(TARGET_GROUP)
+
+    def test_given_an_entry_that_cannot_be_imported_when_composed_then_it_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def entries(*, group: str) -> object:
+            return [_Entry("fake", "gone:create", ImportError("No module named 'gone'"))]
+
+        monkeypatch.setattr(compose_module, "entry_points", entries)
+        with pytest.raises(
+            ClimbRefused,
+            match=r"the target 'fake' \(gone:create\) could not be loaded: No module named 'gone'",
+        ):
+            compose(make_climb(tmp_path))
+
+
+HERMES_EXAMPLE = EXAMPLE.parent / "lab_hermes" / "climb.yaml"
+
+
+class TestHermesTarget:
+    def test_given_the_example_when_loaded_then_it_is_two_scored_cells_under_the_m5_cap(
+        self,
+    ) -> None:
+        climb = load_climb(HERMES_EXAMPLE)
+        assert (climb.target, climb.noise_reading, climb.control) == ("hermes", "none", False)
+        assert (climb.arms_per_round, climb.budget.max_rounds, climb.budget.trials) == (1, 1, 1)
+        assert climb.budget.cap_usd == 2.50
+        assert climb.surface.include == ("SOUL.md", "config.yaml")
+        assert climb.surface.root == str(HERMES_EXAMPLE.parent / "home")
+
+    def test_given_no_settings_when_the_paths_are_asked_then_they_are_under_the_cache(
+        self,
+    ) -> None:
+        cache = Path.home() / ".cache" / "auto-hillclimb"
+        assert hermes_paths({}) == (cache / "hermes-env" / "bin" / "python", cache / "hermes-src")
+        named = {HERMES_PYTHON_ENV: "/opt/h/bin/python", HERMES_EXPORT_ENV: "/opt/h/src"}
+        assert hermes_paths(named) == (Path("/opt/h/bin/python"), Path("/opt/h/src"))
+
+    def test_given_no_hermes_environment_when_composed_then_it_is_refused_with_the_remedy(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv(HERMES_PYTHON_ENV, str(tmp_path / "nowhere" / "python"))
+        climb = load_climb(HERMES_EXAMPLE).model_copy(
+            update={
+                "benchmark": "fake",
+                "benchmark_options": make_climb(tmp_path).benchmark_options,
+            }
+        )
+        with pytest.raises(ClimbRefused, match=r"no hermes environment at .*nowhere/python"):
+            compose(climb)
+
+    def test_given_an_interpreter_when_composed_then_the_hermes_target_holds_the_surface(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        python = tmp_path / "python"
+        python.write_text("")
+        monkeypatch.setenv(HERMES_PYTHON_ENV, str(python))
+        climb = load_climb(HERMES_EXAMPLE).model_copy(
+            update={
+                "benchmark": "fake",
+                "benchmark_options": make_climb(tmp_path).benchmark_options,
+            }
+        )
+        target = compose(climb).target
+        assert isinstance(target, HermesTarget)
+        assert target.surface() == climb.surface
+
+    def test_given_an_unknown_option_when_composed_then_it_is_refused(self, tmp_path: Path) -> None:
+        climb = load_climb(HERMES_EXAMPLE).model_copy(
+            update={
+                "benchmark": "fake",
+                "benchmark_options": make_climb(tmp_path).benchmark_options,
+                "target_options": {"model": "m", "python": "/x"},
+            }
+        )
+        with pytest.raises(ClimbRefused, match="unknown target_options for hermes: python"):
+            compose(climb)

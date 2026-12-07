@@ -1,0 +1,75 @@
+"""Workflow mode: no person in the loop. The climb runs to a terminal and reports; nothing
+is promoted."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.core.ports import (
+    BenchmarkAdapter,
+    Meter,
+    Proposer,
+    SearchStrategy,
+    TargetAdapter,
+)
+from auto_hillclimb.core.types import PROPOSER_KEY, Climb, Terminal
+from auto_hillclimb.engine.machine import ClimbMachine
+from auto_hillclimb.services.budget import BudgetGuard
+from auto_hillclimb.services.ledger import FileLedger
+from auto_hillclimb.services.sandbox import DirSandbox
+from auto_hillclimb.strategies.race import RaceStrategy
+
+__all__ = ["run_workflow"]
+
+
+def _strategy(climb: Climb) -> SearchStrategy:
+    if climb.topology == "race":
+        return RaceStrategy(
+            arms_per_round=climb.arms_per_round, min_effect=climb.min_effect, control=climb.control
+        )
+    raise ClimbRefused(f"no strategy for topology {climb.topology!r}")
+
+
+async def run_workflow(
+    climb: Climb,
+    *,
+    run_dir: Path,
+    target: TargetAdapter,
+    benchmark: BenchmarkAdapter,
+    proposer: Proposer,
+    meter: Meter,
+    clock: Callable[[], float] = time.monotonic,
+    max_new_cells: int | None = None,
+) -> Terminal:
+    """Run ``climb`` in ``run_dir``, resuming whatever is already recorded there. With
+    ``max_new_cells`` the run raises `ClimbPaused` once that many cells have been run."""
+    ledger = FileLedger(run_dir)
+    gate = BudgetGuard(
+        cap_usd=climb.budget.cap_usd,
+        cell_estimate_usd=climb.budget.cell_estimate_usd,
+        proposer_estimate_usd=climb.budget.proposer_estimate_usd,
+        baseline_cap_usd=climb.budget.baseline_cap_usd,
+        rounds_cap_usd=climb.budget.rounds_cap_usd,
+    )
+    if ledger.exists():
+        for result in ledger.case_results():
+            gate.restore(result.key, result.cost_usd)
+        for proposal in ledger.load_state().proposals:
+            gate.restore((PROPOSER_KEY, f"round-{proposal.round}", 0), proposal.cost_usd)
+    machine = ClimbMachine(
+        climb=climb,
+        target=target,
+        benchmark=benchmark,
+        proposer=proposer,
+        strategy=_strategy(climb),
+        ledger=ledger,
+        sandbox=DirSandbox(),
+        gate=gate,
+        meter=meter,
+        clock=clock,
+        max_new_cells=max_new_cells,
+    )
+    return await machine.run()

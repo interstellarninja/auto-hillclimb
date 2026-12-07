@@ -1,0 +1,520 @@
+"""`HermesTarget`: one case, run by the hermes agent in a throwaway home.
+
+    build      the parent's two surface files with the arm's changes applied, read and checked
+               (`surface.py`). No secret is ever in a variant.
+    run_case   a fresh root outside the run directory, owner-only:
+                   <root>/home/.hermes/   SOUL.md and config.yaml, copied from the variant
+                   <root>/guard/          the scripts that shadow launchctl and its like
+                   <root>/task.txt        the task as the agent is given it
+               then one child process (`driver.py`, run by the hermes environment's own
+               interpreter) with that home, the case folder as its working directory, the
+               key in its environment only, a deadline, and on macOS a sandbox profile
+    usage      the per-model rows of the home's ``state.db``, cross-checked against the
+               totals the driver reports; priced by this project's meter, never by hermes
+    deliverable  hermes's file tools write text. A deliverable named ``*.docx`` is written by
+               the agent as markdown (``*.docx.md``) and rendered here to a Word package
+               after the run; the trace records each conversion.
+    trace      every record of the run as one JSON line in ``<cell>/trace.jsonl``, with the
+               value of any credential replaced before it is written
+    afterwards the child's whole session is killed and the root is deleted, whatever happened
+
+The key is read from this process's environment and handed to the child's environment. It is
+never written to the home, the case folder, the trace or the variant.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import shutil
+import sqlite3
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any, Final, Literal
+
+from pydantic import JsonValue
+
+from auto_hillclimb.adapters.common.docx import write_docx
+from auto_hillclimb.adapters.common.trace import (
+    REDACTED,
+    TRACE_FILE,
+    TraceWriter,
+    environment_secrets,
+)
+from auto_hillclimb.adapters.targets.hermes.process import (
+    SANDBOX_EXEC,
+    ChildExit,
+    run_child,
+    seatbelt_available,
+    seatbelt_profile,
+    write_guard,
+)
+from auto_hillclimb.adapters.targets.hermes.surface import HermesHome, load_home
+from auto_hillclimb.core.errors import TargetError
+from auto_hillclimb.core.ports import Meter
+from auto_hillclimb.core.types import (
+    Arm,
+    CaseInput,
+    Limits,
+    RunOutcome,
+    Surface,
+    UsageRow,
+    Variant,
+)
+
+__all__ = [
+    "DRIVER_PATH",
+    "KEY_ENV",
+    "REDACTED",
+    "ROOT_PREFIX",
+    "SOURCES_DIR",
+    "TRACE_FILE",
+    "HermesTarget",
+    "Sandbox",
+    "sweep_stale_roots",
+]
+
+DRIVER_PATH: Final = Path(__file__).parent / "driver.py"
+OUTPUT_DIR: Final = "output"
+#: Where the markdown behind a rendered ``.docx`` is kept: beside ``output/``, never in it.
+SOURCES_DIR: Final = "sources"
+KEY_ENV: Final = "ANTHROPIC_API_KEY"
+ROOT_PREFIX: Final = "ahc-hermes-"
+Sandbox = Literal["auto", "seatbelt", "none"]
+
+_MIN_SECRET_CHARS: Final = 8
+#: hermes ends its own turn this long before the adapter would kill it, so a slow run still
+#: reports its tokens; the adapter's kill comes this long before the engine's timeout.
+_BUDGET_MARGIN: Final = 0.1
+_BUDGET_MARGIN_MAX_S: Final = 60.0
+_KILL_MARGIN_S: Final = 5.0
+_ZIP_MAGIC: Final = b"PK\x03\x04"
+
+_DOCX_NOTE: Final = (
+    "Your file tools write text only. For a deliverable whose name ends in .docx, write its "
+    "whole content as Markdown to that same path with .md added (for example "
+    "output/report.docx.md). It is converted to a Word document when you finish; do not try "
+    "to write the .docx itself."
+)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def sweep_stale_roots(parent: Path) -> list[str]:
+    """Delete the roots an earlier process of this adapter left when it was killed: the ones
+    named for a process that no longer exists. Returns their names."""
+    removed: list[str] = []
+    for path in parent.glob(f"{ROOT_PREFIX}*"):
+        owner = path.name[len(ROOT_PREFIX) :].split("-", 1)[0]
+        if path.is_dir() and not path.is_symlink() and owner.isdigit() and not _alive(int(owner)):
+            shutil.rmtree(path, ignore_errors=True)
+            removed.append(path.name)
+    return removed
+
+
+def _strings(items: Sequence[str]) -> list[JsonValue]:
+    return list(items)
+
+
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def state_db_usage(home: Path) -> tuple[UsageRow, ...]:
+    """The model calls hermes recorded in ``<home>/state.db``, one row per model. Empty when
+    there is no store yet or it cannot be read."""
+    path = home / "state.db"
+    if not path.is_file():
+        return ()
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2.0)
+        try:
+            rows = connection.execute(
+                "SELECT model, SUM(input_tokens), SUM(output_tokens), SUM(cache_read_tokens), "
+                "SUM(cache_write_tokens) FROM session_model_usage GROUP BY model ORDER BY model"
+            ).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return ()
+    return tuple(
+        UsageRow(
+            model=str(model),
+            input_tokens=_int(fresh),
+            output_tokens=_int(output),
+            cached_input_tokens=_int(read),
+            cache_write_tokens=_int(written),
+        )
+        for model, fresh, output, read, written in rows
+        if _int(fresh) + _int(output) + _int(read) + _int(written) > 0
+    )
+
+
+def _totals(rows: Sequence[UsageRow]) -> dict[str, JsonValue]:
+    return {
+        "input_tokens": sum(r.input_tokens for r in rows),
+        "output_tokens": sum(r.output_tokens for r in rows),
+        "cache_read_tokens": sum(r.cached_input_tokens for r in rows),
+        "cache_write_tokens": sum(r.cache_write_tokens for r in rows),
+    }
+
+
+class HermesTarget:
+    def __init__(
+        self,
+        surface: Surface,
+        meter: Meter,
+        *,
+        model: str,
+        python: Path,
+        render_docx: Callable[[str, Path], None] = write_docx,
+        source: Path | None = None,
+        driver: Path = DRIVER_PATH,
+        sandbox: Sandbox = "auto",
+        max_agent_cost_usd: float | None = None,
+        key_env: str = KEY_ENV,
+        environ: Mapping[str, str] | None = None,
+        temp_parent: Path | None = None,
+        watch_every_s: float = 5.0,
+    ) -> None:
+        """
+        Args:
+            model: The model the agent runs on; a variant's ``config.yaml`` must name it.
+            python: The interpreter of the environment hermes is installed in.
+            render_docx: Markdown to a Word package at a path.
+            source: Where hermes's code is, when it is not inside ``python``'s environment
+                (an editable install): the sandbox must let the child read it.
+            sandbox: ``auto`` confines the child with ``sandbox-exec`` where it exists.
+            max_agent_cost_usd: The most the agent's own calls may cost in one case. The
+                lower of this and the limit the engine hands over applies.
+            key_env: The environment variable that holds the provider key.
+            environ: Where the key is read from; None is this process's environment.
+            temp_parent: Where the throwaway roots are made; None is the system temp folder.
+        """
+        self._surface = surface
+        self._meter = meter
+        self._model = model
+        self._python = python
+        self._render_docx = render_docx
+        self._source = source
+        self._driver = driver
+        self._sandbox: Sandbox = sandbox
+        self._max_agent_cost_usd = max_agent_cost_usd
+        self._key_env = key_env
+        self._environ = environ
+        self._temp_parent = temp_parent
+        self._watch_every_s = watch_every_s
+
+    def surface(self) -> Surface:
+        return self._surface
+
+    async def build(self, base: Path, arm: Arm, dest: Path) -> Variant:
+        if dest.exists():
+            shutil.rmtree(dest)
+        shutil.copytree(base, dest, symlinks=True)
+        for change in arm.files:
+            path = dest / change.path
+            if change.content is None:
+                path.unlink(missing_ok=True)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(change.content, "utf-8")
+        home = load_home(dest, model=self._model)
+        return Variant(arm_id=arm.id, root=str(dest), handle={"fingerprint": home.fingerprint})
+
+    def _ceiling(self, limits: Limits) -> float | None:
+        ceilings = [c for c in (limits.max_cost_usd, self._max_agent_cost_usd) if c is not None]
+        return min(ceilings) if ceilings else None
+
+    def _confined(self) -> bool:
+        if self._sandbox == "none":
+            return False
+        if seatbelt_available():
+            return True
+        if self._sandbox == "seatbelt":
+            raise TargetError(f"the sandbox was asked for and {SANDBOX_EXEC} is not here")
+        return False
+
+    def _make_root(self, variant: Variant, workdir: Path) -> Path:
+        parent = (self._temp_parent or Path(tempfile.gettempdir())).resolve()
+        for inside in (Path(variant.root).resolve().parent.parent, workdir):
+            if parent.is_relative_to(inside):
+                raise TargetError(
+                    f"the throwaway home would be inside {inside}: it must be outside the run "
+                    "directory, because it sits beside the key's process"
+                )
+        sweep_stale_roots(parent)
+        root = Path(tempfile.mkdtemp(prefix=f"{ROOT_PREFIX}{os.getpid()}-", dir=parent))
+        root.chmod(0o700)
+        return root
+
+    @staticmethod
+    def _lay_out(root: Path, variant: Variant, task: str) -> Path:
+        home = root / "home" / ".hermes"
+        home.mkdir(parents=True)
+        (root / "home" / "tmp").mkdir()
+        for path in sorted(Path(variant.root).rglob("*")):
+            if path.is_file() and not path.is_symlink():
+                target = home / path.relative_to(variant.root)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, target)
+        (root / "task.txt").write_text(task, "utf-8")
+        return home
+
+    def _command(self, root: Path, workdir: Path, budget_s: float, confined: bool) -> list[str]:
+        argv = [
+            str(self._python),
+            str(self._driver),
+            "--task-file",
+            str(root / "task.txt"),
+            "--cwd",
+            str(workdir),
+            "--run-budget-s",
+            f"{budget_s:.0f}",
+        ]
+        if not confined:
+            return argv
+        python = Path(os.path.abspath(self._python))
+        readable = [
+            workdir,
+            python.parent.parent,
+            Path(os.path.realpath(python)).parent.parent,
+            self._driver.resolve(),
+            *([self._source.resolve()] if self._source is not None else []),
+        ]
+        profile = root / "profile.sb"
+        profile.write_text(
+            seatbelt_profile(
+                writable=[root, workdir / OUTPUT_DIR],
+                readable=[path for path in readable if path.exists()],
+            ),
+            "utf-8",
+        )
+        return [SANDBOX_EXEC, "-f", str(profile), *argv]
+
+    def _child_env(self, root: Path, key: str) -> dict[str, str]:
+        home = root / "home"
+        return {
+            "HOME": str(home),
+            "HERMES_HOME": str(home / ".hermes"),
+            "TMPDIR": str(home / "tmp"),
+            "PATH": f"{root / 'guard'}:/usr/bin:/bin",
+            "LANG": "en_US.UTF-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            self._key_env: key,
+        }
+
+    def _finish_deliverables(self, workdir: Path) -> list[str]:
+        """Render each markdown deliverable that stands for a ``.docx``; returns their names."""
+        output = workdir / OUTPUT_DIR
+        converted: list[str] = []
+        if not output.is_dir():
+            return converted
+        for path in sorted(p for p in output.rglob("*") if p.is_file() and not p.is_symlink()):
+            name = path.name.lower()
+            if name.endswith(".docx.md"):
+                target = path.with_name(path.name[: -len(".md")])
+            elif name.endswith(".docx") and path.read_bytes()[:4] != _ZIP_MAGIC:
+                target = path
+            else:
+                continue
+            markdown = path.read_text("utf-8", "replace")
+            kept = workdir / SOURCES_DIR / (target.relative_to(output).as_posix() + ".md")
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(markdown, "utf-8")
+            path.unlink()
+            self._render_docx(markdown, target)
+            converted.append(target.relative_to(workdir).as_posix())
+        return converted
+
+    @staticmethod
+    def _scrub(workdir: Path, secrets: Sequence[str]) -> list[str]:
+        """Replace a credential's value in anything the run wrote; returns the files changed."""
+        changed: list[str] = []
+        for folder in (workdir / OUTPUT_DIR, workdir / SOURCES_DIR):
+            for path in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
+                body = path.read_bytes()
+                clean = body
+                for secret in secrets:
+                    clean = clean.replace(secret.encode("utf-8"), REDACTED.encode("utf-8"))
+                if clean != body:
+                    path.write_bytes(clean)
+                    changed.append(path.relative_to(workdir).as_posix())
+        return changed
+
+    @staticmethod
+    def _written(workdir: Path) -> tuple[str, ...]:
+        output = workdir / OUTPUT_DIR
+        if not output.is_dir():
+            return ()
+        return tuple(
+            sorted(p.relative_to(workdir).as_posix() for p in output.rglob("*") if p.is_file())
+        )
+
+    async def run_case(self, variant: Variant, case: CaseInput, limits: Limits) -> RunOutcome:
+        files: HermesHome = load_home(Path(variant.root), model=self._model)
+        environ = os.environ if self._environ is None else self._environ
+        key = environ.get(self._key_env, "")
+        if len(key) < _MIN_SECRET_CHARS:
+            raise TargetError(f"{self._key_env} is not set: the hermes agent has no provider key")
+        workdir = Path(case.workdir).resolve()
+        (workdir / OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
+        confined = self._confined()
+        ceiling = self._ceiling(limits)
+        deadline_s = max(limits.timeout_s - _KILL_MARGIN_S, 1.0)
+        budget_s = deadline_s - min(deadline_s * _BUDGET_MARGIN, _BUDGET_MARGIN_MAX_S)
+        task = "\n\n".join(part for part in (case.prompt, case.context, _DOCX_NOTE) if part)
+        secrets = environment_secrets(environ, also=(key,))
+        trace = TraceWriter(workdir / TRACE_FILE, secrets)
+        root = self._make_root(variant, workdir)
+        answer: list[str] = []
+        records: dict[str, dict[str, Any]] = {}
+        usage: tuple[UsageRow, ...] = ()
+        tripped: list[str] = []
+        exit_: ChildExit | None = None
+        error = ""
+        try:
+            home = self._lay_out(root, variant, task)
+            guard_log = write_guard(root / "guard")
+            trace.write(
+                "run",
+                {
+                    "arm": variant.arm_id,
+                    "case": case.case_id,
+                    "trial": case.trial,
+                    "fingerprint": files.fingerprint,
+                    "model": self._model,
+                    "toolsets": list(files.toolsets),
+                    "max_turns": files.max_turns,
+                    "reasoning_effort": files.reasoning_effort,
+                    "run_budget_s": round(budget_s, 3),
+                    "deadline_s": round(deadline_s, 3),
+                    "cost_ceiling_usd": ceiling,
+                    "sandbox": "seatbelt" if confined else "none",
+                    "system": files.soul,
+                    "task": task,
+                },
+            )
+
+            def on_line(line: str) -> None:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    record = None
+                if not isinstance(record, dict) or not isinstance(record.get("type"), str):
+                    if line.strip():
+                        trace.write("stdout", {"text": line})
+                    return
+                kind = record.pop("type")
+                record.pop("timestamp", None)
+                if kind == "text":
+                    answer.append(str(record.get("text", "")))
+                    return
+                if answer and kind in ("tool_use", "result"):
+                    trace.write("text", {"text": "".join(answer)})
+                    if kind == "tool_use":
+                        answer.clear()
+                if kind in ("result", "usage"):
+                    records[kind] = record
+                trace.write(kind, record)
+
+            def over_ceiling() -> str:
+                if ceiling is None:
+                    return ""
+                spent = self._meter.cost(state_db_usage(home))
+                return f"cost_ceiling: {spent:.4f} of {ceiling:.4f} USD" if spent > ceiling else ""
+
+            exit_ = await run_child(
+                self._command(root, workdir, budget_s, confined),
+                cwd=workdir,
+                env=self._child_env(root, key),
+                timeout_s=deadline_s,
+                on_line=on_line,
+                watch=over_ceiling,
+                watch_every_s=self._watch_every_s,
+                marker=str(root),
+            )
+            usage = state_db_usage(home)
+            if guard_log.is_file():
+                tripped = guard_log.read_text("utf-8", "replace").splitlines()
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+            if exit_ is None:
+                trace.write("outcome", {"stop": "cancelled", "home_removed": not root.exists()})
+                trace.close()
+        try:
+            reported = records.get("usage", {})
+            source = "state.db" if usage else "stream" if reported else "none"
+            if not usage and reported:
+                usage = (
+                    UsageRow(
+                        model=str(reported.get("model") or self._model),
+                        input_tokens=_int(reported.get("input_tokens")),
+                        output_tokens=_int(reported.get("output_tokens")),
+                        cached_input_tokens=_int(reported.get("cache_read_tokens")),
+                        cache_write_tokens=_int(reported.get("cache_write_tokens")),
+                    ),
+                )
+            totals = _totals(usage)
+            converted = self._finish_deliverables(workdir)
+            scrubbed = self._scrub(workdir, secrets)
+            written = self._written(workdir)
+            result = records.get("result", {})
+            if tripped:
+                error = f"the agent's process tried to run: {'; '.join(tripped)[:300]}"
+            elif exit_.timed_out:
+                error = f"killed at its deadline of {deadline_s:g}s"
+            elif exit_.stopped:
+                error = ""
+            elif not result:
+                error = f"hermes ended (status {exit_.returncode}) without a result record"
+            elif result.get("error") or result.get("exit_code"):
+                error = f"hermes reported: {str(result.get('error') or 'a failed turn')[:300]}"
+            if exit_.stderr_tail and (error or exit_.returncode):
+                trace.write("stderr", {"tail": list(exit_.stderr_tail)})
+            trace.write(
+                "outcome",
+                {
+                    "stop": exit_.stopped or ("timeout" if exit_.timed_out else "ended"),
+                    "error": error,
+                    "returncode": exit_.returncode,
+                    "api_calls": _int(reported.get("api_calls")),
+                    "turn_exit_reason": str(reported.get("turn_exit_reason") or ""),
+                    "usage": [row.model_dump(mode="json") for row in usage],
+                    "usage_source": source,
+                    "reported_totals": {key: _int(reported.get(key)) for key in totals},
+                    "usage_agrees": bool(reported)
+                    and all(_int(reported.get(key)) == value for key, value in totals.items()),
+                    "cost_usd": self._meter.cost(usage),
+                    "hermes_estimated_cost_usd": reported.get("estimated_cost_usd"),
+                    "deliverables": list(written),
+                    "converted_to_docx": _strings(converted),
+                    "scrubbed": _strings(scrubbed),
+                    "guard_tripped": _strings(tripped),
+                    "home_removed": not root.exists(),
+                },
+            )
+        finally:
+            trace.close()
+        if error:
+            raise TargetError(error)
+        return RunOutcome(
+            output="".join(answer).strip() or str(records.get("result", {}).get("text", "")),
+            artifacts=written,
+            usage=usage,
+            trace_path=str(trace.path),
+        )
+
+    async def close(self, variant: Variant) -> None:
+        with contextlib.suppress(OSError):
+            sweep_stale_roots((self._temp_parent or Path(tempfile.gettempdir())).resolve())

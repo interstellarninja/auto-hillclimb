@@ -1,0 +1,90 @@
+# auto-hillclimb
+
+An auto hill-climb loop for agent harnesses: declare a climb, score the
+baseline twice, then rounds of propose, check, build, cheap stage, full stage, select and
+record, under a hard spend cap, ending in exactly one terminal. The design of record is
+`docs/architecture.html`.
+
+## Layering rule
+
+Imports point down only:
+
+```
+api  →  modes  →  engine · strategies · services · adapters  →  core
+```
+
+| Layer | May import |
+|---|---|
+| `core` | nothing internal |
+| `engine` | `core` |
+| `strategies` | `core` |
+| `services` | `core` (and each other) |
+| `adapters` | `core` and `adapters/common`; **an adapter never imports another adapter** |
+| `modes` | `core`, `engine`, `strategies`, `services` |
+| `api` | everything (the composition root) |
+
+`tests/test_layering.py` enforces this with `ast`. Nothing below `modes` knows which mode is
+running. `adapters/common` holds what more than one adapter needs and imports no adapter.
+
+## How an adapter is found
+
+The composition root (`api/compose.py`) names no adapter. A declaration's `target`,
+`benchmark` and `proposer` are looked up by name in three entry-point groups:
+`auto_hillclimb.targets`, `auto_hillclimb.benchmarks` and `auto_hillclimb.proposers`. Each
+entry names a factory called with the climb and the meter (`TargetFactory`,
+`BenchmarkFactory`, `ProposerFactory` in `core/ports.py`). This package registers its own
+adapters that way in `pyproject.toml`; another distribution registers its own under the same
+groups. A name nobody registered is refused with the registered names. After a change to the
+entry points, `uv sync` installs them.
+
+## Invariants (each held in code and by a test)
+
+- The evaluation is frozen: the proposer's working copy holds only the surface; the engine
+  computes every diff; benchmark and scorer hashes are re-verified before each stage. The
+  scorer hash covers the benchmark's judge (model, prompt) and rubric text as well as the reward.
+- Every attempt is one ledger row: a refused arm, a crash, a failed gate and a timeout too,
+  and an arm the climb ended on before it was staged (`abandoned`).
+- One choke point (`engine/runner.py`) reserves spend before a cell and settles after it at
+  the cell's true cost. A cell over its ceiling is flagged; spend past the cap ends the climb
+  as `stopped`.
+- A baseline and a noise reading come before any arm is scored. A winner must lead by more
+  than the noise reading and by at least the declared minimum effect.
+- Exactly one terminal: `reported`, `stopped` or `failed`.
+
+## How a run resumes
+
+A run is a replay. The machine always walks from the start; a recorded cell is never run
+again (`cases.jsonl`, keyed by arm, case, trial), a recorded proposal is never asked for again
+(`state.json`), and an attempt's ledger row is written once. Nothing else is remembered, so an
+interrupted climb and an uninterrupted one write the same ledger.
+
+## Conventions
+
+- Python >= 3.12, `from __future__ import annotations`, pydantic v2 models at every boundary
+  (frozen where sensible), ports as `typing.Protocol`.
+- Every package folder has a `CLAUDE.md`: Purpose, What lives here, Does not own, Allowed
+  imports, Status.
+- Comments only for a non-obvious invariant. No history in comments.
+- Tests: one class per subject, methods named `test_given_<state>_when_<action>_then_<outcome>`,
+  asserting full values.
+- A file adapted from `deepgym` says so in one line. Nothing is imported from it.
+- A model price is never guessed: `services/metering.py` cites the published page and date.
+- Optional extras: `[anthropic]` is the LAB judge's client. The core package installs and
+  tests without it; `uv run --extra anthropic ...` adds it for a live run.
+- `run --max-cells N` pauses a climb, with no terminal, after N new cells; the next run
+  resumes. The budget can cap the baseline and the rounds apart (`baseline_cap_usd`,
+  `rounds_cap_usd`).
+- A cheap declaration for a first look at a new target: `noise_reading: none` scores the base
+  arm once (the noise is then not measured and no arm can be selected) and `control: false`
+  runs a round with no unchanged control. Both are off by default.
+- `report --compare <run_dir> <run_dir>` prints runs side by side, one line per arm.
+
+## Checks
+
+```
+uv sync
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src tests
+uv run pytest
+```

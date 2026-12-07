@@ -1,0 +1,570 @@
+"""The climb state machine.
+
+    declare ─▶ baseline ─▶ ┌─ propose ─▶ check ─▶ build ─▶ cheap ─▶ full ─▶ select ─▶ record ─┐
+                           └──────────────── next round, while rounds remain ◀────────────────┘
+                                                                                  │
+                                                       finalise (held-out set, once) ─▶ terminal
+
+A run is a replay: the machine always walks from the start, and three things on disk make
+finished work free. A recorded cell is never run again (the runner), a recorded proposal is
+never asked for again (the state), and an attempt's row is written once (the ledger). So an
+interrupted climb and an uninterrupted one write the same ledger.
+
+Every exit from a gate is one ledger row: refused at check, crashed at build, gated at the
+cheap stage, crashed or timed out at a stage, scored at record, stopped by the cap, and
+abandoned when the climb ended before the arm reached a stage.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from statistics import mean
+
+from pydantic import JsonValue
+
+from auto_hillclimb.core.errors import (
+    AutoHillclimbError,
+    BaselineFailed,
+    BudgetExhausted,
+    ClimbPaused,
+    ClimbRefused,
+)
+from auto_hillclimb.core.ports import (
+    BenchmarkAdapter,
+    LedgerStore,
+    Meter,
+    Proposer,
+    Sandbox,
+    SearchStrategy,
+    SpendGate,
+    TargetAdapter,
+)
+from auto_hillclimb.core.reward import Reward, get_reward
+from auto_hillclimb.core.task import Case
+from auto_hillclimb.core.types import (
+    BASE_ARM_ID,
+    BASE_REPEAT_ARM_ID,
+    PROPOSER_KEY,
+    Arm,
+    Attempt,
+    AttemptStatus,
+    CaseResult,
+    Climb,
+    LedgerRow,
+    Pool,
+    ProposalRecord,
+    ProposerBrief,
+    RoundPlan,
+    Split,
+    Stage,
+    Terminal,
+    Variant,
+    arm_fingerprint,
+)
+from auto_hillclimb.engine.checks import check_arm, control_arm, scorer_identity, verify_frozen
+from auto_hillclimb.engine.runner import Cell, Runner
+
+__all__ = ["ClimbMachine"]
+
+_EPSILON = 1e-9
+
+
+def _mean_reward(results: Sequence[CaseResult]) -> float | None:
+    by_case: dict[str, list[float]] = {}
+    for result in results:
+        if result.reward is not None:
+            by_case.setdefault(result.case_id, []).append(result.reward)
+    return mean(mean(rewards) for rewards in by_case.values()) if by_case else None
+
+
+class ClimbMachine:
+    def __init__(
+        self,
+        *,
+        climb: Climb,
+        target: TargetAdapter,
+        benchmark: BenchmarkAdapter,
+        proposer: Proposer,
+        strategy: SearchStrategy,
+        ledger: LedgerStore,
+        sandbox: Sandbox,
+        gate: SpendGate,
+        meter: Meter,
+        clock: Callable[[], float] = time.monotonic,
+        max_new_cells: int | None = None,
+    ) -> None:
+        self._max_new_cells = max_new_cells
+        self._given = climb
+        self._target = target
+        self._benchmark = benchmark
+        self._proposer = proposer
+        self._strategy = strategy
+        self._ledger = ledger
+        self._sandbox = sandbox
+        self._gate = gate
+        self._meter = meter
+        self._clock = clock
+        self._variants: dict[str, Variant] = {}
+        #: Every arm this process built, with its round: what `_abandon` may have to record.
+        self._built: dict[str, tuple[Arm, int]] = {}
+
+    async def run(self) -> Terminal:
+        """Run the climb to its terminal, or return the terminal it already has. Raises
+        `ClimbPaused`, with no terminal written, when the limit on new cells is reached."""
+        reward = get_reward(self._given.reward_id)
+        self._climb = self._declare(reward)
+        self._reward = reward
+        state = self._ledger.load_state()
+        if state.terminal is not None:
+            return state.terminal
+        self._runner = Runner(
+            target=self._target,
+            benchmark=self._benchmark,
+            reward=reward,
+            gate=self._gate,
+            meter=self._meter,
+            ledger=self._ledger,
+            budget=self._climb.budget,
+            clock=self._clock,
+            max_new_cells=self._max_new_cells,
+        )
+        try:
+            winner_id = await self._walk()
+            terminal = Terminal(
+                kind="reported",
+                winner_id=winner_id,
+                reason="a winner cleared the noise reading"
+                if winner_id
+                else "no arm cleared the noise reading"
+                if self._climb.noise_reading == "repeat"
+                else "the noise reading was not measured, so no arm could be selected",
+            )
+        except BudgetExhausted as exc:
+            self._abandon(f"the climb stopped before this arm was staged: {exc}")
+            terminal = Terminal(kind="stopped", reason=str(exc), winner_id=self._leader())
+        except AutoHillclimbError as exc:
+            self._abandon(f"the climb failed before this arm was staged: {type(exc).__name__}")
+            terminal = Terminal(
+                kind="failed", reason=f"{type(exc).__name__}: {exc}", winner_id=self._leader()
+            )
+        finally:
+            for variant in self._variants.values():
+                await self._target.close(variant)
+        return self._ledger.finish(terminal)
+
+    def _declare(self, reward: Reward) -> Climb:
+        given = self._given
+        if self._target.surface() != given.surface:
+            raise ClimbRefused("the declared surface is not the surface the target exposes")
+        known = {case.id for split in ("full", "held_out") for case in self._benchmark.cases(split)}
+        unknown = sorted(set(given.case_ids) - known)
+        if unknown:
+            raise ClimbRefused(f"the benchmark has no case named: {', '.join(unknown)}")
+        declared = self._ledger.declare(
+            given,
+            benchmark_hash=self._benchmark.content_hash(),
+            scorer_hash=scorer_identity(self._benchmark, reward),
+        )
+        self._ledger.event("declare", {"climb": declared.id})
+        return declared
+
+    def _cases(self, split: Split) -> tuple[Case, ...]:
+        wanted = set(self._climb.case_ids)
+        return tuple(
+            case for case in self._benchmark.cases(split) if not wanted or case.id in wanted
+        )
+
+    def _leader(self) -> str | None:
+        base_id = self._ledger.load_state().base_id
+        return None if base_id == BASE_ARM_ID else base_id
+
+    def _enter(self, state: str, detail: Mapping[str, JsonValue] | None = None) -> None:
+        self._ledger.event(state, detail)
+
+    def _verify(self) -> None:
+        verify_frozen(self._climb, self._benchmark, self._reward)
+
+    async def _walk(self) -> str | None:
+        climb = self._climb
+        full, cheap, held_out = self._cases("full"), self._cases("cheap"), self._cases("held_out")
+        if not full:
+            raise BaselineFailed("the climb selects no case to score")
+        trials = tuple(range(climb.budget.trials))
+
+        self._enter("baseline")
+        self._verify()
+        fingerprint = arm_fingerprint(None, ())
+        base = Arm(id=BASE_ARM_ID, kind="base", fingerprint=fingerprint)
+        repeat = Arm(
+            id=BASE_REPEAT_ARM_ID, parent_id=BASE_ARM_ID, kind="base", fingerprint=fingerprint
+        )
+        # With ``noise_reading: none`` the base arm is scored once and no noise is measured.
+        bases = (base, repeat) if climb.noise_reading == "repeat" else (base,)
+        for arm in bases:
+            self._ledger.save_arm(arm)
+            try:
+                await self._build(arm, 0)
+            except Exception as exc:
+                raise BaselineFailed(f"the base arm cannot be built: {exc}") from exc
+        baseline = await self._stage(bases, full, trials, 0, "baseline")
+        self._stop_if_cut(bases, baseline)
+        for arm in bases:
+            self._record(arm, baseline[arm.id])
+        broken = [a for a in baseline.values() if a.status != "scored" or a.mean_reward is None]
+        if broken:
+            raise BaselineFailed(
+                "the base arm was not scored on every case: "
+                + ", ".join(f"{a.arm_id} {a.status}" for a in broken)
+            )
+        noise_floor: float | None = None
+        if climb.noise_reading == "repeat":
+            first = baseline[BASE_ARM_ID].mean_reward
+            second = baseline[BASE_REPEAT_ARM_ID].mean_reward
+            assert first is not None and second is not None
+            noise_floor = abs(first - second)
+            self._save(noise_floor=noise_floor)
+        self._enter("noise", {"noise_floor": noise_floor})
+
+        pool = Pool(base_id=BASE_ARM_ID, arms=(base,), attempts=(baseline[BASE_ARM_ID],))
+        for round in range(1, climb.budget.max_rounds + 1):
+            pool = await self._round(pool, round, cheap, full, trials, noise_floor)
+
+        self._enter("finalise")
+        winner_id = None if pool.base_id == BASE_ARM_ID else pool.base_id
+        if held_out:
+            self._verify()
+            finalists = (base,) if winner_id is None else (base, pool.arm(winner_id))
+            final = await self._stage(
+                finalists, held_out, trials, climb.budget.max_rounds, "finalise"
+            )
+            self._stop_if_cut(finalists, final)
+            for arm in finalists:
+                self._record(arm, final[arm.id])
+            self._save(held_out={arm.id: final[arm.id].mean_reward for arm in finalists})
+        return winner_id
+
+    async def _round(
+        self,
+        pool: Pool,
+        round: int,
+        cheap: Sequence[Case],
+        full: Sequence[Case],
+        trials: Sequence[int],
+        noise_floor: float | None,
+    ) -> Pool:
+        surface = self._climb.surface
+        plan = self._strategy.plan(pool, round)
+        parent = pool.arm(plan.parent_id)
+        proposed = await self._propose(plan, parent, noise_floor)
+
+        self._enter("check", {"round": round, "arms": len(proposed)})
+        accepted: list[Arm] = []
+        for arm in proposed:
+            reason = check_arm(surface, arm)
+            if reason is None:
+                accepted.append(arm)
+            else:
+                self._record(
+                    arm,
+                    Attempt(
+                        arm_id=arm.id, round=round, stage="check", status="refused", reason=reason
+                    ),
+                )
+        if not accepted:
+            return pool
+        entrants = list(accepted)
+        if plan.control:
+            control = control_arm(parent, round)
+            self._ledger.save_arm(control)
+            entrants.insert(0, control)
+
+        self._enter("build", {"round": round, "arms": len(entrants)})
+        runnable: list[Arm] = []
+        for arm in entrants:
+            try:
+                await self._build(arm, round)
+            except Exception as exc:
+                self._record(
+                    arm,
+                    Attempt(
+                        arm_id=arm.id,
+                        round=round,
+                        stage="build",
+                        status="crashed",
+                        reason=f"{type(exc).__name__}: {exc}",
+                    ),
+                )
+            else:
+                runnable.append(arm)
+
+        survivors = runnable
+        if cheap and runnable:
+            self._verify()
+            self._enter("cheap", {"round": round, "arms": len(runnable)})
+            sampled = await self._stage(runnable, cheap, (0,), round, "cheap")
+            self._stop_if_cut(runnable, sampled)
+            survivors = []
+            for arm in runnable:
+                attempt = sampled[arm.id]
+                if arm.kind != "control":
+                    attempt = self._gated(attempt)
+                if attempt.status == "scored":
+                    survivors.append(arm)
+                else:
+                    self._record(arm, attempt)
+        if not survivors:
+            return pool
+
+        self._verify()
+        self._enter("full", {"round": round, "arms": len(survivors)})
+        scored = await self._stage(survivors, full, trials, round, "full")
+        self._stop_if_cut(survivors, scored)
+
+        self._enter("select", {"round": round})
+        entered = Pool(base_id=pool.base_id, arms=(*pool.arms, *survivors), attempts=pool.attempts)
+        attempts = tuple(scored[arm.id] for arm in survivors)
+        selection = self._strategy.select(entered, attempts, noise_floor)
+
+        self._enter("record", {"round": round, "winner": selection.winner_id})
+        for arm in survivors:
+            self._record(arm, scored[arm.id], selected=arm.id == selection.winner_id)
+        state = self._ledger.load_state()
+        base_id = selection.winner_id or pool.base_id
+        if all(s.round != round for s in state.selections):
+            self._save(selections=(*state.selections, selection), base_id=base_id)
+        return Pool(base_id=base_id, arms=entered.arms, attempts=(*pool.attempts, *attempts))
+
+    async def _propose(
+        self, plan: RoundPlan, parent: Arm, noise_floor: float | None
+    ) -> tuple[Arm, ...]:
+        state = self._ledger.load_state()
+        record = next((p for p in state.proposals if p.round == plan.round), None)
+        if record is None:
+            self._enter("propose", {"round": plan.round, "parent": parent.id})
+            slots = tuple(f"a{i}" for i in range(1, plan.arms + 1))
+            held_out = {case.id for case in self._cases("held_out")}
+            workcopy = self._sandbox.open(
+                Path(self._variants[parent.id].root),
+                self._climb.surface,
+                slots,
+                [row for row in self._ledger.rows() if row.stage != "finalise"],
+                [r for r in self._ledger.case_results() if r.case_id not in held_out],
+            )
+            session: Path | None = None
+            try:
+                brief = ProposerBrief(
+                    climb_id=self._climb.id,
+                    round=plan.round,
+                    parent_id=parent.id,
+                    slots=slots,
+                    reward_id=self._climb.reward_id,
+                    noise_floor=noise_floor,
+                    max_files_changed=self._climb.surface.max_files_changed,
+                    include=self._climb.surface.include,
+                )
+                call = await self._runner.propose(
+                    self._proposer, Path(workcopy.root), brief, plan.arms
+                )
+                arms: Sequence[Arm] = ()
+                if call.result is not None:
+                    ids = {slot: f"r{plan.round}-{slot}" for slot in slots}
+                    arms = self._sandbox.collect(workcopy, parent, ids)
+                    if call.result.session_path is not None:
+                        session = Path(call.result.session_path)
+                for arm in arms:
+                    self._ledger.save_arm(arm)
+                self._ledger.save_session(plan.round, [arm.id for arm in arms], session)
+            finally:
+                self._sandbox.close(workcopy)
+            record = ProposalRecord(
+                round=plan.round,
+                parent_id=parent.id,
+                arm_ids=tuple(arm.id for arm in arms),
+                cost_usd=call.cost_usd,
+                error=call.error,
+            )
+            self._save(proposals=(*state.proposals, record))
+            if self._gate.spent_usd > self._gate.cap_usd + _EPSILON:
+                raise BudgetExhausted(
+                    f"the spend cap was passed by the round {plan.round} proposer call: "
+                    f"spent {self._gate.spent_usd:.4f} of {self._gate.cap_usd:.4f} USD"
+                )
+        self._ledger.record(
+            LedgerRow(
+                arm_id=f"r{plan.round}-{PROPOSER_KEY}",
+                parent_id=record.parent_id,
+                kind="proposer",
+                round=plan.round,
+                stage="propose",
+                status="crashed" if record.error else "proposed",
+                reason=record.error or "",
+                changes=f"{len(record.arm_ids)} arm(s) proposed",
+                fingerprint="",
+                cost_usd=record.cost_usd,
+            )
+        )
+        return tuple(self._ledger.load_arm(arm_id) for arm_id in record.arm_ids)
+
+    async def _build(self, arm: Arm, round: int) -> None:
+        base = (
+            Path(self._climb.surface.root)
+            if arm.kind == "base" or arm.parent_id is None
+            else Path(self._variants[arm.parent_id].root)
+        )
+        self._variants[arm.id] = await self._target.build(
+            base, arm, self._ledger.variant_dir(arm.id)
+        )
+        self._built[arm.id] = (arm, round)
+
+    async def _stage(
+        self,
+        arms: Sequence[Arm],
+        cases: Sequence[Case],
+        trials: Sequence[int],
+        round: int,
+        stage: Stage,
+    ) -> dict[str, Attempt]:
+        cells = [
+            Cell(variant=self._variants[arm.id], case=case, trial=trial)
+            for arm in arms
+            for case in cases
+            for trial in trials
+        ]
+        batch = await self._runner.run(cells)
+        if batch.paused:
+            raise ClimbPaused(
+                f"paused during the {stage} stage: this run was limited to "
+                f"{self._max_new_cells} new cell(s)"
+            )
+        over_cap = (
+            f"the spend cap was passed during the {stage} stage: "
+            f"spent {self._gate.spent_usd:.4f} of {self._gate.cap_usd:.4f} USD"
+            if batch.over_cap
+            else ""
+        )
+        attempts: dict[str, Attempt] = {}
+        for arm in arms:
+            keys = [cell.key for cell in cells if cell.key[0] == arm.id]
+            results = tuple(batch.results[key] for key in keys if key in batch.results)
+            status: AttemptStatus = "scored"
+            reason = ""
+            if over_cap:
+                status, reason = "stopped", over_cap
+            elif len(results) < len(keys):
+                status, reason = "stopped", f"the spend cap was reached during the {stage} stage"
+            elif any(r.status == "timeout" for r in results):
+                status = "timeout"
+                reason = "timed out on " + ", ".join(
+                    f"{r.case_id}#{r.trial}" for r in results if r.status == "timeout"
+                )
+            elif any(r.status == "crashed" for r in results):
+                status = "crashed"
+                reason = "crashed on " + ", ".join(
+                    f"{r.case_id}#{r.trial}" for r in results if r.status == "crashed"
+                )
+            attempts[arm.id] = Attempt(
+                arm_id=arm.id,
+                round=round,
+                stage=stage,
+                status=status,
+                case_results=results,
+                mean_reward=_mean_reward(results),
+                cost_usd=round_usd(sum(r.cost_usd for r in results)),
+                reason=reason,
+            )
+        return attempts
+
+    def _gated(self, attempt: Attempt) -> Attempt:
+        """The cheap stage's verdict on an attempt whose cells all ran."""
+        if attempt.status != "scored":
+            return attempt
+        failed = sorted(
+            {
+                f"{r.case_id}:{name}"
+                for r in attempt.case_results
+                for name, ok in r.gates.items()
+                if not ok
+            }
+        )
+        gate = self._climb.cheap_gate
+        if failed:
+            reason = f"hard gate failed: {', '.join(failed)}"
+        elif attempt.mean_reward is None or attempt.mean_reward < gate:
+            reason = f"cheap-stage reward {attempt.mean_reward} is below the gate {gate:g}"
+        else:
+            return attempt
+        return attempt.model_copy(update={"status": "gated", "reason": reason})
+
+    def _stop_if_cut(self, arms: Sequence[Arm], attempts: Mapping[str, Attempt]) -> None:
+        """When the cap cut a stage short, every arm in it is recorded as stopped."""
+        cut = [attempts[arm.id] for arm in arms if attempts[arm.id].status == "stopped"]
+        if not cut:
+            return
+        for arm in arms:
+            attempt = attempts[arm.id]
+            self._record(
+                arm, attempt.model_copy(update={"status": "stopped", "reason": cut[0].reason})
+            )
+        raise BudgetExhausted(cut[0].reason)
+
+    def _abandon(self, reason: str) -> None:
+        """One row for every arm the climb ended on before it reached a stage: built and
+        never run, or proposed and never checked."""
+        recorded = {row.arm_id for row in self._ledger.rows() if row.stage != "finalise"}
+        for arm, round in self._built.values():
+            if arm.id not in recorded:
+                recorded.add(arm.id)
+                self._record(
+                    arm,
+                    Attempt(
+                        arm_id=arm.id, round=round, stage="build", status="abandoned", reason=reason
+                    ),
+                )
+        for proposal in self._ledger.load_state().proposals:
+            for arm_id in proposal.arm_ids:
+                if arm_id not in recorded:
+                    self._record(
+                        self._ledger.load_arm(arm_id),
+                        Attempt(
+                            arm_id=arm_id,
+                            round=proposal.round,
+                            stage="check",
+                            status="abandoned",
+                            reason=reason,
+                        ),
+                    )
+
+    def _record(self, arm: Arm, attempt: Attempt, *, selected: bool = False) -> None:
+        results = attempt.case_results
+        verdicts = [c.verdict for r in results for c in r.criteria]
+        self._ledger.record(
+            LedgerRow(
+                arm_id=arm.id,
+                parent_id=arm.parent_id,
+                kind=arm.kind,
+                round=attempt.round,
+                stage=attempt.stage,
+                status=attempt.status,
+                reason=attempt.reason,
+                changes=arm.manifest.changes if arm.manifest else "",
+                provenance=arm.manifest.provenance if arm.manifest else "",
+                fingerprint=arm.fingerprint,
+                changed_paths=arm.changed_paths,
+                cells=len(results),
+                mean_reward=attempt.mean_reward,
+                criteria_passed=sum(1 for v in verdicts if v == "pass"),
+                criteria_total=len(verdicts),
+                cost_usd=attempt.cost_usd,
+                wall_time_s=round_usd(sum(r.wall_time_s for r in results)),
+                selected=selected,
+            )
+        )
+
+    def _save(self, **fields: object) -> None:
+        self._ledger.save_state(self._ledger.load_state().model_copy(update=fields))
+
+
+def round_usd(value: float) -> float:
+    return round(value, 6)

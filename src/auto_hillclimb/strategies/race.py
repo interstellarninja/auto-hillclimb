@@ -1,0 +1,165 @@
+"""The race: several arms from one base plus a control.
+
+    base ─┬─ control (no change)
+          ├─ arm A
+          └─ arm B        winner = best arm whose lead over base exceeds the noise reading
+                                   and is at least the declared minimum effect, else none
+
+A candidate is eligible when every one of its cells was scored and no hard gate failed. Ties
+go to the cheaper arm, then to the lower id. Losers stay in the pool. A climb that did not
+measure its noise has no winner: a lead cannot be told from noise.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+
+from auto_hillclimb.core.types import ArmStanding, Attempt, CaseResult, Pool, RoundPlan, Selection
+from auto_hillclimb.strategies.stats import bootstrap_interval, mcnemar_exact, wilson_interval
+
+__all__ = ["RaceStrategy"]
+
+
+def _verdicts(results: Sequence[CaseResult]) -> dict[tuple[str, int, str], bool]:
+    return {
+        (result.case_id, result.trial, criterion.id): criterion.verdict == "pass"
+        for result in results
+        for criterion in result.criteria
+    }
+
+
+class RaceStrategy:
+    def __init__(
+        self,
+        *,
+        arms_per_round: int,
+        min_effect: float = 0.0,
+        control: bool = True,
+        resamples: int = 2000,
+        confidence: float = 0.95,
+        seed: int = 0,
+    ) -> None:
+        self._arms_per_round = arms_per_round
+        self._control = control
+        self._min_effect = min_effect
+        self._resamples = resamples
+        self._confidence = confidence
+        self._seed = seed
+
+    def plan(self, pool: Pool, round: int) -> RoundPlan:
+        return RoundPlan(
+            round=round, parent_id=pool.base_id, arms=self._arms_per_round, control=self._control
+        )
+
+    def select(
+        self, pool: Pool, attempts: Sequence[Attempt], noise_floor: float | None
+    ) -> Selection:
+        base = pool.attempt(pool.base_id)
+        base_mean = base.mean_reward
+        base_verdicts = _verdicts(base.case_results)
+        standings = tuple(
+            self._standing(pool, attempt, base_mean, base_verdicts) for attempt in attempts
+        )
+        cost = {attempt.arm_id: attempt.cost_usd for attempt in attempts}
+        leaders = sorted(
+            (
+                s
+                for s in standings
+                if s.kind == "candidate"
+                and s.eligible
+                and s.lead is not None
+                and noise_floor is not None
+                and s.lead > noise_floor
+                and s.lead >= self._min_effect
+            ),
+            key=lambda s: (-(s.lead or 0.0), cost[s.arm_id], s.arm_id),
+        )
+        round_number = attempts[0].round if attempts else 0
+        if noise_floor is None:
+            return Selection(
+                round=round_number,
+                base_id=pool.base_id,
+                winner_id=None,
+                noise_floor=None,
+                min_effect=self._min_effect,
+                standings=standings,
+                reason=(
+                    "the noise reading was not measured (the base arm was scored once), so no "
+                    f"lead over {pool.base_id} can be told from noise and no arm is selected"
+                ),
+            )
+        if not leaders:
+            return Selection(
+                round=round_number,
+                base_id=pool.base_id,
+                winner_id=None,
+                noise_floor=noise_floor,
+                min_effect=self._min_effect,
+                standings=standings,
+                reason=(
+                    f"no arm leads {pool.base_id} by more than the noise reading "
+                    f"{noise_floor:.4f} and by at least the minimum effect {self._min_effect:.4f}"
+                ),
+            )
+        winner = leaders[0]
+        return Selection(
+            round=round_number,
+            base_id=pool.base_id,
+            winner_id=winner.arm_id,
+            noise_floor=noise_floor,
+            min_effect=self._min_effect,
+            standings=standings,
+            reason=(
+                f"{winner.arm_id} leads {pool.base_id} by {winner.lead:+.4f}, more than the "
+                f"noise reading {noise_floor:.4f} and at least the minimum effect "
+                f"{self._min_effect:.4f}"
+            ),
+        )
+
+    def _standing(
+        self,
+        pool: Pool,
+        attempt: Attempt,
+        base_mean: float | None,
+        base_verdicts: dict[tuple[str, int, str], bool],
+    ) -> ArmStanding:
+        kind = pool.arm(attempt.arm_id).kind
+        scored = [r for r in attempt.case_results if r.status == "scored"]
+        failed_gates = sorted(
+            {f"{r.case_id}:{name}" for r in scored for name, ok in r.gates.items() if not ok}
+        )
+        note = ""
+        if attempt.status != "scored":
+            note = f"not comparable: {attempt.status}"
+        elif failed_gates:
+            note = f"hard gate failed: {', '.join(failed_gates)}"
+        verdicts = _verdicts(scored)
+        passed = sum(verdicts.values())
+        low, high = wilson_interval(passed, len(verdicts))
+        clusters: dict[str, list[float]] = defaultdict(list)
+        for result in scored:
+            if result.reward is not None:
+                clusters[result.case_id].append(result.reward)
+        reward_low, reward_high = bootstrap_interval(
+            clusters, resamples=self._resamples, confidence=self._confidence, seed=self._seed
+        )
+        shared = verdicts.keys() & base_verdicts.keys()
+        lost = sum(1 for key in shared if base_verdicts[key] and not verdicts[key])
+        gained = sum(1 for key in shared if verdicts[key] and not base_verdicts[key])
+        mean = attempt.mean_reward
+        return ArmStanding(
+            arm_id=attempt.arm_id,
+            kind=kind,
+            eligible=not note,
+            mean_reward=mean,
+            lead=None if mean is None or base_mean is None else mean - base_mean,
+            reward_low=reward_low if clusters else None,
+            reward_high=reward_high if clusters else None,
+            criteria_passed=passed,
+            criteria_total=len(verdicts),
+            pass_rate_low=low,
+            pass_rate_high=high,
+            mcnemar_p=mcnemar_exact(lost, gained) if shared else None,
+            note=note,
+        )

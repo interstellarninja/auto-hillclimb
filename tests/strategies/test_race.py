@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import pytest
+
+from auto_hillclimb.core.types import (
+    Arm,
+    ArmKind,
+    Attempt,
+    AttemptStatus,
+    CaseResult,
+    CriterionResult,
+    Pool,
+    RoundPlan,
+    Selection,
+)
+from auto_hillclimb.strategies.race import RaceStrategy
+
+STRATEGY = RaceStrategy(arms_per_round=3, resamples=200)
+
+
+def arm(arm_id: str, kind: ArmKind = "candidate") -> Arm:
+    return Arm(id=arm_id, parent_id=None if kind == "base" else "base", kind=kind, fingerprint="f")
+
+
+def attempt(
+    arm_id: str,
+    passes: tuple[int, int],
+    *,
+    status: AttemptStatus = "scored",
+    cost: float = 0.02,
+    gate: bool = True,
+) -> Attempt:
+    """Two cases of four criteria each; ``passes`` is how many pass in each."""
+    results = tuple(
+        CaseResult(
+            arm_id=arm_id,
+            case_id=f"c{i}",
+            trial=0,
+            route="capabilities",
+            split="full",
+            status="scored",
+            criteria=tuple(
+                CriterionResult(id=f"k{k}", verdict="pass" if k < n else "fail") for k in range(4)
+            ),
+            reward=n / 4,
+            gates={"deliverable": gate},
+        )
+        for i, n in enumerate(passes)
+    )
+    return Attempt(
+        arm_id=arm_id,
+        round=1,
+        stage="full",
+        status=status,
+        case_results=results,
+        mean_reward=sum(passes) / 8,
+        cost_usd=cost,
+    )
+
+
+def pool(*arm_ids: str) -> Pool:
+    return Pool(
+        base_id="base",
+        arms=(arm("base", "base"), arm("r1-control", "control"), *(arm(i) for i in arm_ids)),
+        attempts=(attempt("base", (2, 2)),),
+    )
+
+
+def select(*attempts: Attempt, noise: float | None = 0.0, min_effect: float = 0.0) -> Selection:
+    ids = [a.arm_id for a in attempts if a.arm_id != "r1-control"]
+    strategy = RaceStrategy(arms_per_round=3, min_effect=min_effect, resamples=200)
+    return strategy.select(pool(*ids), attempts, noise)
+
+
+class TestRacePlan:
+    def test_given_a_pool_when_planned_then_every_arm_starts_from_its_base_with_a_control(
+        self,
+    ) -> None:
+        assert STRATEGY.plan(pool(), 2) == RoundPlan(
+            round=2, parent_id="base", arms=3, control=True
+        )
+
+
+class TestRaceWithoutAControl:
+    def test_given_control_off_when_planned_then_the_round_has_no_control(self) -> None:
+        strategy = RaceStrategy(arms_per_round=1, control=False)
+        assert strategy.plan(pool(), 1) == RoundPlan(
+            round=1, parent_id="base", arms=1, control=False
+        )
+
+
+class TestRaceWithoutANoiseReading:
+    def test_given_no_noise_reading_when_an_arm_leads_by_far_then_there_is_no_winner(self) -> None:
+        selection = select(attempt("r1-a1", (4, 4)), noise=None)
+        assert (selection.winner_id, selection.noise_floor) == (None, None)
+        assert selection.reason == (
+            "the noise reading was not measured (the base arm was scored once), so no lead "
+            "over base can be told from noise and no arm is selected"
+        )
+        assert [(s.arm_id, s.lead, s.eligible) for s in selection.standings] == [
+            ("r1-a1", 0.5, True)
+        ]
+
+
+class TestRaceSelect:
+    def test_given_an_arm_leading_by_more_than_the_noise_when_selected_then_it_wins(self) -> None:
+        selection = select(attempt("r1-control", (2, 2)), attempt("r1-a1", (3, 3)), noise=0.1)
+        assert (selection.winner_id, selection.base_id, selection.round) == ("r1-a1", "base", 1)
+        assert selection.reason == (
+            "r1-a1 leads base by +0.2500, more than the noise reading 0.1000 "
+            "and at least the minimum effect 0.0000"
+        )
+        assert [(s.arm_id, s.lead, s.eligible) for s in selection.standings] == [
+            ("r1-control", 0.0, True),
+            ("r1-a1", 0.25, True),
+        ]
+
+    def test_given_a_lead_inside_the_noise_when_selected_then_there_is_no_winner(self) -> None:
+        selection = select(attempt("r1-a1", (3, 2)), attempt("r1-a2", (2, 2)), noise=0.125)
+        assert selection.winner_id is None
+        assert selection.reason == (
+            "no arm leads base by more than the noise reading 0.1250 "
+            "and by at least the minimum effect 0.0000"
+        )
+
+    def test_given_no_noise_and_a_lead_below_the_minimum_effect_when_selected_then_no_arm_wins(
+        self,
+    ) -> None:
+        selection = select(attempt("r1-a1", (3, 2)), noise=0.0, min_effect=0.2)
+        assert (selection.winner_id, selection.min_effect) == (None, 0.2)
+        assert selection.standings[0].lead == 0.125
+        assert selection.reason == (
+            "no arm leads base by more than the noise reading 0.0000 "
+            "and by at least the minimum effect 0.2000"
+        )
+
+    def test_given_no_noise_and_a_lead_at_the_minimum_effect_when_selected_then_the_arm_wins(
+        self,
+    ) -> None:
+        selection = select(attempt("r1-a1", (3, 2)), noise=0.0, min_effect=0.125)
+        assert (selection.winner_id, selection.min_effect) == ("r1-a1", 0.125)
+
+    def test_given_a_lead_over_the_minimum_effect_but_inside_the_noise_when_selected_then_none_wins(
+        self,
+    ) -> None:
+        selection = select(attempt("r1-a1", (3, 2)), noise=0.125, min_effect=0.05)
+        assert selection.winner_id is None
+
+    def test_given_two_leading_arms_when_selected_then_the_larger_lead_wins(self) -> None:
+        selection = select(attempt("r1-a1", (3, 2)), attempt("r1-a2", (4, 3)))
+        assert selection.winner_id == "r1-a2"
+
+    def test_given_a_tie_when_selected_then_the_cheaper_arm_wins(self) -> None:
+        selection = select(attempt("r1-a1", (3, 3), cost=0.05), attempt("r1-a2", (3, 3), cost=0.01))
+        assert selection.winner_id == "r1-a2"
+
+    def test_given_a_control_that_leads_when_selected_then_it_cannot_win(self) -> None:
+        selection = select(attempt("r1-control", (4, 4)), attempt("r1-a1", (2, 2)))
+        assert selection.winner_id is None
+
+    def test_given_a_leading_arm_with_a_failed_hard_gate_when_selected_then_it_cannot_win(
+        self,
+    ) -> None:
+        selection = select(attempt("r1-a1", (4, 4), gate=False))
+        assert selection.winner_id is None
+        assert [(s.eligible, s.note) for s in selection.standings] == [
+            (False, "hard gate failed: c0:deliverable, c1:deliverable")
+        ]
+
+    def test_given_a_leading_arm_that_timed_out_when_selected_then_it_cannot_win(self) -> None:
+        selection = select(attempt("r1-a1", (4, 4), status="timeout"))
+        assert selection.winner_id is None
+        assert selection.standings[0].note == "not comparable: timeout"
+
+    def test_given_a_scored_arm_when_selected_then_its_standing_carries_the_statistics(
+        self,
+    ) -> None:
+        standing = select(attempt("r1-a1", (4, 4))).standings[0]
+        assert (standing.criteria_passed, standing.criteria_total) == (8, 8)
+        assert (standing.reward_low, standing.reward_high) == (1.0, 1.0)
+        assert standing.pass_rate_low == pytest.approx(0.6756, abs=1e-4)
+        assert standing.pass_rate_high == pytest.approx(1.0)
+        assert standing.mcnemar_p == 0.125

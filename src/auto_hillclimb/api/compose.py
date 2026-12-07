@@ -1,0 +1,116 @@
+"""The composition root: load a climb declaration and build the adapters it names.
+
+Relative paths in a declaration (``surface.root`` and ``benchmark_options.path``) are read
+against the folder the declaration is in.
+
+No adapter is named here. Each is found by the name the declaration gives it, in one of three
+entry-point groups, and what the entry point names is a factory called with the climb and
+the meter:
+
+    auto_hillclimb.targets       target: <name>       target_options: {...}
+    auto_hillclimb.benchmarks    benchmark: <name>    benchmark_options: {...}
+    auto_hillclimb.proposers     proposer: <name>     proposer_options: {...}
+
+This package registers its own adapters the same way, in its ``pyproject.toml``; another
+distribution installed beside it registers its own under the same groups. Each factory's
+module says which options it reads.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from importlib.metadata import EntryPoint, entry_points
+from pathlib import Path
+from typing import Any, Final
+
+import yaml
+
+from auto_hillclimb.adapters.common.options import resolve_path
+from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.core.ports import BenchmarkAdapter, Meter, Proposer, TargetAdapter
+from auto_hillclimb.core.types import Climb
+from auto_hillclimb.services.metering import PriceTableMeter, Pricing
+
+__all__ = [
+    "BENCHMARK_GROUP",
+    "FAKE_MODEL",
+    "PROPOSER_GROUP",
+    "TARGET_GROUP",
+    "Composition",
+    "compose",
+    "load_climb",
+    "registered",
+]
+
+TARGET_GROUP: Final = "auto_hillclimb.targets"
+BENCHMARK_GROUP: Final = "auto_hillclimb.benchmarks"
+PROPOSER_GROUP: Final = "auto_hillclimb.proposers"
+
+#: The model the fake adapters report their tokens under.
+FAKE_MODEL: Final = "fake-model"
+#: Play money: the fake adapters report tokens, and this is what a token costs.
+_FAKE_PRICING = {FAKE_MODEL: Pricing(1.0, 2.0, 0.0, 0.0)}
+
+
+@dataclass(frozen=True)
+class Composition:
+    target: TargetAdapter
+    benchmark: BenchmarkAdapter
+    proposer: Proposer
+    meter: Meter
+
+
+def load_climb(path: Path) -> Climb:
+    raw: Any = yaml.safe_load(path.read_text("utf-8"))
+    if not isinstance(raw, dict):
+        raise ClimbRefused(f"{path} is not a climb declaration")
+    folder = path.resolve().parent
+    surface = raw.get("surface")
+    if isinstance(surface, dict) and "root" in surface:
+        surface["root"] = resolve_path(surface["root"], folder)
+    options = raw.get("benchmark_options")
+    if isinstance(options, dict) and "path" in options:
+        options["path"] = resolve_path(options["path"], folder)
+    return Climb.model_validate(raw)
+
+
+def registered(group: str) -> dict[str, EntryPoint]:
+    """The adapters registered under ``group``, by name. Two distributions that register one
+    name are refused: which of them would run is not something to leave to install order."""
+    found: dict[str, EntryPoint] = {}
+    for entry in entry_points(group=group):
+        other = found.get(entry.name)
+        if other is not None and other.value != entry.value:
+            raise ClimbRefused(
+                f"{group} has two adapters named {entry.name!r}: {other.value} and {entry.value}"
+            )
+        found[entry.name] = entry
+    return found
+
+
+def _factory(group: str, what: str, name: str) -> Any:
+    entries = registered(group)
+    if name not in entries:
+        known = ", ".join(sorted(entries)) or "none"
+        raise ClimbRefused(f"unknown {what} {name!r}; registered: {known}")
+    try:
+        factory = entries[name].load()
+    except Exception as exc:
+        raise ClimbRefused(
+            f"the {what} {name!r} ({entries[name].value}) could not be loaded: {exc}"
+        ) from exc
+    if not callable(factory):
+        raise ClimbRefused(f"the {what} {name!r} ({entries[name].value}) is not a factory")
+    return factory
+
+
+def compose(climb: Climb) -> Composition:
+    # Every name is looked up before anything is built, so a wrong one costs nothing.
+    make_target = _factory(TARGET_GROUP, "target", climb.target)
+    make_benchmark = _factory(BENCHMARK_GROUP, "benchmark", climb.benchmark)
+    make_proposer = _factory(PROPOSER_GROUP, "proposer", climb.proposer)
+    meter = PriceTableMeter(_FAKE_PRICING)
+    benchmark: BenchmarkAdapter = make_benchmark(climb, meter)
+    target: TargetAdapter = make_target(climb, meter)
+    proposer: Proposer = make_proposer(climb, meter)
+    return Composition(target=target, benchmark=benchmark, proposer=proposer, meter=meter)

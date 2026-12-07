@@ -1,0 +1,140 @@
+"""The ``auto-hillclimb`` command.
+
+auto-hillclimb run <climb.yaml> [--runs-dir runs] [--max-cells N]
+                                                     run or resume a climb; with --max-cells,
+                                                     pause after N new cells (no terminal)
+auto-hillclimb report <run_dir>                      print the scoreboard again
+auto-hillclimb report --compare <run_dir> <run_dir>  several runs side by side, one line per arm
+auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
+auto-hillclimb bench score lab --task T --run-dir D        judge one stored run under a cap
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from auto_hillclimb.adapters.benchmarks.lab.factory import DEFAULT_JUDGE_MODEL
+from auto_hillclimb.adapters.benchmarks.lab.fetch import DEFAULT_TAG
+from auto_hillclimb.api.bench import fetch_lab, score_lab
+from auto_hillclimb.api.compose import compose, load_climb
+from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused
+from auto_hillclimb.modes.workflow import run_workflow
+from auto_hillclimb.services.report import compare_runs, report_run
+
+__all__ = ["main"]
+
+
+def _run(declaration: Path, runs_dir: Path, max_cells: int | None) -> int:
+    climb = load_climb(declaration)
+    built = compose(climb)
+    run_dir = runs_dir / climb.id
+    paused: ClimbPaused | None = None
+    kind = ""
+    try:
+        terminal = asyncio.run(
+            run_workflow(
+                climb,
+                run_dir=run_dir,
+                target=built.target,
+                benchmark=built.benchmark,
+                proposer=built.proposer,
+                meter=built.meter,
+                max_new_cells=max_cells,
+            )
+        )
+        kind = terminal.kind
+    except ClimbPaused as exc:
+        paused = exc
+    sys.stdout.write(report_run(run_dir))
+    if paused is not None:
+        sys.stdout.write(f"\n{paused}; run again to resume\n")
+    sys.stdout.write(f"\nrun directory: {run_dir}\n")
+    return 0 if paused is not None or kind == "reported" else 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="auto-hillclimb")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="run or resume the climb a YAML file declares")
+    run.add_argument("climb", type=Path)
+    run.add_argument("--runs-dir", type=Path, default=Path("runs"))
+    run.add_argument(
+        "--max-cells",
+        type=int,
+        default=None,
+        metavar="N",
+        help="pause, with no terminal, once N new cells have run; the next run resumes",
+    )
+    report = commands.add_parser("report", help="print the scoreboard of a run directory")
+    report.add_argument("run_dir", type=Path, nargs="?")
+    report.add_argument(
+        "--compare",
+        type=Path,
+        nargs="+",
+        default=None,
+        metavar="RUN_DIR",
+        help="print these run directories side by side instead: one line per arm",
+    )
+    bench = commands.add_parser("bench", help="fetch a benchmark's tasks or score one run")
+    actions = bench.add_subparsers(dest="action", required=True)
+    fetch = actions.add_parser("fetch", help="fetch only the tasks asked for, at a pinned tag")
+    fetch.add_argument("benchmark", choices=["lab"])
+    fetch.add_argument("--tag", default=DEFAULT_TAG)
+    fetch.add_argument("--tasks", nargs="+", required=True, metavar="AREA/TASK")
+    fetch.add_argument("--also", nargs="*", default=[], metavar="PATH")
+    fetch.add_argument("--cache-dir", type=Path, default=None)
+    score = actions.add_parser("score", help="judge one stored run's deliverable under a cap")
+    score.add_argument("benchmark", choices=["lab"])
+    score.add_argument("--task", required=True, metavar="AREA/TASK")
+    score.add_argument("--run-dir", type=Path, required=True, help="a folder holding output/")
+    score.add_argument("--out", type=Path, default=None)
+    score.add_argument("--cap-usd", type=float, default=1.50)
+    score.add_argument("--tag", default=DEFAULT_TAG)
+    score.add_argument("--cache-dir", type=Path, default=None)
+    score.add_argument("--judge-model", default=DEFAULT_JUDGE_MODEL)
+    score.add_argument("--effort", default="low")
+    score.add_argument("--compare", type=Path, default=None, help="a stored results.jsonl")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "run":
+            return _run(args.climb, args.runs_dir, args.max_cells)
+        if args.command == "bench" and args.action == "fetch":
+            sys.stdout.write(
+                fetch_lab(args.tasks, tag=args.tag, dest=args.cache_dir, also=args.also)
+            )
+            return 0
+        if args.command == "bench":
+            out = args.out or Path("runs") / "bench-score" / args.task.replace("/", "__")
+            scored = asyncio.run(
+                score_lab(
+                    args.task,
+                    args.run_dir,
+                    out_dir=out,
+                    cap_usd=args.cap_usd,
+                    tag=args.tag,
+                    root=args.cache_dir,
+                    judge_model=args.judge_model,
+                    effort=args.effort,
+                    compare=args.compare,
+                )
+            )
+            sys.stdout.write(scored.text)
+            return 0 if scored.score is not None else 3
+        if args.compare:
+            sys.stdout.write(
+                compare_runs([*([args.run_dir] if args.run_dir else []), *args.compare])
+            )
+            return 0
+        if args.run_dir is None:
+            parser.error("report needs a run directory, or --compare with two or more")
+        sys.stdout.write(report_run(args.run_dir))
+        return 0
+    except (AutoHillclimbError, ValidationError, OSError) as exc:
+        sys.stderr.write(f"auto-hillclimb: {type(exc).__name__}: {exc}\n")
+        return 2

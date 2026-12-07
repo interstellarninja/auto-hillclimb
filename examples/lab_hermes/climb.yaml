@@ -1,0 +1,58 @@
+# The hermes target: the hermes agent on one LAB task, proposals from Claude Code. Live
+# inference: this spends real money, under the caps below.
+#
+# A first look, declared cheaply: the base arm is scored once (so the noise is not measured
+# and no arm can be selected) and the round has one arm and no control. Two scored cells.
+#
+#   see src/auto_hillclimb/adapters/targets/hermes/CLAUDE.md for the one-time install
+#   export ANTHROPIC_API_KEY=...            (the agent and the judge; never written anywhere)
+#   uv run --extra anthropic auto-hillclimb run examples/lab_hermes/climb.yaml --max-cells 1
+#   ... run again to resume; without --max-cells it runs to its terminal
+#   uv run auto-hillclimb report runs/lab-hermes
+id: lab-hermes
+target: hermes
+benchmark: lab
+proposer: claude_code
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_round: 1
+min_effect: 0.02
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home
+  root: home
+  include: [SOUL.md, config.yaml]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 2.50
+  max_rounds: 1
+  case_timeout_s: 1500
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 1.00
+  cell_ceiling_usd: 1.00      # one cell, agent plus judge
+  proposer_estimate_usd: 0.50
+
+target_options:
+  model: claude-sonnet-5-5
+  # Leaves room under the cell ceiling for the judge (about 0.20 on this task).
+  max_agent_cost_usd: 0.75
+  # The hermes environment and the export of its source are found under
+  # ~/.cache/auto-hillclimb/ unless AUTO_HILLCLIMB_HERMES_PYTHON and
+  # AUTO_HILLCLIMB_HERMES_EXPORT say otherwise.
+  sandbox: auto
+
+benchmark_options:
+  tag: v1.4.0
+  tasks:
+    - banking-finance/compare-compliance-certificate-against-financial-covenants
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 0.50
+  timeout_s: 900
