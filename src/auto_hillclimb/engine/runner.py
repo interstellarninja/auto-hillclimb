@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from auto_hillclimb.core.errors import BudgetExhausted, ClimbPaused
+from auto_hillclimb.core.errors import BudgetExhausted, ClimbPaused, TargetError
 from auto_hillclimb.core.ports import (
     BenchmarkAdapter,
     LedgerStore,
@@ -35,6 +35,7 @@ from auto_hillclimb.core.types import (
     ProposerResult,
     Reservation,
     RunOutcome,
+    UsageRow,
     Variant,
 )
 
@@ -161,6 +162,7 @@ class Runner:
         error: str | None = None
         timed_out = False
         staged: CaseInput | None = None
+        failed_usage: tuple[UsageRow, ...] = ()
         try:
             # Off the event loop: a benchmark that builds and starts an environment blocks.
             staged = await asyncio.to_thread(
@@ -180,11 +182,20 @@ class Runner:
             error = f"no result within {limits.timeout_s:g}s"
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
+            if staged is None:
+                # Staging failed: the target was never called, so no model was.
+                agent_cost = 0.0
+            elif outcome is None and isinstance(exc, TargetError) and exc.usage is not None:
+                failed_usage = exc.usage
+                agent_cost = round(self._meter.cost(failed_usage), 6)
         finally:
             # Also on a cancellation: whatever the case was staged in is given back.
             if staged is not None:
                 self._benchmark.release(staged)
-        usage = [*(outcome.usage if outcome else ()), *(score.usage if score else ())]
+        usage = [
+            *(outcome.usage if outcome else failed_usage),
+            *(score.usage if score else ()),
+        ]
         result = CaseResult(
             arm_id=cell.variant.arm_id,
             case_id=cell.case.id,
@@ -194,7 +205,7 @@ class Runner:
             status="timeout" if timed_out else "crashed" if error else "scored",
             criteria=score.criteria if score else (),
             gates=score.gates if score else {},
-            # A run that ended without a measured cost is charged what was reserved for it.
+            # A run that ended without a known cost is charged what was reserved for it.
             agent_cost_usd=reservation.amount if agent_cost is None else agent_cost,
             judge_cost_usd=judge_cost,
             cost_estimated=agent_cost is None,

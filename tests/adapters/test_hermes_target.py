@@ -589,10 +589,11 @@ class TestTheKeyStaysInTheProcess:
     async def test_given_no_key_when_a_case_is_run_then_it_is_refused_before_anything_starts(
         self, world: World
     ) -> None:
-        with pytest.raises(TargetError, match="ANTHROPIC_API_KEY is not set"):
+        with pytest.raises(TargetError, match="ANTHROPIC_API_KEY is not set") as refused:
             await world.run_case("ok", environ={})
         assert world.roots() == []
         assert not world.report.exists()
+        assert refused.value.usage == ()
 
     async def test_given_a_temp_folder_inside_the_run_directory_when_run_then_it_is_refused(
         self, world: World

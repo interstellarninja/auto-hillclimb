@@ -457,25 +457,31 @@ class HermesTarget:
         environ = os.environ if self._environ is None else self._environ
         key = environ.get(self._key_env, "")
         if len(key) < _MIN_SECRET_CHARS:
-            raise TargetError(f"{self._key_env} is not set: the hermes agent has no provider key")
+            raise TargetError(
+                f"{self._key_env} is not set: the hermes agent has no provider key", usage=()
+            )
         if self._container:
             if case.environment is None:
                 raise TargetError(
                     "this target was set up to run inside a benchmark's container "
-                    "(runs_in: container) and the case was staged without one"
+                    "(runs_in: container) and the case was staged without one",
+                    usage=(),
                 )
             return await self._run_in_container(variant, case, limits, files, case.environment)
         if case.environment is not None:
             raise TargetError(
                 "the benchmark staged this case in a container: the hermes target runs "
-                "there only when target_options.runs_in is container"
+                "there only when target_options.runs_in is container",
+                usage=(),
             )
         workdir = Path(case.workdir).resolve()
         (workdir / OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
         confined = self._confined()
         clone = Path(variant.handle["source"]) if variant.handle.get("source") else None
         if clone is not None and not clone.is_dir():
-            raise TargetError(f"the variant's clone of hermes's source is gone: {clone.name}")
+            raise TargetError(
+                f"the variant's clone of hermes's source is gone: {clone.name}", usage=()
+            )
         ceiling = self._ceiling(limits)
         deadline_s = max(limits.timeout_s - _KILL_MARGIN_S, 1.0)
         budget_s = deadline_s - min(deadline_s * _BUDGET_MARGIN, _BUDGET_MARGIN_MAX_S)

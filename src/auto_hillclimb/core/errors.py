@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
+from auto_hillclimb.core.types import UsageRow
+
 __all__ = [
     "ArmRefused",
     "AutoHillclimbError",
@@ -58,7 +62,16 @@ class TerminalAlreadyWritten(AutoHillclimbError):
 
 
 class TargetError(AutoHillclimbError):
-    """A target adapter could not build or run a variant."""
+    """A target adapter could not build or run a variant.
+
+    ``usage``: the model calls the failed run made, when the target knows them. An empty
+    tuple says it made none (a refused setting, a missing reader), so the cell costs nothing;
+    None says the target cannot tell, and the cell is charged what was reserved for it.
+    """
+
+    def __init__(self, message: str = "", *, usage: Sequence[UsageRow] | None = None) -> None:
+        super().__init__(message)
+        self.usage: tuple[UsageRow, ...] | None = None if usage is None else tuple(usage)
 
 
 class ArmRefused(TargetError):

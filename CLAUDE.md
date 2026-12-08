@@ -86,6 +86,10 @@ interrupted climb and an uninterrupted one write the same ledger.
 - `report --compare <run_dir> <run_dir>` prints runs side by side, one line per arm.
 - A target may check an arm itself when it builds it. A failed check raises `ArmRefused`: the
   arm is recorded as refused and never run. What a passed check found is the row's `checks`.
+- A crashed cell is charged what it is known to have used. A case that could not be staged
+  costs nothing (the target was never called); a target that fails knowing its model calls
+  raises `TargetError(..., usage=rows)`, an empty tuple when it made none. Only a timeout or a
+  failure with unknown usage is charged its reservation (`cost_estimated`).
 - A target may report facts about a run (`RunOutcome.facts`): counts and yes-or-no readings
   taken from the run itself. The report prints them as columns, one line per run.
 - A benchmark may stage a case in a container instead of a folder (`CaseInput.environment`):

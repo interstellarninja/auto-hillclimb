@@ -11,7 +11,7 @@ import pytest
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
 from auto_hillclimb.adapters.proposers.fake import FakeProposer
 from auto_hillclimb.adapters.targets.fake import FakeFault, FakeTarget
-from auto_hillclimb.core.errors import BudgetExhausted
+from auto_hillclimb.core.errors import BudgetExhausted, TargetError
 from auto_hillclimb.core.reward import CriterionPassRate
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
@@ -28,6 +28,7 @@ from auto_hillclimb.core.types import (
     ProposerResult,
     Reservation,
     RunOutcome,
+    UsageRow,
     Variant,
 )
 from auto_hillclimb.engine.runner import Batch, Cell, ProposerCall, Runner
@@ -68,10 +69,13 @@ class SlowTarget(FakeTarget):
     limits: list[Limits]
     die_on: str | None = None
     cost_usd: float | None = None
+    fail_with: Exception | None = None
 
     async def run_case(self, variant: Variant, case: CaseInput, limits: Limits) -> RunOutcome:
         if case.case_id == self.die_on:
             raise Killed
+        if self.fail_with is not None:
+            raise self.fail_with
         self.ran.append(case.case_id)
         self.limits.append(limits)
         self.in_flight += 1
@@ -347,6 +351,65 @@ class TestRunnerRun:
         ]
         assert world.gate.reserved_usd == 0.0
         assert world.gate.spent_usd == pytest.approx(0.011)
+
+
+class TestRunnerCrashCost:
+    """A crashed cell is charged what it is known to have used, not its reservation."""
+
+    async def test_given_a_target_that_fails_before_any_model_call_when_run_then_it_costs_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        world.target.fail_with = TargetError("the model refuses an effort knob", usage=())
+        batch = await world.runner.run(await world.cells("c2"))
+        assert batch.results[("base", "c2", 0)] == CaseResult(
+            arm_id="base",
+            case_id="c2",
+            trial=0,
+            route="capabilities",
+            split="full",
+            status="crashed",
+            agent_cost_usd=0.0,
+            cost_estimated=False,
+            error="TargetError: the model refuses an effort knob",
+        )
+        assert world.gate.spent_usd == 0.0
+
+    async def test_given_a_target_that_fails_after_some_calls_when_run_then_they_are_priced(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        usage = (UsageRow(model="fake-model", input_tokens=1_000, output_tokens=500),)
+        world.target.fail_with = TargetError("the turn failed", usage=usage)
+        batch = await world.runner.run(await world.cells("c2"))
+        result = batch.results[("base", "c2", 0)]
+        assert result.agent_cost_usd == pytest.approx(0.002)
+        assert (result.cost_estimated, result.input_tokens) == (False, 1_000)
+        assert world.gate.spent_usd == pytest.approx(0.002)
+
+    async def test_given_a_target_error_with_no_usage_when_run_then_the_reservation_is_charged(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        world.target.fail_with = TargetError("lost track of the run")
+        batch = await world.runner.run(await world.cells("c2"))
+        result = batch.results[("base", "c2", 0)]
+        assert (result.agent_cost_usd, result.cost_estimated) == (CELL_USD, True)
+
+    async def test_given_a_case_that_cannot_be_staged_when_run_then_it_costs_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        world.benchmark.break_stage_on = "c2"
+        batch = await world.runner.run(await world.cells("c2"))
+        result = batch.results[("base", "c2", 0)]
+        assert (result.status, result.agent_cost_usd, result.cost_estimated) == (
+            "crashed",
+            0.0,
+            False,
+        )
+        assert world.target.ran == []
+        assert world.gate.spent_usd == 0.0
 
 
 class TestRunnerRelease:
