@@ -102,6 +102,10 @@ interrupted climb and an uninterrupted one write the same ledger.
   `inconclusive`: it has no reward and is left out of the score. An arm is crashed at a stage
   only when more than `max_inconclusive_share` of its cells there are inconclusive (default
   0.05); within it the ledger row's reason lists them.
+- A climb about one mechanism can say how to see it come into play: `binds: {fact:
+  budget_reached, min_share: 0.5}` ends the climb after the baseline, reported with no round
+  run, unless the target reported that fact as true on at least that share of the base arm's
+  cells. Arms that change a mechanism the base never reaches cannot differ.
 - A target may report facts about a run (`RunOutcome.facts`): counts and yes-or-no readings
   taken from the run itself. The report prints them as columns, one line per run.
 - A benchmark may stage a case in a container instead of a folder (`CaseInput.environment`):

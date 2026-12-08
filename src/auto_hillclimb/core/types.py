@@ -20,6 +20,7 @@ __all__ = [
     "ArmStanding",
     "Attempt",
     "AttemptStatus",
+    "Binds",
     "Budget",
     "CaseInput",
     "CaseResult",
@@ -159,6 +160,16 @@ class Budget(Frozen):
     max_total_errors: int | None = Field(default=None, ge=1)
 
 
+class Binds(Frozen):
+    """A yes-or-no fact the target reports about a run (`RunOutcome.facts`) that says the
+    mechanism the climb is about came into play: an iteration budget reached, a tool called.
+    The base arm must show it on at least ``min_share`` of its baseline cells, or no round is
+    run: arms that change a mechanism the base never reaches cannot differ."""
+
+    fact: str = Field(min_length=1)
+    min_share: float = Field(default=0.5, gt=0.0, le=1.0)
+
+
 _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("noise_reading", "repeat"),
     ("control", True),
@@ -169,6 +180,7 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("aggregate", "mean"),
     ("group_key", None),
     ("max_inconclusive_share", 0.05),
+    ("binds", None),
 )
 
 
@@ -218,6 +230,9 @@ class Climb(Frozen):
     #: before the arm counts as crashed there. Within it the inconclusive cells are reported
     #: and left out of the score.
     max_inconclusive_share: float = Field(default=0.05, ge=0.0, le=1.0)
+    #: Set, the climb ends after the baseline, with no round run, unless the base arm shows
+    #: this fact on enough of its cells (`Binds`).
+    binds: Binds | None = None
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True

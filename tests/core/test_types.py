@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from auto_hillclimb.core.types import (
     Arm,
+    Binds,
     CaseResult,
     FileChange,
     LedgerRow,
@@ -73,7 +74,7 @@ class TestClimb:
         assert (body.pop("cheap_gate_over_base"), body.pop("cheap_carries")) == (False, {})
         assert body.pop("comparison_slots") == []
         assert (body.pop("aggregate"), body.pop("group_key")) == ("mean", None)
-        assert body.pop("max_inconclusive_share") == 0.05
+        assert (body.pop("max_inconclusive_share"), body.pop("binds")) == (0.05, None)
         earlier = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
         assert climb.fingerprint() == earlier
 
@@ -97,8 +98,9 @@ class TestClimb:
             climb.model_copy(update={"aggregate": "pass_hat_k"}).fingerprint(),
             climb.model_copy(update={"group_key": "rule"}).fingerprint(),
             climb.model_copy(update={"max_inconclusive_share": 0.0}).fingerprint(),
+            climb.model_copy(update={"binds": Binds(fact="budget_reached")}).fingerprint(),
         }
-        assert len(fingerprints) == 11
+        assert len(fingerprints) == 12
 
     def test_given_a_declared_climb_when_a_field_is_assigned_then_it_is_refused(
         self, tmp_path: Path

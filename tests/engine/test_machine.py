@@ -13,6 +13,7 @@ from auto_hillclimb.adapters.targets.fake import FakeFault
 from auto_hillclimb.core.errors import BenchmarkError, ClimbDrift, ClimbPaused, ClimbRefused
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
+    Binds,
     CaseInput,
     CaseScore,
     CellKey,
@@ -328,6 +329,51 @@ class TestInconclusiveCells:
         assert base_row.reason == (
             "inconclusive on 1 of 3 cells, more than the declared share 0.00: c2#0"
         )
+
+
+class FactTarget(SpyTarget):
+    """Reports, as the fact ``bound``, whether the case is one of ``bound_on``."""
+
+    def __init__(self, climb: Climb, bound_on: tuple[str, ...]) -> None:
+        super().__init__(climb)
+        self._bound_on = bound_on
+
+    async def run_case(self, variant: Variant, case: CaseInput, limits: Limits) -> RunOutcome:
+        outcome = await super().run_case(variant, case, limits)
+        return outcome.model_copy(update={"facts": {"bound": case.case_id in self._bound_on}})
+
+
+class TestMechanismBinds:
+    """`binds`: the base arm must show the mechanism the race is about before any round."""
+
+    async def test_given_a_fact_the_base_rarely_shows_when_run_then_no_round_is_run(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"binds": Binds(fact="bound", min_share=0.5)}
+        )
+        target = FactTarget(climb, bound_on=("c2",))
+        terminal = await run_climb(climb, run, script=[[CITES]], target=target)
+        assert terminal == Terminal(
+            kind="reported",
+            reason=(
+                "the mechanism does not bind: the base arm showed bound on 2 of 6 cells, "
+                "below the declared share 0.50; no round was run"
+            ),
+        )
+        assert {arm for arm, _, _ in target.ran} == {"base", "base-repeat"}
+        assert [r.arm_id for r in FileLedger(run).rows()] == ["base", "base-repeat"]
+
+    async def test_given_a_fact_the_base_shows_enough_when_run_then_the_rounds_go_ahead(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"binds": Binds(fact="bound", min_share=0.5)}
+        )
+        target = FactTarget(climb, bound_on=("c1", "c2"))
+        terminal = await run_climb(climb, tmp_path / "run", script=[[CITES]], target=target)
+        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
 
 
 class TestClimbWithNoWinner:

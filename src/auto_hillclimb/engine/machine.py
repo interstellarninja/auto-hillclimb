@@ -51,6 +51,7 @@ from auto_hillclimb.core.types import (
     Arm,
     Attempt,
     AttemptStatus,
+    CaseResult,
     Climb,
     LedgerRow,
     Pool,
@@ -159,7 +160,7 @@ class ClimbMachine:
             clock=self._clock,
             max_new_cells=self._max_new_cells,
         )
-        self._unconfirmed: str | None = None
+        self._no_winner: str | None = None
         try:
             winner_id = await self._walk()
             terminal = Terminal(
@@ -167,8 +168,8 @@ class ClimbMachine:
                 winner_id=winner_id,
                 reason="a winner cleared the noise reading"
                 if winner_id
-                else self._unconfirmed
-                if self._unconfirmed
+                else self._no_winner
+                if self._no_winner
                 else "no arm cleared the noise reading"
                 if self._climb.noise_reading == "repeat"
                 else "the noise reading was not measured, so no arm could be selected",
@@ -260,6 +261,11 @@ class ClimbMachine:
             assert noise_floor is not None
             self._save(noise_floor=noise_floor)
         self._enter("noise", {"noise_floor": noise_floor})
+        unbound = self._unbound([r for a in baseline.values() for r in a.case_results])
+        if unbound:
+            self._no_winner = unbound
+            self._enter("unbound", {"fact": climb.binds.fact if climb.binds else ""})
+            return None
 
         pool = Pool(base_id=BASE_ARM_ID, arms=(base,), attempts=(baseline[BASE_ARM_ID],))
         rounds = climb.budget.max_rounds
@@ -285,6 +291,22 @@ class ClimbMachine:
                 winner_id = self._confirmed(winner_id, final)
         return winner_id
 
+    def _unbound(self, cells: Sequence[CaseResult]) -> str:
+        """Why the climb's mechanism does not bind on the base arm; empty when it does or the
+        climb declares none. A fact counts when the target reported it as true."""
+        binds = self._climb.binds
+        if binds is None:
+            return ""
+        scored = [r for r in cells if r.status == "scored"]
+        held = sum(1 for r in scored if r.facts.get(binds.fact) is True)
+        if scored and held >= binds.min_share * len(scored) - _EPSILON:
+            return ""
+        return (
+            f"the mechanism does not bind: the base arm showed {binds.fact} on {held} of "
+            f"{len(scored)} cells, below the declared share {binds.min_share:.2f}; "
+            "no round was run"
+        )
+
     def _confirmed(self, winner_id: str, final: Mapping[str, Attempt]) -> str | None:
         """The winner, when it beats the base on the held-out set; else None, with the reason
         kept for the terminal. A lead on the development cases that the held-out set does not
@@ -303,7 +325,7 @@ class ClimbMachine:
             if won.mean_reward is not None and base.mean_reward is not None
             else f"{won.status} against {base.status}"
         )
-        self._unconfirmed = (
+        self._no_winner = (
             f"{winner_id} cleared the noise reading and did not beat the base on the held-out "
             f"set ({scores}), so it is not the winner"
         )
