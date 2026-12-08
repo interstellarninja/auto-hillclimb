@@ -172,7 +172,9 @@ What the hermes runs did show:
    reference harness carried wording close to what the judge said was missing. The rule against it is a sentence
    in the prompt; nothing mechanical enforces it, and with one task there is no held-out set
    to catch it.
-2. **A cancelled or crashed cell is charged its reservation.** When a run ends with no
+2. **A cancelled or crashed cell is charged its reservation.** (Fixed in d47b643 for a cell
+   that was never staged or whose target says what it used; a timeout is still charged its
+   reservation. See `self-improve-1.md`.) When a run ends with no
    measured cost (a timeout the engine enforces, a crash, a refused key) the cell is charged
    what was reserved for it and flagged as estimated. The cap stays safe, but the ledger then
    holds a figure that was not spent. Both adapters could report what was spent up to the

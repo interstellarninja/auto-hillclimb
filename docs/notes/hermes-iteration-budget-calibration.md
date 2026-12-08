@@ -104,6 +104,10 @@ single readings, not rates.
 
 ## For the next attempt
 
+A climb can now declare the check this calibration made by hand (fixed in ad54a92):
+`binds: {fact: budget_reached}` ends the climb after the baseline, before any proposer call,
+when the base does not reach the budget. See `self-improve-1.md`.
+
 Each of these is the owner's choice, and each changes what the race can say:
 
 - a larger cap (about USD 15 to 20 for the race as designed on tasks of this size);
