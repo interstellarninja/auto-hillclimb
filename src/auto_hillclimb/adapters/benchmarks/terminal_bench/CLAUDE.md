@@ -27,6 +27,8 @@ This is a thin runner over the Docker command line that follows the benchmark's 
 
 The criterion `task` is the benchmark's own verdict, and the reward `task_pass` reads it and nothing else. Each test of the task's report (`ctrf.json`) is a criterion beside it (`test:<name>`).
 
+The search tasks are the engine's full stage and the held-out tasks its held-out set. There is no cheap stage unless `benchmark_options.cheap_stage: true`: then the search tasks are the cheap stage too, so an arm's first trial of each task is run, and gated, before its other trials.
+
 A run whose tests wrote no readable reward, or did not end in their time, is an error and not a fail: it was not marked.
 
 ## Architecture

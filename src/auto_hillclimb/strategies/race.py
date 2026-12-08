@@ -7,7 +7,8 @@
 
 A candidate is eligible when every one of its cells was scored and no hard gate failed. Ties
 go to the cheaper arm, then to the lower id. Losers stay in the pool. A climb that did not
-measure its noise has no winner: a lead cannot be told from noise.
+measure its noise has no winner: a lead cannot be told from noise. An arm in a comparison
+slot is scored and listed like any other and is never the winner.
 """
 
 from __future__ import annotations
@@ -36,16 +37,22 @@ class RaceStrategy:
         arms_per_round: int,
         min_effect: float = 0.0,
         control: bool = True,
+        comparison_slots: Sequence[str] = (),
         resamples: int = 2000,
         confidence: float = 0.95,
         seed: int = 0,
     ) -> None:
         self._arms_per_round = arms_per_round
         self._control = control
+        self._comparison = frozenset(comparison_slots)
         self._min_effect = min_effect
         self._resamples = resamples
         self._confidence = confidence
         self._seed = seed
+
+    def _comparison_only(self, arm_id: str) -> bool:
+        """An arm is ``r<round>-<slot>``: whether its slot was declared comparison only."""
+        return arm_id.partition("-")[2] in self._comparison
 
     def plan(self, pool: Pool, round: int) -> RoundPlan:
         return RoundPlan(
@@ -68,6 +75,7 @@ class RaceStrategy:
                 for s in standings
                 if s.kind == "candidate"
                 and s.eligible
+                and not self._comparison_only(s.arm_id)
                 and s.lead is not None
                 and noise_floor is not None
                 and s.lead > noise_floor
@@ -148,10 +156,13 @@ class RaceStrategy:
         lost = sum(1 for key in shared if base_verdicts[key] and not verdicts[key])
         gained = sum(1 for key in shared if verdicts[key] and not base_verdicts[key])
         mean = attempt.mean_reward
+        eligible = not note
+        if self._comparison_only(attempt.arm_id):
+            note = "; ".join(filter(None, [note, "comparison only: never selected"]))
         return ArmStanding(
             arm_id=attempt.arm_id,
             kind=kind,
-            eligible=not note,
+            eligible=eligible,
             mean_reward=mean,
             lead=None if mean is None or base_mean is None else mean - base_mean,
             reward_low=reward_low if clusters else None,

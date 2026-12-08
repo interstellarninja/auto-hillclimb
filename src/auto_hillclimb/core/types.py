@@ -161,6 +161,9 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("noise_reading", "repeat"),
     ("control", True),
     ("judge_reasons", True),
+    ("cheap_gate_over_base", False),
+    ("cheap_carries", {}),
+    ("comparison_slots", []),
 )
 
 
@@ -185,6 +188,15 @@ class Climb(Frozen):
     #: noise reading of zero a lead of one part in a thousand is still not a finding. The
     #: default is about one criterion in fifty.
     min_effect: float = Field(default=0.02, ge=0.0, le=1.0)
+    #: True: an arm also has to beat the base on the cheap stage to reach the full stage. Its
+    #: mean cheap-stage reward must be above the base's mean reward on the same cases.
+    cheap_gate_over_base: bool = False
+    #: Slot to slots: when the arm of a slot passes the cheap stage, the arms of the slots it
+    #: names go to the full stage with it though they did not beat the base themselves (the
+    #: parts of a combined arm, so that the full stage can say which part does the work).
+    cheap_carries: dict[str, tuple[str, ...]] = Field(default_factory=dict)
+    #: Slots whose arms are run and reported beside the others and can never be selected.
+    comparison_slots: tuple[str, ...] = ()
     #: ``repeat``: the base arm is scored twice and the difference is the noise reading.
     #: ``none``: it is scored once, the noise reading is not measured, and no arm can win.
     noise_reading: Literal["repeat", "none"] = "repeat"

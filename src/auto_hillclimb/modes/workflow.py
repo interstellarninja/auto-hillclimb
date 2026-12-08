@@ -28,7 +28,10 @@ __all__ = ["run_workflow"]
 def _strategy(climb: Climb) -> SearchStrategy:
     if climb.topology == "race":
         return RaceStrategy(
-            arms_per_round=climb.arms_per_round, min_effect=climb.min_effect, control=climb.control
+            arms_per_round=climb.arms_per_round,
+            min_effect=climb.min_effect,
+            control=climb.control,
+            comparison_slots=climb.comparison_slots,
         )
     raise ClimbRefused(f"no strategy for topology {climb.topology!r}")
 

@@ -276,6 +276,14 @@ class TestFetch:
 
 
 class TestCases:
+    def test_given_a_cheap_stage_when_cases_are_listed_then_the_search_tasks_are_in_it_too(
+        self, root: Path
+    ) -> None:
+        benchmark = bench(root, FakeDocker(), cheap_stage=True)
+        assert [(c.id, c.split) for c in benchmark.cases("cheap")] == [("t1", "cheap")]
+        assert [(c.id, c.split) for c in benchmark.cases("full")] == [("t1", "full")]
+        assert [(c.id, c.split) for c in benchmark.cases("held_out")] == [("t2", "held_out")]
+
     def test_given_a_held_out_task_when_cases_are_listed_then_the_splits_are_disjoint(
         self, root: Path
     ) -> None:

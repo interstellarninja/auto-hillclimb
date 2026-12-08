@@ -455,6 +455,119 @@ class TestCheapGate:
         ]
 
 
+class TestCheapGateOverTheBase:
+    """On the cheap case the base passes one criterion of three; "Be polite." changes
+    nothing there and citing sources adds one."""
+
+    async def test_given_an_arm_level_with_the_base_when_it_must_beat_it_then_it_is_gated(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"cheap_gate_over_base": True, "control": False}
+        )
+        target = SpyTarget(climb)
+        await run_climb(climb, run, script=[[appends("Be polite."), CITES]], target=target)
+        assert summary([r for r in in_round(FileLedger(run).rows(), 1)]) == [
+            (
+                "r1-a1",
+                "base",
+                1,
+                "cheap",
+                "gated",
+                False,
+                1,
+                "1/3",
+                "not over the base: cheap-stage reward 0.3333 against the base's 0.3333 on "
+                "the same cases",
+            ),
+            ("r1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
+        ]
+        assert [key for key in target.ran if key[0] == "r1-a1"] == [("r1-a1", "c1", 0)]
+
+    async def test_given_an_arm_that_passes_and_names_another_when_run_then_both_go_on(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={
+                "cheap_gate_over_base": True,
+                "control": False,
+                "cheap_carries": {"a2": ("a1", "a3")},
+            }
+        )
+        script = [[appends("Be polite."), CITES, appends("Be kind.")]]
+        await run_climb(climb, run, script=script)
+        ledger = FileLedger(run)
+        assert summary([r for r in in_round(ledger.rows(), 1)]) == [
+            ("r1-a1", "base", 1, "full", "scored", False, 3, "1/8", ""),
+            ("r1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
+            ("r1-a3", "base", 1, "full", "scored", False, 3, "1/8", ""),
+        ]
+        carried = [(e["arm"], e["with"]) for e in ledger.events() if e["event"] == "cheap_carried"]
+        assert carried == [("r1-a1", "r1-a2"), ("r1-a3", "r1-a2")]
+
+    async def test_given_a_carrier_that_is_gated_itself_when_run_then_it_carries_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={
+                "cheap_gate_over_base": True,
+                "control": False,
+                "cheap_carries": {"a1": ("a2",)},
+            }
+        )
+        await run_climb(climb, run, script=[[appends("Be polite."), appends("Be kind.")]])
+        rows = in_round(FileLedger(run).rows(), 1)
+        assert [(r.arm_id, r.stage, r.status) for r in rows] == [
+            ("r1-a1", "cheap", "gated"),
+            ("r1-a2", "cheap", "gated"),
+        ]
+
+    async def test_given_a_named_arm_that_fails_a_hard_gate_when_run_then_it_is_not_carried(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={
+                "cheap_gate_over_base": True,
+                "control": False,
+                "cheap_carries": {"a2": ("a1",)},
+            }
+        )
+        rewrite = ScriptedArm(write={"prompt.txt": "Be concise.\n"}, manifest=NOTE)
+        await run_climb(climb, run, script=[[rewrite, CITES]])
+        rows = in_round(FileLedger(run).rows(), 1)
+        assert [(r.arm_id, r.stage, r.status, r.reason) for r in rows] == [
+            ("r1-a1", "cheap", "gated", "hard gate failed: c1:answers"),
+            ("r1-a2", "full", "scored", ""),
+        ]
+
+
+class TestComparisonSlot:
+    async def test_given_the_best_arm_in_a_comparison_slot_when_run_then_the_other_arm_wins(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"comparison_slots": ("a2",), "control": False}
+        )
+        both = ScriptedArm(
+            append={"prompt.txt": "Always cite sources.\nBe concise.\n"}, manifest=NOTE
+        )
+        terminal = await run_climb(climb, run, script=[[CONCISE, both]])
+        ledger = FileLedger(run)
+        assert terminal.winner_id == "r1-a1"
+        (selection,) = ledger.load_state().selections
+        assert [(s.arm_id, s.note) for s in selection.standings] == [
+            ("r1-a1", ""),
+            ("r1-a2", "comparison only: never selected"),
+        ]
+        found = rewards(ledger.rows())
+        assert (found["r1-a1"], found["r1-a2"]) == (0.3333, 0.7222)
+
+
 class OverrunTarget(SpyTarget):
     """A target whose one named cell reports a cost far above what was reserved for it."""
 

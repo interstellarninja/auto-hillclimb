@@ -158,6 +158,25 @@ class TestRaceSelect:
         selection = select(attempt("r1-control", (4, 4)), attempt("r1-a1", (2, 2)))
         assert selection.winner_id is None
 
+    def test_given_a_leading_arm_in_a_comparison_slot_when_selected_then_the_next_arm_wins(
+        self,
+    ) -> None:
+        strategy = RaceStrategy(arms_per_round=3, resamples=200, comparison_slots=("a2",))
+        attempts = (attempt("r1-a1", (3, 2)), attempt("r1-a2", (4, 4)))
+        selection = strategy.select(pool("r1-a1", "r1-a2"), attempts, 0.0)
+        assert selection.winner_id == "r1-a1"
+        assert [(s.arm_id, s.eligible, s.lead, s.note) for s in selection.standings] == [
+            ("r1-a1", True, 0.125, ""),
+            ("r1-a2", True, 0.5, "comparison only: never selected"),
+        ]
+
+    def test_given_only_a_comparison_arm_leading_when_selected_then_there_is_no_winner(
+        self,
+    ) -> None:
+        strategy = RaceStrategy(arms_per_round=3, resamples=200, comparison_slots=("a1",))
+        selection = strategy.select(pool("r1-a1"), (attempt("r1-a1", (4, 4)),), 0.0)
+        assert selection.winner_id is None
+
     def test_given_a_leading_arm_with_a_failed_hard_gate_when_selected_then_it_cannot_win(
         self,
     ) -> None:

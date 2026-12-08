@@ -70,6 +70,8 @@ from auto_hillclimb.engine.runner import Cell, Runner
 __all__ = ["ClimbMachine"]
 
 _EPSILON = 1e-9
+#: Opens the reason of an arm the cheap stage stopped only because it did not beat the base.
+_NOT_OVER_BASE = "not over the base: "
 
 
 def _mean_reward(results: Sequence[CaseResult]) -> float | None:
@@ -347,11 +349,20 @@ class ClimbMachine:
             self._enter("cheap", {"round": round, "arms": len(runnable)})
             sampled = await self._stage(runnable, cheap, (0,), round, "cheap")
             self._stop_if_cut(runnable, sampled)
+            to_beat = self._base_cheap_reward(pool, cheap)
+            verdicts = {
+                arm.id: sampled[arm.id]
+                if arm.kind == "control"
+                else self._gated(sampled[arm.id], to_beat)
+                for arm in runnable
+            }
+            carried = self._carried(verdicts)
             survivors = []
             for arm in runnable:
-                attempt = sampled[arm.id]
-                if arm.kind != "control":
-                    attempt = self._gated(attempt)
+                attempt = verdicts[arm.id]
+                if arm.id in carried:
+                    self._enter("cheap_carried", {"arm": arm.id, "with": carried[arm.id]})
+                    attempt = sampled[arm.id]
                 if attempt.status == "scored":
                     survivors.append(arm)
                 else:
@@ -536,7 +547,16 @@ class ClimbMachine:
             )
         return attempts
 
-    def _gated(self, attempt: Attempt) -> Attempt:
+    def _base_cheap_reward(self, pool: Pool, cheap: Sequence[Case]) -> float | None:
+        """What an arm has to beat on the cheap stage when the climb says it must beat the
+        base there: the base's mean reward on the same cases, over every trial it has."""
+        if not self._climb.cheap_gate_over_base:
+            return None
+        ids = {case.id for case in cheap}
+        base = pool.attempt(pool.base_id)
+        return _mean_reward([r for r in base.case_results if r.case_id in ids])
+
+    def _gated(self, attempt: Attempt, to_beat: float | None = None) -> Attempt:
         """The cheap stage's verdict on an attempt whose cells all ran."""
         if attempt.status != "scored":
             return attempt
@@ -553,9 +573,34 @@ class ClimbMachine:
             reason = f"hard gate failed: {', '.join(failed)}"
         elif attempt.mean_reward is None or attempt.mean_reward < gate:
             reason = f"cheap-stage reward {attempt.mean_reward} is below the gate {gate:g}"
+        elif to_beat is not None and attempt.mean_reward <= to_beat + _EPSILON:
+            reason = (
+                f"{_NOT_OVER_BASE}cheap-stage reward {attempt.mean_reward:.4f} against the "
+                f"base's {to_beat:.4f} on the same cases"
+            )
         else:
             return attempt
         return attempt.model_copy(update={"status": "gated", "reason": reason})
+
+    def _carried(self, verdicts: Mapping[str, Attempt]) -> dict[str, str]:
+        """Arm id to the arm that carries it: arms that did not beat the base on the cheap
+        stage and go to the full stage all the same, because an arm that names their slot
+        (`Climb.cheap_carries`) passed. An arm a hard gate or the declared gate stopped, or
+        one that was not scored, is never carried."""
+        slots = {arm_id.partition("-")[2]: arm_id for arm_id in verdicts}
+        carried: dict[str, str] = {}
+        for slot, names in self._climb.cheap_carries.items():
+            carrier = slots.get(slot)
+            if carrier is None or verdicts[carrier].status != "scored":
+                continue
+            for name in names:
+                arm_id = slots.get(name)
+                if arm_id is None or arm_id in carried:
+                    continue
+                attempt = verdicts[arm_id]
+                if attempt.status == "gated" and attempt.reason.startswith(_NOT_OVER_BASE):
+                    carried[arm_id] = carrier
+        return carried
 
     def _stop_if_cut(self, arms: Sequence[Arm], attempts: Mapping[str, Attempt]) -> None:
         """When the cap cut a stage short, every arm in it is recorded as stopped."""

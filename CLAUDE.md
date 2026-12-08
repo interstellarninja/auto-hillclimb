@@ -77,6 +77,11 @@ interrupted climb and an uninterrupted one write the same ledger.
 - A cheap declaration for a first look at a new target: `noise_reading: none` scores the base
   arm once (the noise is then not measured and no arm can be selected) and `control: false`
   runs a round with no unchanged control. Both are off by default.
+- A race in two stages, declared: `cheap_gate_over_base: true` sends an arm to the full
+  stage only when its cheap-stage reward beats the base's on the same cases;
+  `cheap_carries: {a3: [a1, a2]}` sends the named slots' arms on with a slot that passed (the
+  parts of a combined arm); `comparison_slots: [a4]` names slots whose arms are run and
+  reported and never selected. All three are off by default.
 - `report --compare <run_dir> <run_dir>` prints runs side by side, one line per arm.
 - A target may check an arm itself when it builds it. A failed check raises `ArmRefused`: the
   arm is recorded as refused and never run. What a passed check found is the row's `checks`.

@@ -2,7 +2,9 @@
 tests.
 
     cases(split)   one case per declared task; ``search`` tasks are the engine's full stage,
-                   ``held_out`` tasks its held-out set, and there is no cheap stage
+                   ``held_out`` tasks its held-out set, and there is no cheap stage unless the
+                   benchmark is set up with one: then the search tasks are the cheap stage
+                   too, so an arm's first trial of each is run before its other trials
     stage          the task's image built if it is not there, a container started from it
                    with the task's limits, and the task's instruction as the prompt. The
                    staged case carries the container as its `Environment`
@@ -107,6 +109,7 @@ class TerminalBenchBenchmark:
         docker: Docker | None = None,
         max_memory_mb: int = 4096,
         owner: int | None = None,
+        cheap_stage: bool = False,
     ) -> None:
         """
         Args:
@@ -117,6 +120,8 @@ class TerminalBenchBenchmark:
                 target's agent needs to be there (its runtime).
             max_memory_mb: A task that asks for more memory than this is refused.
             owner: The process containers are labelled as belonging to; None is this one.
+            cheap_stage: The search tasks are the engine's cheap stage as well as its full
+                stage: one trial of each comes first, and the engine's gate reads it.
         """
         if not tasks:
             raise BenchmarkError("a Terminal-Bench benchmark needs at least one task")
@@ -130,6 +135,7 @@ class TerminalBenchBenchmark:
         self._docker = docker or Docker()
         self._max_memory_mb = max_memory_mb
         self._owner = os.getpid() if owner is None else owner
+        self._cheap_stage = cheap_stage
         self._live: dict[str, _Live] = {}
         self._swept = False
 
@@ -142,9 +148,9 @@ class TerminalBenchBenchmark:
         return load_task(self._root, task_id)
 
     def cases(self, split: Split) -> tuple[Case, ...]:
-        if split == "cheap":
+        if split == "cheap" and not self._cheap_stage:
             return ()
-        wanted: TerminalBenchSplit = "search" if split == "full" else "held_out"
+        wanted: TerminalBenchSplit = "held_out" if split == "held_out" else "search"
         cases: list[Case] = []
         for task_id in self._tasks:
             if self.split_of(task_id) != wanted:
