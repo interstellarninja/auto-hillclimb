@@ -159,6 +159,7 @@ class ClimbMachine:
             clock=self._clock,
             max_new_cells=self._max_new_cells,
         )
+        self._unconfirmed: str | None = None
         try:
             winner_id = await self._walk()
             terminal = Terminal(
@@ -166,6 +167,8 @@ class ClimbMachine:
                 winner_id=winner_id,
                 reason="a winner cleared the noise reading"
                 if winner_id
+                else self._unconfirmed
+                if self._unconfirmed
                 else "no arm cleared the noise reading"
                 if self._climb.noise_reading == "repeat"
                 else "the noise reading was not measured, so no arm could be selected",
@@ -278,7 +281,34 @@ class ClimbMachine:
             for arm in finalists:
                 self._record(arm, final[arm.id])
             self._save(held_out={arm.id: final[arm.id].mean_reward for arm in finalists})
+            if winner_id is not None:
+                winner_id = self._confirmed(winner_id, final)
         return winner_id
+
+    def _confirmed(self, winner_id: str, final: Mapping[str, Attempt]) -> str | None:
+        """The winner, when it beats the base on the held-out set; else None, with the reason
+        kept for the terminal. A lead on the development cases that the held-out set does not
+        repeat is not a finding."""
+        base, won = final[BASE_ARM_ID], final[winner_id]
+        if (
+            base.status == "scored"
+            and won.status == "scored"
+            and base.mean_reward is not None
+            and won.mean_reward is not None
+            and won.mean_reward > base.mean_reward + _EPSILON
+        ):
+            return winner_id
+        scores = (
+            f"{won.mean_reward:.4f} against {base.mean_reward:.4f}"
+            if won.mean_reward is not None and base.mean_reward is not None
+            else f"{won.status} against {base.status}"
+        )
+        self._unconfirmed = (
+            f"{winner_id} cleared the noise reading and did not beat the base on the held-out "
+            f"set ({scores}), so it is not the winner"
+        )
+        self._enter("unconfirmed", {"arm": winner_id})
+        return None
 
     async def _round(
         self,

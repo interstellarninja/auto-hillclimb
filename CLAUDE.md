@@ -50,7 +50,9 @@ entry points, `uv sync` installs them.
 - A baseline and a noise reading come before any arm is scored. The noise reading is read case
   by case (`core/aggregate.case_disagreement`: the mean per-case difference between the base
   and its repeat), never as the difference of their means. A winner must lead by more than
-  the noise reading and by at least the declared minimum effect.
+  the noise reading and by at least the declared minimum effect, and then beat the base on
+  the held-out set when there is one; a round's selection the held-out set does not repeat
+  ends the climb with no winner and says so.
 - Exactly one terminal: `reported`, `stopped` or `failed`.
 
 ## How a run resumes

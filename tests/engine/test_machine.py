@@ -249,6 +249,37 @@ class TestNoiseReadCaseByCase:
         assert rewards(FileLedger(run).rows())["r1-a1"] == 1.0
 
 
+class TestHeldOutConfirmsTheWinner:
+    async def test_given_a_winner_that_does_not_beat_the_base_held_out_when_run_then_no_winner(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1)
+        # The arm's gain on the development cases does not carry to the held-out case.
+        unconfirmed = FakeFault(kind="omit", case="h1", arm="r1-a1", keyword="cite")
+        terminal = await run_climb(climb, run, script=[[CITES]], faults=[unconfirmed])
+        state = FileLedger(run).load_state()
+        assert terminal == Terminal(
+            kind="reported",
+            reason=(
+                "r1-a1 cleared the noise reading and did not beat the base on the held-out "
+                "set (0.0000 against 0.0000), so it is not the winner"
+            ),
+        )
+        assert state.held_out == {"base": 0.0, "r1-a1": 0.0}
+        assert [s.winner_id for s in state.selections] == ["r1-a1"]
+
+    async def test_given_a_winner_that_beats_the_base_held_out_when_run_then_it_wins(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        terminal = await run_climb(make_climb(tmp_path, max_rounds=1), run, script=[[CITES]])
+        assert terminal == Terminal(
+            kind="reported", reason="a winner cleared the noise reading", winner_id="r1-a1"
+        )
+        assert FileLedger(run).load_state().held_out == {"base": 0.0, "r1-a1": 0.5}
+
+
 class TestClimbWithNoWinner:
     async def test_given_a_lead_inside_the_noise_when_the_climb_runs_then_no_arm_wins(
         self, tmp_path: Path
@@ -599,10 +630,12 @@ class TestComparisonSlot:
         both = ScriptedArm(
             append={"prompt.txt": "Always cite sources.\nBe concise.\n"}, manifest=NOTE
         )
-        terminal = await run_climb(climb, run, script=[[CONCISE, both]])
+        await run_climb(climb, run, script=[[CONCISE, both]])
         ledger = FileLedger(run)
-        assert terminal.winner_id == "r1-a1"
         (selection,) = ledger.load_state().selections
+        # The round selects r1-a1; conciseness is not scored on the held-out case, so the
+        # held-out set does not confirm it and the climb ends with no winner.
+        assert selection.winner_id == "r1-a1"
         assert [(s.arm_id, s.note) for s in selection.standings] == [
             ("r1-a1", ""),
             ("r1-a2", "comparison only: never selected"),

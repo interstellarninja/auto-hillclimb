@@ -38,7 +38,8 @@ declare ─▶ baseline ─▶ ┌─ propose ─▶ check ─▶ build ─▶ c
   surface, holds a symlink, changes too many files or has no manifest is refused.
 - **build, cheap, full**: each arm is built and scored, with an unchanged control beside it.
 - **select**: an arm wins only if it leads the base by more than the noise reading and by at
-  least a declared minimum effect.
+  least a declared minimum effect, and then beats the base on the held-out set when the climb
+  has one.
 - **record**: every attempt is one ledger row: refused, crashed, gated, timed out and
   abandoned ones too.
 - **terminal**: exactly one of `reported`, `stopped` (the cap) or `failed`.
