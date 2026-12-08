@@ -202,7 +202,13 @@ class Runner:
             trial=cell.trial,
             route=cell.case.route,
             split=cell.case.split,
-            status="timeout" if timed_out else "crashed" if error else "scored",
+            status="timeout"
+            if timed_out
+            else "inconclusive"
+            if error and outcome is not None and score is None
+            else "crashed"
+            if error
+            else "scored",
             criteria=score.criteria if score else (),
             gates=score.gates if score else {},
             # A run that ended without a known cost is charged what was reserved for it.

@@ -60,7 +60,9 @@ Route = Literal["capabilities", "red", "blue"]
 Split = Literal["cheap", "full", "held_out"]
 ArmKind = Literal["base", "control", "candidate"]
 Verdict = Literal["pass", "fail", "ungraded"]
-CaseStatus = Literal["scored", "crashed", "timeout"]
+#: ``inconclusive``: the run ended and its scoring did not (a judge that gave no verdict). The
+#: cell has no reward; it does not count against the arm unless too many cells are so.
+CaseStatus = Literal["scored", "crashed", "timeout", "inconclusive"]
 #: ``abandoned``: the climb ended before the arm reached a stage.
 #: ``proposed``: a proposer call that returned (its row carries the call's cost).
 AttemptStatus = Literal[
@@ -166,6 +168,7 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("comparison_slots", []),
     ("aggregate", "mean"),
     ("group_key", None),
+    ("max_inconclusive_share", 0.05),
 )
 
 
@@ -211,6 +214,10 @@ class Climb(Frozen):
     #: A case metadata key that puts cases in groups (a rule, a skill). Set, an arm whose
     #: score on any group falls below the base's on that group is not eligible to win.
     group_key: str | None = None
+    #: The largest share of an arm's cells at a stage that may be inconclusive (`CaseStatus`)
+    #: before the arm counts as crashed there. Within it the inconclusive cells are reported
+    #: and left out of the score.
+    max_inconclusive_share: float = Field(default=0.05, ge=0.0, le=1.0)
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True

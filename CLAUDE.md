@@ -94,6 +94,10 @@ interrupted climb and an uninterrupted one write the same ledger.
   costs nothing (the target was never called); a target that fails knowing its model calls
   raises `TargetError(..., usage=rows)`, an empty tuple when it made none. Only a timeout or a
   failure with unknown usage is charged its reservation (`cost_estimated`).
+- A cell whose run ended and whose scoring did not (a judge with no verdict) is
+  `inconclusive`: it has no reward and is left out of the score. An arm is crashed at a stage
+  only when more than `max_inconclusive_share` of its cells there are inconclusive (default
+  0.05); within it the ledger row's reason lists them.
 - A target may report facts about a run (`RunOutcome.facts`): counts and yes-or-no readings
   taken from the run itself. The report prints them as columns, one line per run.
 - A benchmark may stage a case in a container instead of a folder (`CaseInput.environment`):

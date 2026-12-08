@@ -10,7 +10,7 @@ import pytest
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
 from auto_hillclimb.adapters.proposers.fake import ScriptedArm
 from auto_hillclimb.adapters.targets.fake import FakeFault
-from auto_hillclimb.core.errors import ClimbDrift, ClimbPaused, ClimbRefused
+from auto_hillclimb.core.errors import BenchmarkError, ClimbDrift, ClimbPaused, ClimbRefused
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
     CaseInput,
@@ -278,6 +278,56 @@ class TestHeldOutConfirmsTheWinner:
             kind="reported", reason="a winner cleared the noise reading", winner_id="r1-a1"
         )
         assert FileLedger(run).load_state().held_out == {"base": 0.0, "r1-a1": 0.5}
+
+
+class NoVerdictBenchmark(FakeBenchmark):
+    """A benchmark whose judge gives no verdict on the cells whose folder ends in ``cells``."""
+
+    def __init__(self, path: Path, *, cells: tuple[str, ...]) -> None:
+        super().__init__(path)
+        self._cells = cells
+
+    async def score(self, case: Case, outcome: RunOutcome, limits: Limits) -> CaseScore:
+        if outcome.workdir and outcome.workdir.endswith(self._cells):
+            raise BenchmarkError(f"case {case.id}: the judge gave no verdict twice")
+        return await super().score(case, outcome, limits)
+
+
+class TestInconclusiveCells:
+    async def test_given_one_inconclusive_base_cell_within_the_share_when_run_then_it_is_reported(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"max_inconclusive_share": 0.5}
+        )
+        benchmark = NoVerdictBenchmark(cases_path(climb), cells=("base/c2/0",))
+        terminal = await run_climb(climb, run, script=[[CITES]], benchmark=benchmark)
+        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+        (base_row,) = [r for r in FileLedger(run).rows() if r.key == ("base", False)]
+        assert (base_row.status, base_row.reason, base_row.cells) == (
+            "scored",
+            "inconclusive on 1 of 3 cells: c2#0",
+            3,
+        )
+
+    async def test_given_more_inconclusive_cells_than_the_share_when_run_then_the_climb_fails(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"max_inconclusive_share": 0.0}
+        )
+        benchmark = NoVerdictBenchmark(cases_path(climb), cells=("base/c2/0",))
+        terminal = await run_climb(climb, run, script=[[CITES]], benchmark=benchmark)
+        assert terminal == Terminal(
+            kind="failed",
+            reason="BaselineFailed: the base arm was not scored on every case: base crashed",
+        )
+        (base_row,) = [r for r in FileLedger(run).rows() if r.key == ("base", False)]
+        assert base_row.reason == (
+            "inconclusive on 1 of 3 cells, more than the declared share 0.00: c2#0"
+        )
 
 
 class TestClimbWithNoWinner:

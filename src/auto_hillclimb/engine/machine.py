@@ -576,6 +576,15 @@ class ClimbMachine:
                 reason = "crashed on " + ", ".join(
                     f"{r.case_id}#{r.trial}" for r in results if r.status == "crashed"
                 )
+            elif unsure := [
+                f"{r.case_id}#{r.trial}" for r in results if r.status == "inconclusive"
+            ]:
+                share = self._climb.max_inconclusive_share
+                reason = f"inconclusive on {len(unsure)} of {len(results)} cells"
+                if len(unsure) > share * len(results) + _EPSILON:
+                    status = "crashed"
+                    reason += f", more than the declared share {share:.2f}"
+                reason += ": " + ", ".join(unsure)
             attempts[arm.id] = Attempt(
                 arm_id=arm.id,
                 round=round,

@@ -11,7 +11,7 @@ import pytest
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
 from auto_hillclimb.adapters.proposers.fake import FakeProposer
 from auto_hillclimb.adapters.targets.fake import FakeFault, FakeTarget
-from auto_hillclimb.core.errors import BudgetExhausted, TargetError
+from auto_hillclimb.core.errors import BenchmarkError, BudgetExhausted, TargetError
 from auto_hillclimb.core.reward import CriterionPassRate
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
@@ -97,6 +97,7 @@ class SpyBenchmark(FakeBenchmark):
     released: list[str]
     stage_threads: list[int]
     break_stage_on: str | None = None
+    no_verdict_on: str | None = None
 
     def stage(self, case: Case, workdir: Path) -> CaseInput:
         if case.id == self.break_stage_on:
@@ -109,6 +110,8 @@ class SpyBenchmark(FakeBenchmark):
         self.released.append(staged.case_id)
 
     async def score(self, case: Case, outcome: RunOutcome, limits: Limits) -> CaseScore:
+        if case.id == self.no_verdict_on:
+            raise BenchmarkError(f"case {case.id}: the judge gave no verdict twice")
         self.limits.append(limits.max_cost_usd)
         self.workdirs.append(outcome.workdir)
         return await super().score(case, outcome, limits)
@@ -410,6 +413,28 @@ class TestRunnerCrashCost:
         )
         assert world.target.ran == []
         assert world.gate.spent_usd == 0.0
+
+
+class TestRunnerInconclusive:
+    async def test_given_a_judge_with_no_verdict_when_run_then_the_cell_is_inconclusive(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        world.benchmark.no_verdict_on = "c2"
+        batch = await world.runner.run(await world.cells("c2"))
+        assert batch.results[("base", "c2", 0)] == CaseResult(
+            arm_id="base",
+            case_id="c2",
+            trial=0,
+            route="capabilities",
+            split="full",
+            status="inconclusive",
+            agent_cost_usd=0.01,
+            input_tokens=8_000,
+            output_tokens=1_000,
+            error="BenchmarkError: case c2: the judge gave no verdict twice",
+        )
+        assert world.gate.spent_usd == pytest.approx(0.01)
 
 
 class TestRunnerRelease:
