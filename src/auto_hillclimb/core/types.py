@@ -7,7 +7,7 @@ import json
 import re
 from collections.abc import Sequence
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -181,6 +181,7 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("group_key", None),
     ("max_inconclusive_share", 0.05),
     ("binds", None),
+    ("quarantine", {}),
 )
 
 
@@ -233,6 +234,11 @@ class Climb(Frozen):
     #: Set, the climb ends after the baseline, with no round run, unless the base arm shows
     #: this fact on enough of its cells (`Binds`).
     binds: Binds | None = None
+    #: Case id to the reason it is taken out of the frozen set (a defect found in an earlier
+    #: climb). Never staged, never scored, never shown to a proposer. The case set the climb
+    #: is run on is then a new one (`case_set_hash`); a quarantine added to a running climb
+    #: is a changed declaration and is refused.
+    quarantine: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True
@@ -243,6 +249,14 @@ class Climb(Frozen):
     target_options: dict[str, JsonValue] = Field(default_factory=dict)
     benchmark_options: dict[str, JsonValue] = Field(default_factory=dict)
     proposer_options: dict[str, JsonValue] = Field(default_factory=dict)
+
+    def case_set_hash(self, benchmark_hash: str) -> str:
+        """The hash of the cases this climb is run on: the benchmark's own hash when nothing
+        is quarantined, else a hash over it and the quarantined case ids."""
+        if not self.quarantine:
+            return benchmark_hash
+        body = json.dumps([benchmark_hash, sorted(self.quarantine)])
+        return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
     def fingerprint(self) -> str:
         body = self.model_dump(mode="json")

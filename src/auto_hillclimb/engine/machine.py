@@ -18,7 +18,7 @@ abandoned when the climb ended before the arm reached a stage.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 
 from pydantic import JsonValue
@@ -74,13 +74,18 @@ _EPSILON = 1e-9
 _NOT_OVER_BASE = "not over the base: "
 
 
-def case_groups(benchmark: BenchmarkAdapter, key: str) -> dict[str, str]:
-    """Case id to its group: the value of ``key`` in each case's metadata, over every split.
-    A case without one is refused: a climb that groups by a key groups every case."""
+def case_groups(
+    benchmark: BenchmarkAdapter, key: str, skip: Collection[str] = ()
+) -> dict[str, str]:
+    """Case id to its group: the value of ``key`` in each case's metadata, over every split,
+    leaving out the cases in ``skip`` (quarantined). A case without one is refused: a climb
+    that groups by a key groups every case."""
     groups: dict[str, str] = {}
     splits: tuple[Split, ...] = ("cheap", "full", "held_out")
     for split in splits:
         for case in benchmark.cases(split):
+            if case.id in skip:
+                continue
             value = case.metadata.get(key)
             if not isinstance(value, str) or not value:
                 raise ClimbRefused(
@@ -145,7 +150,9 @@ class ClimbMachine:
         if state.terminal is not None:
             return state.terminal
         if self._climb.group_key is not None and not state.groups:
-            self._save(groups=case_groups(self._benchmark, self._climb.group_key))
+            self._save(
+                groups=case_groups(self._benchmark, self._climb.group_key, self._climb.quarantine)
+            )
         if self._owner_refusals:
             self._save(owner_refusals={**state.owner_refusals, **self._owner_refusals})
             self._ledger.event("owner_refusal", {"arms": ", ".join(sorted(self._owner_refusals))})
@@ -195,18 +202,34 @@ class ClimbMachine:
         unknown = sorted(set(given.case_ids) - known)
         if unknown:
             raise ClimbRefused(f"the benchmark has no case named: {', '.join(unknown)}")
+        every = known | {case.id for case in self._benchmark.cases("cheap")}
+        stray = sorted(set(given.quarantine) - every)
+        if stray:
+            raise ClimbRefused(
+                f"the climb quarantines a case the benchmark has not: {', '.join(stray)}"
+            )
         declared = self._ledger.declare(
             given,
             benchmark_hash=self._benchmark.content_hash(),
             scorer_hash=scorer_identity(self._benchmark, reward),
         )
         self._ledger.event("declare", {"climb": declared.id})
+        if declared.quarantine:
+            self._ledger.event(
+                "quarantine",
+                {
+                    "cases": ", ".join(sorted(declared.quarantine)),
+                    "case_set_hash": declared.case_set_hash(declared.benchmark_hash),
+                },
+            )
         return declared
 
     def _cases(self, split: Split) -> tuple[Case, ...]:
         wanted = set(self._climb.case_ids)
         return tuple(
-            case for case in self._benchmark.cases(split) if not wanted or case.id in wanted
+            case
+            for case in self._benchmark.cases(split)
+            if (not wanted or case.id in wanted) and case.id not in self._climb.quarantine
         )
 
     def _leader(self) -> str | None:

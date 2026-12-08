@@ -873,6 +873,49 @@ class TestKillAndResume:
         )
 
 
+class TestQuarantine:
+    """A defective case leaves a frozen set by declaration, with a reason, never mid-race."""
+
+    async def test_given_a_quarantined_case_when_run_then_it_is_never_staged(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"quarantine": {"c3": "its answer is in the prompt; no tool is needed"}}
+        )
+        target = SpyTarget(climb)
+        await run_climb(climb, run, script=[[CITES]], target=target)
+        assert {case for _, case, _ in target.ran} == {"c1", "c2", "h1"}
+        assert {r.case_id for r in FileLedger(run).case_results()} == {"c1", "c2", "h1"}
+
+    async def test_given_a_quarantine_when_declared_then_the_case_set_hash_is_new(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path)
+        held = climb.model_copy(update={"quarantine": {"c3": "a defect"}})
+        assert climb.case_set_hash("b") == "b"
+        assert held.case_set_hash("b") not in ("b", climb.case_set_hash("b"))
+        assert held.case_set_hash("b") == held.model_copy().case_set_hash("b")
+
+    async def test_given_a_running_climb_when_a_case_is_quarantined_then_the_run_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SpyTarget(climb, kill_after=4))
+        held = climb.model_copy(update={"quarantine": {"c3": "a defect"}})
+        with pytest.raises(ClimbDrift, match="quarantine"):
+            await run_climb(held, run, target=SpyTarget(held))
+
+    async def test_given_a_quarantine_of_an_unknown_case_when_run_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(update={"quarantine": {"c9": "a defect"}})
+        with pytest.raises(ClimbRefused, match="quarantines a case the benchmark has not: c9"):
+            await run_climb(climb, tmp_path / "run")
+
+
 class TestDeclare:
     async def test_given_a_run_directory_when_resumed_with_a_changed_climb_then_it_is_refused(
         self, tmp_path: Path

@@ -140,6 +140,15 @@ def render_report(
         else "noise      not measured   (the base arm was scored once; no arm can be selected)",
         f"spend      ${agent + judge + proposer:.4f} of ${climb.budget.cap_usd:.2f}"
         f"   (agent ${agent:.4f}, judge ${judge:.4f}, proposer ${proposer:.4f})",
+        *(
+            [
+                f"cases      set {climb.case_set_hash(climb.benchmark_hash)[:12]}, "
+                f"benchmark {climb.benchmark_hash[:12]} less the quarantined: "
+                + "; ".join(f"{case} ({why})" for case, why in sorted(climb.quarantine.items()))
+            ]
+            if climb.quarantine
+            else []
+        ),
         "",
     ]
     held_out = {r.arm_id for r in rows if r.stage == "finalise"}

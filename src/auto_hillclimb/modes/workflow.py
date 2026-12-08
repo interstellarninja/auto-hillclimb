@@ -33,7 +33,9 @@ def _strategy(climb: Climb, benchmark: BenchmarkAdapter) -> SearchStrategy:
             control=climb.control,
             comparison_slots=climb.comparison_slots,
             aggregate=climb.aggregate,
-            groups=None if climb.group_key is None else case_groups(benchmark, climb.group_key),
+            groups=None
+            if climb.group_key is None
+            else case_groups(benchmark, climb.group_key, climb.quarantine),
         )
     raise ClimbRefused(f"no strategy for topology {climb.topology!r}")
 

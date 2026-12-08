@@ -106,6 +106,10 @@ interrupted climb and an uninterrupted one write the same ledger.
   budget_reached, min_share: 0.5}` ends the climb after the baseline, reported with no round
   run, unless the target reported that fact as true on at least that share of the base arm's
   cells. Arms that change a mechanism the base never reaches cannot differ.
+- A case found defective leaves a frozen set by declaration, never by editing the set:
+  `quarantine: {case_id: reason}` keeps it from being staged, scored or shown, and the climb
+  is run on a new case set (`Climb.case_set_hash`, in the report). Added to a climb already
+  running, it is a changed declaration and is refused.
 - A target may report facts about a run (`RunOutcome.facts`): counts and yes-or-no readings
   taken from the run itself. The report prints them as columns, one line per run.
 - A benchmark may stage a case in a container instead of a folder (`CaseInput.environment`):

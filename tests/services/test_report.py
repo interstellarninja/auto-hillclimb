@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from auto_hillclimb.core.types import CaseResult
+from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.report import compare_runs, paired_difference, report_run
 from tests.support import CITES, OUTSIDE, Killed, SpyTarget, make_climb, run_climb
 
@@ -129,6 +130,22 @@ class TestReport:
             "noise      not measured   (the base arm was scored once; no arm can be selected)",
         ]
         assert [line.split()[0] for line in lines[8:11]] == ["base", "r1-proposer", "r1-a1"]
+
+    async def test_given_a_quarantined_case_when_reported_then_the_case_set_and_reason_are_shown(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"quarantine": {"c3": "no tool is needed"}}
+        )
+        await run_climb(climb, run, script=[[CITES]])
+        declared = FileLedger(run).load_climb()
+        (line,) = [x for x in report_run(run).splitlines() if x.startswith("cases ")]
+        assert line == (
+            f"cases      set {declared.case_set_hash(declared.benchmark_hash)[:12]}, "
+            f"benchmark {declared.benchmark_hash[:12]} less the quarantined: "
+            "c3 (no tool is needed)"
+        )
 
 
 COMPARED = """\

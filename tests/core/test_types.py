@@ -75,6 +75,7 @@ class TestClimb:
         assert body.pop("comparison_slots") == []
         assert (body.pop("aggregate"), body.pop("group_key")) == ("mean", None)
         assert (body.pop("max_inconclusive_share"), body.pop("binds")) == (0.05, None)
+        assert body.pop("quarantine") == {}
         earlier = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
         assert climb.fingerprint() == earlier
 
@@ -99,8 +100,9 @@ class TestClimb:
             climb.model_copy(update={"group_key": "rule"}).fingerprint(),
             climb.model_copy(update={"max_inconclusive_share": 0.0}).fingerprint(),
             climb.model_copy(update={"binds": Binds(fact="budget_reached")}).fingerprint(),
+            climb.model_copy(update={"quarantine": {"c3": "a defect"}}).fingerprint(),
         }
-        assert len(fingerprints) == 12
+        assert len(fingerprints) == 13
 
     def test_given_a_declared_climb_when_a_field_is_assigned_then_it_is_refused(
         self, tmp_path: Path
