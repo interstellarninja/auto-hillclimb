@@ -206,6 +206,49 @@ cases:
 NOISE = FakeFault(kind="omit", case="c2", arm="base-repeat", keyword="answer")
 
 
+#: Four pass-or-fail cases. The base run fails c1 and the repeat fails c2: equal means, two
+#: cases of four that disagree. The A/A shape of the rules epoch, made small.
+FLIP_CASES = """\
+cases:
+""" + "".join(
+    f"""  - id: f{i}
+    split: full
+    prompt: "Answer."
+    criteria:
+      - {{id: answers, keyword: "answer the question"}}
+"""
+    for i in range(1, 5)
+)
+FLIPS = [
+    FakeFault(kind="omit", case="f1", arm="base", keyword="answer"),
+    FakeFault(kind="omit", case="f2", arm="base-repeat", keyword="answer"),
+]
+
+
+class TestNoiseReadCaseByCase:
+    async def test_given_two_runs_that_flip_different_cases_when_read_then_the_floor_counts_them(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cases=FLIP_CASES, max_rounds=1)
+        await run_climb(climb, run, script=[[CONCISE]], faults=FLIPS)
+        ledger = FileLedger(run)
+        assert (rewards(ledger.rows())["base"], rewards(ledger.rows())["base-repeat"]) == (
+            0.75,
+            0.75,
+        )
+        assert ledger.load_state().noise_floor == 0.5
+
+    async def test_given_a_one_case_lead_inside_two_flipped_cases_when_run_then_no_arm_wins(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cases=FLIP_CASES, max_rounds=1)
+        terminal = await run_climb(climb, run, script=[[CONCISE]], faults=FLIPS)
+        assert terminal == Terminal(kind="reported", reason="no arm cleared the noise reading")
+        assert rewards(FileLedger(run).rows())["r1-a1"] == 1.0
+
+
 class TestClimbWithNoWinner:
     async def test_given_a_lead_inside_the_noise_when_the_climb_runs_then_no_arm_wins(
         self, tmp_path: Path

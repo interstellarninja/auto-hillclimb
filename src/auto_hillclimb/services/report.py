@@ -135,7 +135,7 @@ def render_report(
             else f"{terminal.kind}: {terminal.reason}"
         ),
         f"winner     {(terminal.winner_id if terminal else None) or 'none'}",
-        f"noise      {_number(state.noise_floor)}   (|base - base-repeat| on the full stage)"
+        f"noise      {_number(state.noise_floor)}   (case-by-case, base vs base-repeat)"
         if climb.noise_reading == "repeat"
         else "noise      not measured   (the base arm was scored once; no arm can be selected)",
         f"spend      ${agent + judge + proposer:.4f} of ${climb.budget.cap_usd:.2f}"

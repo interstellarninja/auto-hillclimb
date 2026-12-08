@@ -23,7 +23,7 @@ from pathlib import Path
 
 from pydantic import JsonValue
 
-from auto_hillclimb.core.aggregate import aggregate_reward
+from auto_hillclimb.core.aggregate import aggregate_reward, case_disagreement
 from auto_hillclimb.core.errors import (
     ArmRefused,
     AutoHillclimbError,
@@ -249,10 +249,12 @@ class ClimbMachine:
             )
         noise_floor: float | None = None
         if climb.noise_reading == "repeat":
-            first = baseline[BASE_ARM_ID].mean_reward
-            second = baseline[BASE_REPEAT_ARM_ID].mean_reward
-            assert first is not None and second is not None
-            noise_floor = abs(first - second)
+            noise_floor = case_disagreement(
+                baseline[BASE_ARM_ID].case_results,
+                baseline[BASE_REPEAT_ARM_ID].case_results,
+                climb.aggregate,
+            )
+            assert noise_floor is not None
             self._save(noise_floor=noise_floor)
         self._enter("noise", {"noise_floor": noise_floor})
 

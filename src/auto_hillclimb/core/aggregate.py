@@ -9,6 +9,11 @@
 pass^k. A case whose trials include an unscored cell (reward None) counts on the cells it has.
 Groups are the cases a benchmark puts together under one value of a case metadata key (a
 rule, a skill, a route): `group_scores` is the arm's score per group.
+
+The noise reading compares two identical runs case by case (`case_disagreement`): the mean over
+the cases both scored of the difference between their two case scores. With pass-or-fail case
+scores it is the share of cases that flipped. Two runs can have equal means while cases flip
+in both directions, so the difference of the means would read zero where the runs disagree.
 """
 
 from __future__ import annotations
@@ -19,7 +24,14 @@ from typing import Literal
 
 from auto_hillclimb.core.types import CaseResult
 
-__all__ = ["Aggregate", "aggregate_reward", "group_scores", "single_run"]
+__all__ = [
+    "Aggregate",
+    "aggregate_reward",
+    "case_disagreement",
+    "case_scores",
+    "group_scores",
+    "single_run",
+]
 
 Aggregate = Literal["mean", "pass_hat_k"]
 
@@ -32,13 +44,29 @@ def _by_case(results: Iterable[CaseResult]) -> dict[str, list[float]]:
     return by_case
 
 
+def case_scores(results: Iterable[CaseResult], how: Aggregate = "mean") -> dict[str, float]:
+    """Case id to the case's score over its trials: the mean, or the lowest for pass^k. A
+    case with no rewarded cell is absent."""
+    per_case = min if how == "pass_hat_k" else mean
+    return {case: per_case(rewards) for case, rewards in _by_case(results).items()}
+
+
 def aggregate_reward(results: Iterable[CaseResult], how: Aggregate = "mean") -> float | None:
     """The arm's score over ``results``; None when no cell has a reward."""
-    by_case = _by_case(results)
-    if not by_case:
+    scores = case_scores(results, how)
+    return mean(scores.values()) if scores else None
+
+
+def case_disagreement(
+    first: Iterable[CaseResult], second: Iterable[CaseResult], how: Aggregate = "mean"
+) -> float | None:
+    """The mean, over the cases both runs scored, of the difference between their case
+    scores; None when they share no case. Never less than the difference of their means."""
+    a, b = case_scores(first, how), case_scores(second, how)
+    shared = sorted(a.keys() & b.keys())
+    if not shared:
         return None
-    per_case = min if how == "pass_hat_k" else mean
-    return mean(per_case(rewards) for rewards in by_case.values())
+    return mean(abs(a[case] - b[case]) for case in shared)
 
 
 def single_run(results: Iterable[CaseResult]) -> float | None:

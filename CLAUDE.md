@@ -47,8 +47,10 @@ entry points, `uv sync` installs them.
 - One choke point (`engine/runner.py`) reserves spend before a cell and settles after it at
   the cell's true cost. A cell over its ceiling is flagged; spend past the cap ends the climb
   as `stopped`.
-- A baseline and a noise reading come before any arm is scored. A winner must lead by more
-  than the noise reading and by at least the declared minimum effect.
+- A baseline and a noise reading come before any arm is scored. The noise reading is read case
+  by case (`core/aggregate.case_disagreement`: the mean per-case difference between the base
+  and its repeat), never as the difference of their means. A winner must lead by more than
+  the noise reading and by at least the declared minimum effect.
 - Exactly one terminal: `reported`, `stopped` or `failed`.
 
 ## How a run resumes

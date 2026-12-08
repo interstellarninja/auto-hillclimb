@@ -14,7 +14,7 @@ climb      test-climb
 target     fake   benchmark fake   route capabilities   reward criterion_pass_rate   topology race
 terminal   reported: a winner cleared the noise reading
 winner     r1-a1
-noise      0.0000   (|base - base-repeat| on the full stage)
+noise      0.0000   (case-by-case, base vs base-repeat)
 spend      $0.1540 of $1.00   (agent $0.1400, judge $0.0140, proposer $0.0000)
 
 arm          parent  round  stage     status    cells  reward  vs base  criteria  cost $  note
@@ -104,7 +104,7 @@ class TestReport:
         assert report_run(run).splitlines()[2:6] == [
             "terminal   none yet (the climb can be resumed)",
             "winner     none",
-            "noise      -   (|base - base-repeat| on the full stage)",
+            "noise      -   (case-by-case, base vs base-repeat)",
             "spend      $0.0220 of $1.00   (agent $0.0200, judge $0.0020, proposer $0.0000)",
         ]
 

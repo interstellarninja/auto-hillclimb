@@ -29,7 +29,9 @@ declare ─▶ baseline ─▶ ┌─ propose ─▶ check ─▶ build ─▶ c
 
 - **declare**: one YAML file names the target, the surface a proposer may change, the
   benchmark, the reward and the budget. It is hashed; a later edit is refused.
-- **baseline**: the unchanged harness is scored twice. The difference is the noise reading.
+- **baseline**: the unchanged harness is scored twice. How far the two runs disagree case by case
+  (the mean per-case difference; with pass-or-fail cases, the share of cases that flipped) is
+  the noise reading.
 - **propose**: a proposer gets a temporary copy of the surface, the ledger, the judge's
   feedback and trimmed traces. It never sees the benchmark or the scorer.
 - **check**: the engine, not the proposer, computes each arm's diff. An arm that leaves the
