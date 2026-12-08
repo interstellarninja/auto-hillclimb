@@ -88,6 +88,10 @@ interrupted climb and an uninterrupted one write the same ledger.
   parts of a combined arm); `comparison_slots: [a4]` names slots whose arms are run and
   reported and never selected. All three are off by default.
 - `report --compare <run_dir> <run_dir>` prints runs side by side, one line per arm.
+- `replay <run_dir> ...` recomputes recorded climbs' decisions (noise, each round's selection,
+  the held-out check, the terminal) under the rule each was run with and under today's, at no
+  spend. It exits 4 when the recorded rule does not reproduce a record. A change to selection
+  or noise is proved by replaying saved ledgers before it is merged.
 - A target may check an arm itself when it builds it. A failed check raises `ArmRefused`: the
   arm is recorded as refused and never run. What a passed check found is the row's `checks`.
 - A crashed cell is charged what it is known to have used. A case that could not be staged

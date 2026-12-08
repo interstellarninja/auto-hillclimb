@@ -18,17 +18,18 @@ in both directions, so the difference of the means would read zero where the run
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from statistics import mean
 from typing import Literal
 
-from auto_hillclimb.core.types import CaseResult
+from auto_hillclimb.core.types import AttemptStatus, CaseResult
 
 __all__ = [
     "Aggregate",
     "aggregate_reward",
     "case_disagreement",
     "case_scores",
+    "cells_status",
     "group_scores",
     "single_run",
 ]
@@ -87,3 +88,30 @@ def group_scores(
             placed.setdefault(group, []).append(result)
     scores = {group: aggregate_reward(cells, how) for group, cells in placed.items()}
     return {group: score for group, score in sorted(scores.items()) if score is not None}
+
+
+def cells_status(
+    results: Sequence[CaseResult], max_inconclusive_share: float
+) -> tuple[AttemptStatus, str]:
+    """What an arm's cells at one stage, all of them run, make of it, and why: timed out or
+    crashed when any cell did; crashed when more than ``max_inconclusive_share`` of them are
+    inconclusive; else scored, with any inconclusive cells named."""
+
+    def named(status: str) -> list[str]:
+        return [f"{r.case_id}#{r.trial}" for r in results if r.status == status]
+
+    if timed_out := named("timeout"):
+        return "timeout", "timed out on " + ", ".join(timed_out)
+    if crashed := named("crashed"):
+        return "crashed", "crashed on " + ", ".join(crashed)
+    unsure = named("inconclusive")
+    if not unsure:
+        return "scored", ""
+    reason = f"inconclusive on {len(unsure)} of {len(results)} cells"
+    if len(unsure) > max_inconclusive_share * len(results) + 1e-9:
+        return (
+            "crashed",
+            f"{reason}, more than the declared share {max_inconclusive_share:.2f}: "
+            + ", ".join(unsure),
+        )
+    return "scored", f"{reason}: " + ", ".join(unsure)

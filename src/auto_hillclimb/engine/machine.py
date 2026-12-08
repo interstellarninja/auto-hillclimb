@@ -23,7 +23,7 @@ from pathlib import Path
 
 from pydantic import JsonValue
 
-from auto_hillclimb.core.aggregate import aggregate_reward, case_disagreement
+from auto_hillclimb.core.aggregate import aggregate_reward, case_disagreement, cells_status
 from auto_hillclimb.core.errors import (
     ArmRefused,
     AutoHillclimbError,
@@ -566,25 +566,8 @@ class ClimbMachine:
                 status, reason = "stopped", over_cap
             elif len(results) < len(keys):
                 status, reason = "stopped", f"the spend cap was reached during the {stage} stage"
-            elif any(r.status == "timeout" for r in results):
-                status = "timeout"
-                reason = "timed out on " + ", ".join(
-                    f"{r.case_id}#{r.trial}" for r in results if r.status == "timeout"
-                )
-            elif any(r.status == "crashed" for r in results):
-                status = "crashed"
-                reason = "crashed on " + ", ".join(
-                    f"{r.case_id}#{r.trial}" for r in results if r.status == "crashed"
-                )
-            elif unsure := [
-                f"{r.case_id}#{r.trial}" for r in results if r.status == "inconclusive"
-            ]:
-                share = self._climb.max_inconclusive_share
-                reason = f"inconclusive on {len(unsure)} of {len(results)} cells"
-                if len(unsure) > share * len(results) + _EPSILON:
-                    status = "crashed"
-                    reason += f", more than the declared share {share:.2f}"
-                reason += ": " + ", ".join(unsure)
+            else:
+                status, reason = cells_status(results, self._climb.max_inconclusive_share)
             attempts[arm.id] = Attempt(
                 arm_id=arm.id,
                 round=round,

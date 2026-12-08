@@ -9,6 +9,9 @@ auto-hillclimb run <climb.yaml> [--runs-dir runs] [--max-cells N]
         [--last-round N]                             end the climb after round N
 auto-hillclimb report <run_dir>                      print the scoreboard again
 auto-hillclimb report --compare <run_dir> <run_dir>  several runs side by side, one line per arm
+auto-hillclimb replay <run_dir> ...                  recompute a climb's decisions from its
+                                                     ledger under the rule it was run with and
+                                                     the rule of today; no inference
 auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
 auto-hillclimb bench score lab --task T --run-dir D        judge one stored run under a cap
 auto-hillclimb bench fetch terminal-bench                  Terminal-Bench 2 at its pinned commit
@@ -37,6 +40,7 @@ from auto_hillclimb.api.bench import (
 )
 from auto_hillclimb.api.compose import compose, load_climb
 from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused, ClimbRefused
+from auto_hillclimb.modes.replay import render_replay, replay_run
 from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.report import compare_runs, report_run
 
@@ -134,6 +138,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="RUN_DIR",
         help="print these run directories side by side instead: one line per arm",
     )
+    replay = commands.add_parser(
+        "replay", help="recompute recorded climbs' decisions under the current rule, no inference"
+    )
+    replay.add_argument("run_dirs", type=Path, nargs="+", metavar="RUN_DIR")
     bench = commands.add_parser("bench", help="fetch a benchmark's tasks or score one run")
     actions = bench.add_subparsers(dest="action", required=True)
     fetch = actions.add_parser("fetch", help="fetch only the tasks asked for, at a pinned tag")
@@ -173,6 +181,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 refuse=args.refuse,
                 last_round=args.last_round,
             )
+        if args.command == "replay":
+            replays = [replay_run(run_dir) for run_dir in args.run_dirs]
+            sys.stdout.write("\n\n".join(render_replay(r) for r in replays) + "\n")
+            return 0 if all(r.reproduces_record for r in replays) else 4
         if args.command == "bench" and args.action == "check":
             text, sound = check_terminal_bench(
                 args.tasks,
