@@ -31,11 +31,13 @@ from auto_hillclimb.core.errors import (
     BudgetExhausted,
     ClimbPaused,
     ClimbRefused,
+    TargetError,
 )
 from auto_hillclimb.core.ports import (
     BenchmarkAdapter,
     LedgerStore,
     Meter,
+    Preflight,
     Proposer,
     Sandbox,
     SearchStrategy,
@@ -264,6 +266,13 @@ class ClimbMachine:
                 await self._build(arm, 0)
             except Exception as exc:
                 raise BaselineFailed(f"the base arm cannot be built: {exc}") from exc
+        if isinstance(self._target, Preflight):
+            try:
+                await self._target.preflight(self._variants[BASE_ARM_ID])
+            except TargetError as exc:
+                raise BaselineFailed(
+                    f"the target's check of the base arm failed before any cell: {exc}"
+                ) from exc
         baseline = await self._stage(bases, full, trials, 0, "baseline")
         self._stop_if_cut(bases, baseline)
         for arm in bases:

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pydantic import JsonValue
 
@@ -45,6 +45,7 @@ __all__ = [
     "BenchmarkFactory",
     "LedgerStore",
     "Meter",
+    "Preflight",
     "Proposer",
     "ProposerFactory",
     "Sandbox",
@@ -68,6 +69,15 @@ class TargetAdapter(Protocol):
     async def run_case(self, variant: Variant, case: CaseInput, limits: Limits) -> RunOutcome: ...
 
     async def close(self, variant: Variant) -> None: ...
+
+
+@runtime_checkable
+class Preflight(Protocol):
+    """What a target may also do: check the built base arm once, before any cell is run, for
+    what would fail every cell (a setting its model refuses, a reader that is not installed).
+    It raises `TargetError` to say what is wrong; the climb then fails at no spend."""
+
+    async def preflight(self, variant: Variant) -> None: ...
 
 
 class BenchmarkAdapter(Protocol):

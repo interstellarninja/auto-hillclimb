@@ -10,7 +10,13 @@ import pytest
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
 from auto_hillclimb.adapters.proposers.fake import ScriptedArm
 from auto_hillclimb.adapters.targets.fake import FakeFault
-from auto_hillclimb.core.errors import BenchmarkError, ClimbDrift, ClimbPaused, ClimbRefused
+from auto_hillclimb.core.errors import (
+    BenchmarkError,
+    ClimbDrift,
+    ClimbPaused,
+    ClimbRefused,
+    TargetError,
+)
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
     Binds,
@@ -871,6 +877,48 @@ class TestKillAndResume:
         assert sorted(ledger.case_results(), key=lambda c: c.key) == sorted(
             reference.case_results(), key=lambda c: c.key
         )
+
+
+class PreflightTarget(SpyTarget):
+    """A target with its own check of the built base arm, which fails with ``problem``."""
+
+    def __init__(self, climb: Climb, problem: str | None) -> None:
+        super().__init__(climb)
+        self._problem = problem
+        self.checked: list[str] = []
+
+    async def preflight(self, variant: Variant) -> None:
+        self.checked.append(variant.arm_id)
+        if self._problem:
+            raise TargetError(self._problem, usage=())
+
+
+class TestPreflight:
+    """A target may check its settings and its readers on the built base, before any cell."""
+
+    async def test_given_a_preflight_that_fails_when_run_then_no_cell_is_run_or_charged(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        target = PreflightTarget(climb, "the model refuses reasoning_effort")
+        terminal = await run_climb(climb, run, target=target)
+        assert terminal == Terminal(
+            kind="failed",
+            reason=(
+                "BaselineFailed: the target's check of the base arm failed before any cell: "
+                "the model refuses reasoning_effort"
+            ),
+        )
+        assert (target.checked, target.ran, FileLedger(run).case_results()) == (["base"], [], [])
+
+    async def test_given_a_preflight_that_passes_when_run_then_it_is_called_once_and_runs_on(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path, max_rounds=1)
+        target = PreflightTarget(climb, None)
+        terminal = await run_climb(climb, tmp_path / "run", script=[[CITES]], target=target)
+        assert (terminal.kind, target.checked) == ("reported", ["base"])
 
 
 class TestQuarantine:

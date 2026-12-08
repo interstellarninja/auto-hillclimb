@@ -110,6 +110,9 @@ interrupted climb and an uninterrupted one write the same ledger.
   `quarantine: {case_id: reason}` keeps it from being staged, scored or shown, and the climb
   is run on a new case set (`Climb.case_set_hash`, in the report). Added to a climb already
   running, it is a changed declaration and is refused.
+- A target may check the built base arm once before any cell (`core/ports.Preflight`:
+  `async def preflight(variant)`), for what would fail every cell: a setting its model
+  refuses, a reader that is not installed. A `TargetError` there fails the climb at no spend.
 - A target may report facts about a run (`RunOutcome.facts`): counts and yes-or-no readings
   taken from the run itself. The report prints them as columns, one line per run.
 - A benchmark may stage a case in a container instead of a folder (`CaseInput.environment`):
