@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import stat
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -256,12 +258,23 @@ class TestClaudeCodePropose:
             await engine.propose(workcopy(tmp_path), BRIEF, 2)
 
     async def test_given_a_session_that_hangs_when_the_timeout_passes_then_its_process_is_gone(
-        self, tmp_path: Path
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # The child's id is taken from the call that starts it, not from a file the child
+        # writes: on a busy machine the timeout can pass before its interpreter has started.
+        started: list[int] = []
+        start = asyncio.create_subprocess_exec
+
+        async def recording(*argv: str, **options: Any) -> asyncio.subprocess.Process:
+            process = await start(*argv, **options)
+            started.append(process.pid)
+            return process
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", recording)
         engine = proposer(tmp_path, "hang", timeout_s=1.0)
         with pytest.raises(ProposerError, match=r"no result from .* within 1s"):
             await engine.propose(workcopy(tmp_path), BRIEF, 2)
-        assert alive(called(tmp_path)["pid"]) is False
+        assert [alive(pid) for pid in started] == [False]
 
 
 class TestClaudeCodeInAClimb:
