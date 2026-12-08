@@ -199,6 +199,7 @@ class _Replayer:
         baseline = {arm_id: self._attempt(arm_id, 0) for arm_id in bases}
         broken = [a for a in baseline.values() if a.status != "scored" or a.mean_reward is None]
         if broken:
+            # An unfinished climb, or one the cap stopped, keeps the terminal it has.
             stopped = any(a.status == "stopped" for a in broken)
             return self._finish(
                 None,
@@ -206,7 +207,7 @@ class _Replayer:
                 0,
                 (),
                 state.terminal
-                if stopped
+                if stopped or state.terminal is None
                 else Terminal(
                     kind="failed",
                     reason="BaselineFailed: the base arm was not scored on every case: "

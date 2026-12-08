@@ -202,6 +202,22 @@ class TestReplayInconclusive:
         assert (replay.new.inconclusive, replay.estimated_usd) == ((), 0.01)
 
 
+class TestReplayUnfinished:
+    def test_given_a_climb_left_with_no_terminal_when_replayed_then_neither_rule_invents_one(
+        self, tmp_path: Path
+    ) -> None:
+        crashed = cells("base")[0].model_copy(
+            update={"status": "crashed", "reward": None, "cost_estimated": True}
+        )
+        ledger = FileLedger(tmp_path / "run")
+        ledger.declare(pass_hat_k(tmp_path), benchmark_hash="b", scorer_hash="s")
+        for result in (crashed, *cells("base")[1:], *cells("base-repeat")):
+            ledger.append_case(result)
+        replay = replay_run(tmp_path / "run")
+        assert (replay.recorded, replay.old.terminal, replay.new.terminal) == (None, None, None)
+        assert replay.reproduces_record
+
+
 class TestReplayCommand:
     def test_given_a_run_directory_when_replayed_then_both_rules_are_printed(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
