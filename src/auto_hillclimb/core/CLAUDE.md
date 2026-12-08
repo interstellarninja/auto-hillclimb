@@ -10,6 +10,7 @@ The vocabulary of a climb: every value that crosses a port or lands in the run d
 - `ports.py`: `TargetAdapter`, `BenchmarkAdapter` (with `release`, which gives back what `stage` took), `Proposer`, `SearchStrategy`, `LedgerStore`, `Sandbox`, `Meter`, `SpendGate`; and the factory shapes an entry point resolves to (`TargetFactory`, `BenchmarkFactory`, `ProposerFactory`).
 - `task.py`: `Case`, one benchmark case with its route and split.
 - `reward.py`: `Reward`, a pure function over a case result with an id and a content hash; `CriterionPassRate`, and `TaskPass` for a benchmark with its own pass or fail (the criterion named `task`).
+- `aggregate.py`: how an arm's cells become one score (`Climb.aggregate`): `mean` over trials, or `pass_hat_k`, the lowest over trials (pass^k with pass-or-fail rewards), then the mean over cases; `single_run` (the mean over every cell, pass@1) beside it; `group_scores`, the same per group of cases (`Climb.group_key`). Unlike `reward.py`, which marks one cell, this marks an arm.
 - `errors.py`: the errors the engine turns into a refusal or a terminal.
 
 ## Does not own

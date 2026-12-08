@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import pytest
 
+from auto_hillclimb.core.aggregate import aggregate_reward
 from auto_hillclimb.core.types import (
     Arm,
     ArmKind,
@@ -200,3 +203,60 @@ class TestRaceSelect:
         assert standing.pass_rate_low == pytest.approx(0.6756, abs=1e-4)
         assert standing.pass_rate_high == pytest.approx(1.0)
         assert standing.mcnemar_p == 0.125
+
+
+def trials(arm_id: str, by_case: Mapping[str, tuple[float, ...]]) -> Attempt:
+    """Pass-or-fail cells: per case, one reward per trial."""
+    results = tuple(
+        CaseResult(
+            arm_id=arm_id,
+            case_id=case,
+            trial=t,
+            route="capabilities",
+            split="full",
+            status="scored",
+            criteria=(CriterionResult(id="task", verdict="pass" if r else "fail"),),
+            reward=r,
+        )
+        for case, rewards in by_case.items()
+        for t, r in enumerate(rewards)
+    )
+    return Attempt(arm_id=arm_id, round=1, stage="full", status="scored", case_results=results)
+
+
+GROUPS = {"c1": "rule_a", "c2": "rule_b", "c3": "rule_b"}
+BASE_CELLS = {"c1": (1.0, 1.0), "c2": (1.0, 0.0), "c3": (0.0, 0.0)}
+
+
+class TestRaceGroups:
+    def _select(self, arm_cells: dict[str, tuple[float, ...]]) -> Selection:
+        base = trials("base", BASE_CELLS)
+        base = base.model_copy(
+            update={"mean_reward": aggregate_reward(base.case_results, "pass_hat_k")}
+        )
+        candidate = trials("r1-a1", arm_cells)
+        candidate = candidate.model_copy(
+            update={"mean_reward": aggregate_reward(candidate.case_results, "pass_hat_k")}
+        )
+        strategy = RaceStrategy(
+            arms_per_round=1, resamples=50, aggregate="pass_hat_k", groups=GROUPS
+        )
+        state = Pool(base_id="base", arms=(arm("base", "base"), arm("r1-a1")), attempts=(base,))
+        return strategy.select(state, (candidate,), 0.0)
+
+    def test_given_an_arm_that_gains_overall_and_loses_a_group_when_selected_then_none(
+        self,
+    ) -> None:
+        # pass^2: base 1/3 (c1 only); arm 2/3 (c2, c3) but rule_a falls from 1.0 to 0.0.
+        selection = self._select({"c1": (1.0, 0.0), "c2": (1.0, 1.0), "c3": (1.0, 1.0)})
+        (standing,) = selection.standings
+        assert selection.winner_id is None
+        assert standing.eligible is False
+        assert standing.note == "a group regressed: rule_a 0.000 < 1.000"
+
+    def test_given_an_arm_that_gains_with_no_group_falling_when_selected_then_it_wins(
+        self,
+    ) -> None:
+        selection = self._select({"c1": (1.0, 1.0), "c2": (1.0, 1.0), "c3": (0.0, 1.0)})
+        assert selection.winner_id == "r1-a1"
+        assert selection.standings[0].lead == pytest.approx(1 / 3)

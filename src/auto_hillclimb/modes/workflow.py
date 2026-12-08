@@ -16,7 +16,7 @@ from auto_hillclimb.core.ports import (
     TargetAdapter,
 )
 from auto_hillclimb.core.types import PROPOSER_KEY, Climb, Terminal
-from auto_hillclimb.engine.machine import ClimbMachine
+from auto_hillclimb.engine.machine import ClimbMachine, case_groups
 from auto_hillclimb.services.budget import BudgetGuard
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.sandbox import DirSandbox
@@ -25,13 +25,15 @@ from auto_hillclimb.strategies.race import RaceStrategy
 __all__ = ["run_workflow"]
 
 
-def _strategy(climb: Climb) -> SearchStrategy:
+def _strategy(climb: Climb, benchmark: BenchmarkAdapter) -> SearchStrategy:
     if climb.topology == "race":
         return RaceStrategy(
             arms_per_round=climb.arms_per_round,
             min_effect=climb.min_effect,
             control=climb.control,
             comparison_slots=climb.comparison_slots,
+            aggregate=climb.aggregate,
+            groups=None if climb.group_key is None else case_groups(benchmark, climb.group_key),
         )
     raise ClimbRefused(f"no strategy for topology {climb.topology!r}")
 
@@ -72,7 +74,7 @@ async def run_workflow(
         target=target,
         benchmark=benchmark,
         proposer=proposer,
-        strategy=_strategy(climb),
+        strategy=_strategy(climb, benchmark),
         ledger=ledger,
         sandbox=DirSandbox(),
         gate=gate,

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from statistics import mean
 
+from auto_hillclimb.core.aggregate import aggregate_reward, single_run
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     CaseResult,
@@ -15,7 +16,14 @@ from auto_hillclimb.core.types import (
 )
 from auto_hillclimb.services.ledger import FileLedger
 
-__all__ = ["compare_runs", "paired_difference", "render_report", "report_run", "run_table"]
+__all__ = [
+    "compare_runs",
+    "group_table",
+    "paired_difference",
+    "render_report",
+    "report_run",
+    "run_table",
+]
 
 
 def paired_difference(
@@ -78,6 +86,35 @@ def run_table(results: Sequence[CaseResult]) -> list[str]:
     ]
     header = ("arm", "case", "trial", "split", *names, "criteria", "cost $", "wall s", "status")
     return ["", "runs (what the target observed, one line per run):", *_table(header, table)]
+
+
+def group_table(
+    climb: Climb,
+    groups: Mapping[str, str],
+    arm_ids: Sequence[str],
+    results: Sequence[CaseResult],
+) -> list[str]:
+    """Per group (`Climb.group_key`), each arm's score as the climb aggregates it, then its
+    single-run rate (the mean over cells), over the development cells."""
+    arms = list(dict.fromkeys(a for a in arm_ids if any(r.arm_id == a for r in results)))
+    by_arm = {a: [r for r in results if r.arm_id == a] for a in arms}
+    names = sorted(set(groups.values()))
+    rows: list[list[str]] = []
+    for name in [*names, "all"]:
+        row = [name]
+        for arm in arms:
+            cells = [r for r in by_arm[arm] if name == "all" or groups.get(r.case_id) == name]
+            row.append(
+                f"{_number(aggregate_reward(cells, climb.aggregate), '.3f')} / "
+                f"{_number(single_run(cells), '.3f')}"
+            )
+        rows.append(row)
+    label = "pass^k" if climb.aggregate == "pass_hat_k" else "mean"
+    return [
+        "",
+        f"by {climb.group_key} ({label} / single-run rate, development cells):",
+        *_table(("group", *arms), rows),
+    ]
 
 
 def render_report(
@@ -165,6 +202,8 @@ def render_report(
                 for s in selection.standings
             ],
         )
+    if state.groups:
+        lines += group_table(climb, state.groups, [r.arm_id for r in rows], development)
     if held_out:
         lines += ["", "held-out set (scored once, at finalise):"]
         lines += _table(

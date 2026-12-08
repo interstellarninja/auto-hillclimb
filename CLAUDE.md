@@ -77,6 +77,7 @@ interrupted climb and an uninterrupted one write the same ledger.
 - A cheap declaration for a first look at a new target: `noise_reading: none` scores the base
   arm once (the noise is then not measured and no arm can be selected) and `control: false`
   runs a round with no unchanged control. Both are off by default.
+- Repeats scored as reliability, declared: `aggregate: pass_hat_k` makes an arm's score pass^k (per case the lowest reward over its `trials`, then the mean over cases) for the noise reading, the gates and the lead; `group_key: <case metadata key>` groups cases (a rule, a skill) and makes an arm that falls below the base on any group ineligible. The report then adds a per-group table of pass^k and the single-run rate.
 - A race in two stages, declared: `cheap_gate_over_base: true` sends an arm to the full
   stage only when its cheap-stage reward beats the base's on the same cases;
   `cheap_carries: {a3: [a1, a2]}` sends the named slots' arms on with a slot that passed (the

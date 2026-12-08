@@ -20,10 +20,10 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from statistics import mean
 
 from pydantic import JsonValue
 
+from auto_hillclimb.core.aggregate import aggregate_reward
 from auto_hillclimb.core.errors import (
     ArmRefused,
     AutoHillclimbError,
@@ -51,7 +51,6 @@ from auto_hillclimb.core.types import (
     Arm,
     Attempt,
     AttemptStatus,
-    CaseResult,
     Climb,
     LedgerRow,
     Pool,
@@ -67,19 +66,27 @@ from auto_hillclimb.core.types import (
 from auto_hillclimb.engine.checks import check_arm, control_arm, scorer_identity, verify_frozen
 from auto_hillclimb.engine.runner import Cell, Runner
 
-__all__ = ["ClimbMachine"]
+__all__ = ["ClimbMachine", "case_groups"]
 
 _EPSILON = 1e-9
 #: Opens the reason of an arm the cheap stage stopped only because it did not beat the base.
 _NOT_OVER_BASE = "not over the base: "
 
 
-def _mean_reward(results: Sequence[CaseResult]) -> float | None:
-    by_case: dict[str, list[float]] = {}
-    for result in results:
-        if result.reward is not None:
-            by_case.setdefault(result.case_id, []).append(result.reward)
-    return mean(mean(rewards) for rewards in by_case.values()) if by_case else None
+def case_groups(benchmark: BenchmarkAdapter, key: str) -> dict[str, str]:
+    """Case id to its group: the value of ``key`` in each case's metadata, over every split.
+    A case without one is refused: a climb that groups by a key groups every case."""
+    groups: dict[str, str] = {}
+    splits: tuple[Split, ...] = ("cheap", "full", "held_out")
+    for split in splits:
+        for case in benchmark.cases(split):
+            value = case.metadata.get(key)
+            if not isinstance(value, str) or not value:
+                raise ClimbRefused(
+                    f"case {case.id} has no {key!r} in its metadata, which the climb groups by"
+                )
+            groups[case.id] = value
+    return groups
 
 
 class ClimbMachine:
@@ -136,6 +143,8 @@ class ClimbMachine:
         state = self._ledger.load_state()
         if state.terminal is not None:
             return state.terminal
+        if self._climb.group_key is not None and not state.groups:
+            self._save(groups=case_groups(self._benchmark, self._climb.group_key))
         if self._owner_refusals:
             self._save(owner_refusals={**state.owner_refusals, **self._owner_refusals})
             self._ledger.event("owner_refusal", {"arms": ", ".join(sorted(self._owner_refusals))})
@@ -541,7 +550,7 @@ class ClimbMachine:
                 stage=stage,
                 status=status,
                 case_results=results,
-                mean_reward=_mean_reward(results),
+                mean_reward=aggregate_reward(results, self._climb.aggregate),
                 cost_usd=round_usd(sum(r.cost_usd for r in results)),
                 reason=reason,
             )
@@ -554,7 +563,9 @@ class ClimbMachine:
             return None
         ids = {case.id for case in cheap}
         base = pool.attempt(pool.base_id)
-        return _mean_reward([r for r in base.case_results if r.case_id in ids])
+        return aggregate_reward(
+            [r for r in base.case_results if r.case_id in ids], self._climb.aggregate
+        )
 
     def _gated(self, attempt: Attempt, to_beat: float | None = None) -> Attempt:
         """The cheap stage's verdict on an attempt whose cells all ran."""

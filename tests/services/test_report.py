@@ -167,3 +167,41 @@ class TestCompare:
     ) -> None:
         with pytest.raises(FileNotFoundError, match="is not a run directory"):
             compare_runs([tmp_path])
+
+
+class TestGroupTable:
+    def test_given_groups_when_tabled_then_each_arm_has_pass_hat_k_and_single_run(
+        self, tmp_path: Path
+    ) -> None:
+        from auto_hillclimb.core.types import CaseResult
+        from auto_hillclimb.services.report import group_table
+        from tests.support import make_climb
+
+        climb = make_climb(tmp_path).model_copy(
+            update={"aggregate": "pass_hat_k", "group_key": "rule"}
+        )
+
+        def cell(arm: str, case: str, trial: int, reward: float) -> CaseResult:
+            return CaseResult(
+                arm_id=arm,
+                case_id=case,
+                trial=trial,
+                route="capabilities",
+                split="full",
+                status="scored",
+                reward=reward,
+            )
+
+        results = [
+            cell("base", "c1", 0, 1.0),
+            cell("base", "c1", 1, 0.0),
+            cell("base", "c2", 0, 1.0),
+            cell("base", "c2", 1, 1.0),
+            cell("r1-a1", "c1", 0, 1.0),
+            cell("r1-a1", "c1", 1, 1.0),
+        ]
+        lines = group_table(climb, {"c1": "a", "c2": "b"}, ["base", "r1-a1"], results)
+        assert lines[1] == "by rule (pass^k / single-run rate, development cells):"
+        body = "\n".join(lines)
+        assert "0.000 / 0.500" in body and "1.000 / 1.000" in body
+        assert "0.500 / 0.750" in body  # base, all cases

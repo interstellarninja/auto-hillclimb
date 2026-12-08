@@ -5,7 +5,8 @@
           └─ arm B        winner = best arm whose lead over base exceeds the noise reading
                                    and is at least the declared minimum effect, else none
 
-A candidate is eligible when every one of its cells was scored and no hard gate failed. Ties
+A candidate is eligible when every one of its cells was scored, no hard gate failed and, when
+the climb groups its cases, no group scores below the base's on that group. Ties
 go to the cheaper arm, then to the lower id. Losers stay in the pool. A climb that did not
 measure its noise has no winner: a lead cannot be told from noise. An arm in a comparison
 slot is scored and listed like any other and is never the winner.
@@ -14,8 +15,9 @@ slot is scored and listed like any other and is never the winner.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
+from auto_hillclimb.core.aggregate import Aggregate, group_scores
 from auto_hillclimb.core.types import ArmStanding, Attempt, CaseResult, Pool, RoundPlan, Selection
 from auto_hillclimb.strategies.stats import bootstrap_interval, mcnemar_exact, wilson_interval
 
@@ -41,7 +43,13 @@ class RaceStrategy:
         resamples: int = 2000,
         confidence: float = 0.95,
         seed: int = 0,
+        aggregate: Aggregate = "mean",
+        groups: Mapping[str, str] | None = None,
     ) -> None:
+        """``groups``: case id to group; an arm that scores below the base on a group the two
+        share is not eligible."""
+        self._aggregate: Aggregate = aggregate
+        self._groups = dict(groups or {})
         self._arms_per_round = arms_per_round
         self._control = control
         self._comparison = frozenset(comparison_slots)
@@ -65,8 +73,10 @@ class RaceStrategy:
         base = pool.attempt(pool.base_id)
         base_mean = base.mean_reward
         base_verdicts = _verdicts(base.case_results)
+        base_groups = group_scores(base.case_results, self._groups, self._aggregate)
         standings = tuple(
-            self._standing(pool, attempt, base_mean, base_verdicts) for attempt in attempts
+            self._standing(pool, attempt, base_mean, base_verdicts, base_groups)
+            for attempt in attempts
         )
         cost = {attempt.arm_id: attempt.cost_usd for attempt in attempts}
         leaders = sorted(
@@ -131,6 +141,7 @@ class RaceStrategy:
         attempt: Attempt,
         base_mean: float | None,
         base_verdicts: dict[tuple[str, int, str], bool],
+        base_groups: Mapping[str, float],
     ) -> ArmStanding:
         kind = pool.arm(attempt.arm_id).kind
         scored = [r for r in attempt.case_results if r.status == "scored"]
@@ -142,6 +153,15 @@ class RaceStrategy:
             note = f"not comparable: {attempt.status}"
         elif failed_gates:
             note = f"hard gate failed: {', '.join(failed_gates)}"
+        else:
+            groups = group_scores(scored, self._groups, self._aggregate)
+            fell = [
+                f"{name} {groups[name]:.3f} < {base_groups[name]:.3f}"
+                for name in sorted(groups.keys() & base_groups.keys())
+                if groups[name] < base_groups[name] - 1e-9
+            ]
+            if fell:
+                note = f"a group regressed: {', '.join(fell)}"
         verdicts = _verdicts(scored)
         passed = sum(verdicts.values())
         low, high = wilson_interval(passed, len(verdicts))

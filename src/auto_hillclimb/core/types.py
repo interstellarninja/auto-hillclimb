@@ -164,6 +164,8 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("cheap_gate_over_base", False),
     ("cheap_carries", {}),
     ("comparison_slots", []),
+    ("aggregate", "mean"),
+    ("group_key", None),
 )
 
 
@@ -202,6 +204,13 @@ class Climb(Frozen):
     noise_reading: Literal["repeat", "none"] = "repeat"
     #: False: a round runs no unchanged control beside its arms.
     control: bool = True
+    #: How an arm's cells become its score (`core.aggregate`): ``mean`` over trials, or
+    #: ``pass_hat_k``, the lowest over trials (with pass-or-fail rewards, pass^k). The noise
+    #: reading, the cheap gate and the winner's lead are all read on it.
+    aggregate: Literal["mean", "pass_hat_k"] = "mean"
+    #: A case metadata key that puts cases in groups (a rule, a skill). Set, an arm whose
+    #: score on any group falls below the base's on that group is not eligible to win.
+    group_key: str | None = None
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True
@@ -547,4 +556,6 @@ class ClimbState(Frozen):
     held_out: dict[str, float | None] = Field(default_factory=dict)
     #: Arms the owner refused after reading their diffs, with the reason given.
     owner_refusals: dict[str, str] = Field(default_factory=dict)
+    #: Case id to group (`Climb.group_key`), written at declare: what the report groups by.
+    groups: dict[str, str] = Field(default_factory=dict)
     terminal: Terminal | None = None
