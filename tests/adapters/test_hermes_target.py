@@ -26,7 +26,7 @@ from auto_hillclimb.adapters.targets.hermes.process import (
     seatbelt_available,
     seatbelt_profile,
 )
-from auto_hillclimb.core.errors import TargetError
+from auto_hillclimb.core.errors import ArmRefused, TargetError
 from auto_hillclimb.core.types import (
     Arm,
     CaseInput,
@@ -334,7 +334,7 @@ class TestBuild:
             files=(FileChange(path=CONFIG_FILE, content=CONFIG.replace(old, new)),),
             fingerprint="f",
         )
-        with pytest.raises(TargetError, match=reason):
+        with pytest.raises(ArmRefused, match=reason):
             await world.target("ok").build(world.base, arm, world.variant_dir)
 
     async def test_given_an_arm_that_removes_the_persona_when_built_then_it_is_refused(

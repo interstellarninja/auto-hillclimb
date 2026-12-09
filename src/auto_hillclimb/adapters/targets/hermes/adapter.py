@@ -282,7 +282,13 @@ class HermesTarget:
             for change in arm.files:
                 if change.content is not None:
                     (dest / change.path).write_text(change.content, "utf-8")
-        home = load_home(dest, model=self._model, container=self._container)
+        try:
+            home = load_home(dest, model=self._model, container=self._container)
+        except TargetError as exc:
+            if arm.kind == "base":
+                raise
+            # A home the arm made that says more than a variant may: refused, never run.
+            raise ArmRefused(str(exc)) from exc
         handle = {"fingerprint": home.fingerprint}
         changed = changed_source(dest, self._export(), sources) if sources else {}
         if changed:

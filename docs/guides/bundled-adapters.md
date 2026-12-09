@@ -56,7 +56,9 @@ the case folder.
 `agent.reasoning_effort`; `agent.budget_*` keys). A surface may also name hermes source files
 under `hermes-src/`. The rest of `config.yaml` is pinned: the model and provider, no borrowed
 logins, no session-title call, no telemetry, no update check. A variant that changes a pinned
-section, adds a section or enables another toolset fails to build.
+section, adds a section or enables another toolset is refused at build (`ArmRefused`): its row
+is `refused` at `check`, with the reason, and it never runs. A base home that says too much
+fails the climb.
 
 **Source arms.** An arm that changes a file under `hermes-src/` is built as a copy-on-write
 clone of the export with the changed files laid over it. `source_tests` (and any test file the
