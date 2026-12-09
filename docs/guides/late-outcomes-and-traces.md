@@ -1,0 +1,102 @@
+# Late outcomes and importing traces
+
+Two ways a climb meets what happened outside it. A **late outcome** is what became of a
+recorded cell after the climb (a deployment's result, a person's review), kept beside the
+reward the cell was given. **Imported traces** turn a deployed agent's traces, with their
+outcomes, into a frozen case set for the next climb.
+
+Terms are in the [vocabulary](../concepts/vocabulary.md).
+
+## Attach a late outcome
+
+```bash
+uv run auto-hillclimb outcome runs/fake-climb \
+    --arm r2-a1 --case h1 --trial 0 --reward 0 \
+    --source "support review" --at 2026-12-20T10:00:00Z --note "answer cited the wrong clause"
+```
+
+```python runnable
+from pathlib import Path
+
+from auto_hillclimb.api.cli import main
+from auto_hillclimb.services.ledger import FileLedger
+from auto_hillclimb.services.report import report_run
+
+assert main(["run", "examples/fake_climb.yaml"]) == 0
+cell = ["runs/fake-climb", "--arm", "r2-a1", "--case", "h1", "--trial", "0"]
+late = ["--reward", "0", "--source", "support review", "--at", "2026-12-20T10:00:00Z"]
+assert main(["outcome", *cell, *late, "--note", "answer cited the wrong clause"]) == 0
+# A cell the climb never ran is refused (exit 2), and nothing is written.
+never_ran = ["runs/fake-climb", "--arm", "r2-a1", "--case", "nope", "--trial", "0"]
+assert main(["outcome", *never_ran, "--reward", "1", "--source", "x"]) == 2
+
+print(FileLedger(Path("runs/fake-climb")).outcomes())
+assert "late outcomes" in report_run(Path("runs/fake-climb"))
+```
+
+- It is appended to `outcomes.jsonl` (`LateOutcome`) and to the events (`outcome`).
+- `--reward` is from 0 to 1; `--at` is ISO 8601 and defaults to now, in UTC.
+- It is refused on a climb with no terminal (nothing is late yet) and on a cell the climb
+  never ran.
+- `cases.jsonl` and `ledger.jsonl` are never rewritten. The report adds a table, each outcome
+  beside the reward the cell was given:
+
+```
+late outcomes (after the climb; the rows above are unchanged):
+arm    case  trial  reward  late    source          at                    note
+r2-a1  h1    0      1.0000  0.0000  support review  2026-12-20T10:00:00Z  answer cited the wrong clause
+```
+
+Late outcomes do not change any decision. They are evidence for the next climb: a winner
+whose late outcomes disagree with its rewards points at the verifier, and the verifier class
+the next climb declares should say so ([selection](../concepts/selection.md#the-verifier-margin)).
+
+## Import a deployed agent's traces
+
+```bash
+uv run auto-hillclimb import-traces traces.jsonl cases/
+```
+
+One JSON object per line:
+
+| Key | Meaning |
+|---|---|
+| `prompt` | required: what the agent was asked |
+| `outcome` | what followed: 0 to 1, `pass`/`fail`, `true`/`false`. A line without one is skipped, unless `outcome_kind` is `derived` |
+| `id`, `context`, `completion`, `metadata` | optional |
+| `target`, `outcome_kind`, `provenance`, `split` | optional episode roles ([building a case set](case-set-from-records.md)) |
+
+It writes `cases/cases.jsonl` (one `Case` per line, split `full` unless the line says
+`held_out`, the outcome and the completion in its metadata) and `cases/manifest.json`:
+
+```json
+{"case_set_hash": "…", "cases": 2, "skipped": 1, "source_sha256": "…"}
+```
+
+```python runnable
+import json
+
+from auto_hillclimb.services.traces import import_traces
+
+Path("traces.jsonl").write_text(
+    "\n".join(
+        json.dumps(line)
+        for line in [
+            {"id": "a", "prompt": "Summarise the memo.", "completion": "…", "outcome": "pass"},
+            {"id": "b", "prompt": "List the deadlines.", "completion": "…", "outcome": 0.5},
+            {"id": "c", "prompt": "No outcome yet."},
+        ]
+    )
+    + "\n",
+    "utf-8",
+)
+made = import_traces(Path("traces.jsonl"), Path("cases"))
+print(made)
+assert (made.cases, made.skipped) == (2, 1)
+assert import_traces(Path("traces.jsonl"), Path("cases")) == made  # the same lines: the same set
+```
+
+The hash is over the case lines, so the same traces give the same hash. A folder once written
+is frozen: importing different traces into it is refused. The `episodes` benchmark reads such
+a set when each line carries a `target` ([writing a benchmark adapter](benchmark-adapter.md#the-episodes-benchmark));
+no bundled benchmark scores a new run against a trace's own `outcome`.
