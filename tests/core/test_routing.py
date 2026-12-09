@@ -285,3 +285,33 @@ class TestSlices:
             "Levers: tool_description, wording\n"
             "- family = obligor: 1 of 2 cases failed (33% of the misses): c3. Levers: wording\n"
         )
+
+
+class TestFactLevers:
+    """A failure mode a fact names picks its own lever: one criterion that fails two ways
+    must not send every case to the same lever."""
+
+    ROUTING = FailureRouting(
+        levers={
+            "judge": "wording",
+            "fact:first_rule=observed_figure_uncited": "schema",
+            "fact:first_rule=verdict_contradicted": "wording",
+        }
+    )
+
+    def cells(self) -> list[CaseResult]:
+        def with_fact(c: CaseResult, value: str) -> CaseResult:
+            return c.model_copy(update={"facts": {"first_rule": value}})
+
+        return [
+            with_fact(cell("base", "c1", failed=("judge", "task")), "observed_figure_uncited"),
+            cell("r1-a1", "c1"),
+            with_fact(cell("base", "c2", failed=("judge", "task")), "verdict_contradicted"),
+            cell("r1-a1", "c2"),
+        ]
+
+    def test_given_two_failure_modes_of_one_criterion_when_routed_then_each_has_its_lever(
+        self,
+    ) -> None:
+        routed = {r.case_id: r.levers for r in route_failures(self.cells(), self.ROUTING)}
+        assert routed == {"c1": ("schema",), "c2": ("wording",)}

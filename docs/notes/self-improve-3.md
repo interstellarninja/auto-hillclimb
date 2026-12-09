@@ -85,6 +85,7 @@ change its proposer described. A climb hands it to its proposer as reference mat
 
 ## Gaps to close next
 
+- Fixed after the owner's pick: `levers` also takes a `fact:<name>=<value>` key (PROPOSED), the lever of a failure mode a failed run's fact names; when one matches it replaces the criterion's lever.
 - Levers are keyed by criterion. When the failure mode lives in a fact's value (which gate rule
   a sentence broke), every slice names the same lever. A lever map keyed by a fact's value
   would name the lever per mode.

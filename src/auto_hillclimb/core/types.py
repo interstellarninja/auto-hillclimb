@@ -250,7 +250,9 @@ class FailureRouting(Frozen):
     #: call: ``feedback/slices.md`` in the working copy says where the misses fall.
     slice_by: tuple[str, ...] = ()
     #: Criterion id (or ``gate:<name>``) to the lever that moves it (`Lever`): each case routed
-    #: to ``harness`` names the levers of its failed criteria.
+    #: to ``harness`` names the levers of its failed criteria. A key ``fact:<name>=<value>``
+    #: names the lever of a failure mode a fact of the failed run reports (a bool or number as
+    #: JSON: ``fact:unsafe=true``); when one matches it replaces the criterion-keyed levers.
     levers: dict[str, Lever] = Field(default_factory=dict)
 
 

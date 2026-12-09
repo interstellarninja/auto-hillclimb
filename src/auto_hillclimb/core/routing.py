@@ -21,6 +21,7 @@ mapping with where the record came from.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 
 from pydantic import JsonValue
@@ -106,7 +107,9 @@ def _route(
 
     # A criterion declared as harness (a summary such as ``task``) neither routes nor blocks.
     names = sorted({n for c in bad for n in _signature(c)})
-    levers = tuple(sorted({routing.levers[n] for n in names if n in routing.levers}))
+    levers = _fact_levers(bad, routing) or tuple(
+        sorted({routing.levers[n] for n in names if n in routing.levers})
+    )
     weighed = [n for n in names if routing.criteria.get(n) != "harness"]
     mapped = {routing.criteria.get(n) for n in weighed}
     if weighed and len(mapped) == 1 and (route := next(iter(mapped))) is not None:
@@ -154,6 +157,22 @@ def _route(
         "passed_elsewhere",
         f"failed {len(bad)} of {len(cells)} cells; passed on another cell",
     )
+
+
+def _fact_value(value: JsonValue) -> str:
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def _fact_levers(bad: Sequence[CaseResult], routing: FailureRouting) -> tuple[Lever, ...]:
+    """The levers a failed cell's facts name (``fact:<name>=<value>`` keys). More specific
+    than a criterion's: when any matches, the criterion-keyed levers are not added."""
+    found: set[Lever] = set()
+    for cell in bad:
+        for name, value in cell.facts.items():
+            lever = routing.levers.get(f"fact:{name}={_fact_value(value)}")
+            if lever is not None:
+                found.add(lever)
+    return tuple(sorted(found))
 
 
 def undecided(cells: Sequence[CaseResult], routing: FailureRouting) -> tuple[str, ...]:
