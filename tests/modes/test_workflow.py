@@ -22,6 +22,7 @@ class TestRunWorkflow:
             "events.jsonl",
             "ledger.jsonl",
             "outputs",
+            "reservations.jsonl",
             "state.json",
             "variants",
             "work",
@@ -69,10 +70,26 @@ class TestRunWorkflow:
             await run_climb(climb, run, target=SpyTarget(climb, kill_after=4))
         resumed = SpyTarget(climb)
         terminal = await run_climb(climb, run, target=resumed)
-        spent = sum(c.cost_usd for c in FileLedger(run).case_results())
+        ledger = FileLedger(run)
+        spent = sum(c.cost_usd for c in ledger.case_results())
+        lost = sum(r.amount for r in ledger.reservations() if r.event == "lost")
         assert terminal == Terminal(
             kind="stopped", reason="the spend cap was reached during the full stage"
         )
-        assert spent == pytest.approx(0.110)
-        assert spent <= climb.budget.cap_usd
-        assert len(resumed.ran) == 6
+        # The cell in flight when the process died is charged its reservation: 0.011.
+        assert (round(spent, 6), round(lost, 6)) == (0.099, 0.011)
+        assert spent + lost <= climb.budget.cap_usd
+        assert len(resumed.ran) == 5
+
+    async def test_given_a_cell_in_flight_when_killed_then_its_reservation_is_counted_once(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, cap_usd=1.0)
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SpyTarget(climb, kill_after=2))
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SpyTarget(climb, kill_after=1))
+        await run_climb(climb, run, target=SpyTarget(climb))
+        lost = [(r.key, r.amount) for r in FileLedger(run).reservations() if r.event == "lost"]
+        assert lost == [(("base", "c3", 0), 0.011), (("base-repeat", "c1", 0), 0.011)]

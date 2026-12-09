@@ -114,8 +114,11 @@ The guard lives in one process. When a climb resumes, the guard is rebuilt from 
 every cell in `cases.jsonl`, every proposal and every classifier call in `state.json` is counted
 again with its cost,
 and each becomes a measured rate. So one cap holds for the whole climb, however many runs it
-takes. A cell that was in flight when a process died is not in the records: what it spent is
-not counted, and it runs again.
+takes. A call that was in flight when a process died has no record of its own, so the runner
+keeps a journal (`reservations.jsonl`): an entry opens before a call may spend and closes once
+its cost is recorded. On resume every entry still open is marked `lost` and charged what was
+reserved for it, on that resume and every later one; the cell runs again. A run directory
+written before the journal existed has none, and nothing is charged for it.
 
 ## Prices
 

@@ -34,6 +34,7 @@ Rules that hold for every file:
 | `queues/<route>.jsonl` | failed cases routed away from the proposer (`context`, `case_defect`, `train`) | at each routing |
 | `queues/train-rollouts.jsonl` | the training candidates' cells as rollout records | at each routing |
 | `outcomes.jsonl` | late outcomes: what became of a cell after the climb | by `auto-hillclimb outcome` |
+| `reservations.jsonl` | every call that may spend, opened before it starts and closed once settled | at each call; `lost` lines on resume |
 
 A target may write more (the hermes target keeps source clones under `hermes-sources/`).
 
@@ -257,6 +258,20 @@ not.
 | `source` | string | who or what reported it |
 | `at` | ISO 8601 string | when it was known |
 | `note` | string | free text |
+
+## reservations.jsonl
+
+`ReservationEntry`: the journal of the calls that may spend. A cell's entry opens once it is
+staged and before the target is called; a proposer's or classifier's before the call. Each is
+closed once its cost is recorded. An entry a resume finds still open was in flight when a
+process died: a `lost` line is written for it, and what it was reserved at is charged to the
+cap on this and every later resume, and shown in the report as lost in flight.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `event` | `open`, `close`, `lost` | the call started, was recorded, or was found in flight on resume |
+| `key` | `[arm, case, trial]` | the call's reservation key |
+| `amount` | number | what was reserved for it (on `close`, what it was charged) |
 
 ## events.jsonl
 

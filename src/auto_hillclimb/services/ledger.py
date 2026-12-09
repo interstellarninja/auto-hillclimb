@@ -17,6 +17,9 @@
                              (`context`, `case_defect`, `train`), one `QueueEntry` per line
 <run>/outcomes.jsonl         late outcomes: what became of a cell after the climb
 <run>/queues/train-rollouts.jsonl   the training candidates' cells as rollout records
+<run>/reservations.jsonl     each call that may spend, opened before it starts and closed once
+                             settled; one still open when a run resumes was in flight when a
+                             process died, and is marked lost and charged its reservation
 """
 
 from __future__ import annotations
@@ -41,6 +44,8 @@ from auto_hillclimb.core.types import (
     LateOutcome,
     LedgerRow,
     QueueEntry,
+    Reservation,
+    ReservationEntry,
     Terminal,
 )
 
@@ -211,6 +216,15 @@ class FileLedger:
                 self._append(self.root / "queues" / "train-rollouts.jsonl", json.dumps(record))
                 new += 1
         return new
+
+    def reservations(self) -> list[ReservationEntry]:
+        return self._read(self.root / "reservations.jsonl", ReservationEntry)
+
+    def journal(self, event: str, reservation: Reservation) -> None:
+        entry = ReservationEntry.model_validate(
+            {"event": event, "key": reservation.key, "amount": reservation.amount}
+        )
+        self._append(self.root / "reservations.jsonl", entry.model_dump_json())
 
     def variant_dir(self, arm_id: str) -> Path:
         return self.root / "variants" / arm_id

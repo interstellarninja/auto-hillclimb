@@ -144,10 +144,12 @@ class Runner:
                 try:
                     result = await self._cell(cell, reservation)
                 except BaseException:
+                    # Left open in the journal when it was opened: a resume charges it.
                     self._gate.release(reservation)
                     raise
                 self._ledger.append_case(result)
                 self._gate.settle(reservation, result.cost_usd)
+                self._ledger.journal("close", reservation)
                 return result
 
         tasks = [asyncio.ensure_future(one(cell)) for cell in todo]
@@ -189,6 +191,9 @@ class Runner:
                 self._benchmark.stage, cell.case, self._ledger.cell_dir(cell.key)
             )
             case_input = staged.model_copy(update={"trial": cell.trial})
+            # From here the cell may spend: a process that dies before it is settled leaves
+            # this entry open, and the next run charges its reservation.
+            self._ledger.journal("open", reservation)
             outcome = await asyncio.wait_for(
                 self._target.run_case(cell.variant, case_input, limits), limits.timeout_s
             )
@@ -281,6 +286,7 @@ class Runner:
         if reservation is None:
             raise BudgetExhausted("the spend cap cannot cover the next proposer call")
         capped = brief.model_copy(update={"max_cost_usd": reservation.amount or None})
+        self._ledger.journal("open", reservation)
         try:
             result = await proposer.propose(workcopy, capped, n)
             cost = round(
@@ -308,6 +314,7 @@ class Runner:
         reservation = self._gate.reserve(key)
         if reservation is None:
             raise BudgetExhausted("the spend cap cannot cover the next classifier call")
+        self._ledger.journal("open", reservation)
         try:
             said = await classifier.classify(case_id, cells)
         except Exception as exc:

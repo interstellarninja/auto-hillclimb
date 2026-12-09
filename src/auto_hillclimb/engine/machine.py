@@ -75,6 +75,7 @@ from auto_hillclimb.core.types import (
     ProposalRecord,
     ProposerBrief,
     QueueEntry,
+    Reservation,
     RoundPlan,
     Split,
     Stage,
@@ -539,6 +540,9 @@ class ClimbMachine:
             error=call.error,
         )
         self._save(classifications=(*state.classifications, record))
+        self._ledger.journal(
+            "close", Reservation(key=classifier_key(round, stage, case_id), amount=call.cost_usd)
+        )
         if self._gate.spent_usd > self._gate.cap_usd + _EPSILON:
             raise BudgetExhausted(
                 f"the spend cap was passed by a round {round} classifier call: "
@@ -766,6 +770,10 @@ class ClimbMachine:
                 error=call.error,
             )
             self._save(proposals=(*state.proposals, record))
+            self._ledger.journal(
+                "close",
+                Reservation(key=(PROPOSER_KEY, f"round-{plan.round}", 0), amount=record.cost_usd),
+            )
             if self._gate.spent_usd > self._gate.cap_usd + _EPSILON:
                 raise BudgetExhausted(
                     f"the spend cap was passed by the round {plan.round} proposer call: "

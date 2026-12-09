@@ -125,10 +125,17 @@ def render_report(
     rows: Sequence[LedgerRow],
     results: Sequence[CaseResult],
     outcomes: Sequence[LateOutcome] = (),
+    lost_usd: float = 0.0,
 ) -> str:
+    """``lost_usd``: what calls in flight when a process died were charged
+    (``reservations.jsonl``)."""
     agent = sum(r.agent_cost_usd for r in results)
     judge = sum(r.judge_cost_usd for r in results)
     proposer = sum(p.cost_usd for p in state.proposals)
+    classifier = sum(c.cost_usd for c in state.classifications)
+    extra = (f", classifier ${classifier:.4f}" if classifier else "") + (
+        f", lost in flight ${lost_usd:.4f}" if lost_usd else ""
+    )
     terminal = state.terminal
     lines = [
         f"climb      {climb.id}",
@@ -168,8 +175,9 @@ def render_report(
             if climb.thresholds or climb.goal != "beat_base"
             else []
         ),
-        f"spend      ${agent + judge + proposer:.4f} of ${climb.budget.cap_usd:.2f}"
-        f"   (agent ${agent:.4f}, judge ${judge:.4f}, proposer ${proposer:.4f})",
+        f"spend      ${agent + judge + proposer + classifier + lost_usd:.4f} of "
+        f"${climb.budget.cap_usd:.2f}"
+        f"   (agent ${agent:.4f}, judge ${judge:.4f}, proposer ${proposer:.4f}{extra})",
         *(
             [
                 f"cases      set {climb.case_set_hash(climb.benchmark_hash)[:12]}, "
@@ -309,6 +317,7 @@ def report_run(run_dir: Path) -> str:
         ledger.rows(),
         ledger.case_results(),
         ledger.outcomes(),
+        sum(e.amount for e in ledger.reservations() if e.event == "lost"),
     )
 
 

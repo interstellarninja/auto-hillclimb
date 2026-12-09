@@ -56,6 +56,7 @@ __all__ = [
     "ProposerResult",
     "QueueEntry",
     "Reservation",
+    "ReservationEntry",
     "RoundPlan",
     "Route",
     "RouteSignal",
@@ -881,6 +882,16 @@ class Workcopy(Frozen):
 
 
 class Reservation(Frozen):
+    key: CellKey
+    amount: float
+
+
+class ReservationEntry(Frozen):
+    """One line of ``reservations.jsonl``: a call that started (``open``), that ended and was
+    settled (``close``), or that was found open when a later run resumed the climb (``lost``):
+    the process died while it was in flight, and it is charged what was reserved for it."""
+
+    event: Literal["open", "close", "lost"]
     key: CellKey
     amount: float
 

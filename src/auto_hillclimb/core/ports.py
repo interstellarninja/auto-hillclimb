@@ -32,6 +32,7 @@ from auto_hillclimb.core.types import (
     ProposerResult,
     QueueEntry,
     Reservation,
+    ReservationEntry,
     RoundPlan,
     RunOutcome,
     Selection,
@@ -193,6 +194,13 @@ class LedgerStore(Protocol):
 
     def export_rollouts(self, records: Sequence[Mapping[str, JsonValue]]) -> int:
         """Append training-candidate records not yet exported; how many were new."""
+        ...
+
+    def reservations(self) -> Sequence[ReservationEntry]: ...
+
+    def journal(self, event: str, reservation: Reservation) -> None:
+        """Append one `ReservationEntry`: ``open`` before a call may spend, ``close`` once it is
+        settled, ``lost`` for one a resume found still open."""
         ...
 
     def variant_dir(self, arm_id: str) -> Path: ...

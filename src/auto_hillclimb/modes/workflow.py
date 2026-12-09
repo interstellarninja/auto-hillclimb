@@ -4,6 +4,7 @@ is promoted."""
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from auto_hillclimb.core.ports import (
     SearchStrategy,
     TargetAdapter,
 )
-from auto_hillclimb.core.types import PROPOSER_KEY, Climb, Terminal
+from auto_hillclimb.core.types import PROPOSER_KEY, CellKey, Climb, Reservation, Terminal
 from auto_hillclimb.engine.machine import ClimbMachine, case_groups
 from auto_hillclimb.engine.runner import classifier_key
 from auto_hillclimb.services.budget import BudgetGuard
@@ -24,7 +25,7 @@ from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.sandbox import DirSandbox
 from auto_hillclimb.strategies.race import RaceStrategy
 
-__all__ = ["run_workflow"]
+__all__ = ["recover_in_flight", "run_workflow"]
 
 
 def _strategy(climb: Climb, benchmark: BenchmarkAdapter) -> SearchStrategy:
@@ -43,6 +44,31 @@ def _strategy(climb: Climb, benchmark: BenchmarkAdapter) -> SearchStrategy:
             goal=climb.goal,
         )
     raise ClimbRefused(f"no strategy for topology {climb.topology!r}")
+
+
+def recover_in_flight(ledger: FileLedger) -> float:
+    """Mark every call the journal shows still open as ``lost`` (the process died while it was
+    in flight) and return what every lost call was reserved at, this run's and earlier ones'.
+    A call whose result was recorded before its close line was written is not lost."""
+    entries = ledger.reservations()
+    state = ledger.load_state()
+    recorded: set[CellKey] = {r.key for r in ledger.case_results()}
+    recorded |= {(PROPOSER_KEY, f"round-{p.round}", 0) for p in state.proposals}
+    recorded |= {classifier_key(c.round, c.stage, c.case_id) for c in state.classifications}
+    opened: Counter[CellKey] = Counter()
+    ended: Counter[CellKey] = Counter()
+    amounts: dict[CellKey, float] = {}
+    for entry in entries:
+        if entry.event == "open":
+            opened[entry.key] += 1
+            amounts[entry.key] = entry.amount
+        else:
+            ended[entry.key] += 1
+    for key, count in opened.items():
+        pending = count - ended[key] - (1 if key in recorded else 0)
+        for _ in range(max(pending, 0)):
+            ledger.journal("lost", Reservation(key=key, amount=amounts[key]))
+    return sum(e.amount for e in ledger.reservations() if e.event == "lost")
 
 
 async def run_workflow(
@@ -82,6 +108,10 @@ async def run_workflow(
             gate.restore((PROPOSER_KEY, f"round-{proposal.round}", 0), proposal.cost_usd)
         for call in state.classifications:
             gate.restore(classifier_key(call.round, call.stage, call.case_id), call.cost_usd)
+        recover_in_flight(ledger)
+        for entry in ledger.reservations():
+            if entry.event == "lost":
+                gate.restore(entry.key, entry.amount)
     machine = ClimbMachine(
         climb=climb,
         target=target,
