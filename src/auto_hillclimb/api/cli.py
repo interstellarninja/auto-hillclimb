@@ -26,6 +26,9 @@ auto-hillclimb outcome <run_dir> --arm A --case C --trial T --reward R --source 
                                                      climb; the cell's own row is unchanged
 auto-hillclimb import-traces <traces.jsonl> <out_dir>  deployed-agent traces with outcomes as a
                                                      frozen case set, with its hash
+auto-hillclimb capture <run_dir> <out.jsonl> [--cell ARM:CASE:TRIAL ...]
+                                                     chosen cells (default: every failed one)
+                                                     as trace lines for import-traces
 auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
 auto-hillclimb bench score lab --task T --run-dir D        judge one stored run under a cap
 auto-hillclimb bench fetch terminal-bench                  Terminal-Bench 2 at its pinned commit
@@ -54,13 +57,14 @@ from auto_hillclimb.api.bench import (
     fetch_terminal_bench,
     score_lab,
 )
-from auto_hillclimb.api.compose import compose, load_climb
+from auto_hillclimb.api.compose import compose, compose_benchmark, load_climb
 from auto_hillclimb.core.carry import carry_over_estimate
 from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused, ClimbRefused
 from auto_hillclimb.core.ports import BenchmarkAdapter
 from auto_hillclimb.core.types import DEFAULT_VERIFIER_MARGINS, Climb, LateOutcome
 from auto_hillclimb.modes.replay import render_replay, render_routing, replay_run, route_run
 from auto_hillclimb.modes.workflow import run_workflow
+from auto_hillclimb.services.capture import capture_lines, write_capture
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.priors import read_priors, render_priors
 from auto_hillclimb.services.report import compare_runs, report_run
@@ -77,6 +81,16 @@ def _refusals(pairs: Sequence[str]) -> dict[str, str]:
             raise ClimbRefused(f"--refuse takes ARM=REASON, not {pair!r}")
         refusals[arm.strip()] = reason.strip()
     return refusals
+
+
+def _cells(given: Sequence[str]) -> list[tuple[str, str, int]]:
+    cells: list[tuple[str, str, int]] = []
+    for text in given:
+        arm, case, trial = [*text.split(":"), "", "", ""][:3]
+        if not arm or not case or not trial.isdigit() or text.count(":") != 2:
+            raise ClimbRefused(f"--cell takes ARM:CASE:TRIAL, not {text!r}")
+        cells.append((arm, case, int(trial)))
+    return cells
 
 
 def _carry_plan(climb: Climb, benchmark: BenchmarkAdapter) -> str:
@@ -222,6 +236,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     traces.add_argument("source", type=Path)
     traces.add_argument("out_dir", type=Path)
+    capture = commands.add_parser(
+        "capture", help="write chosen cells of a recorded climb as trace lines, no inference"
+    )
+    capture.add_argument("run_dir", type=Path)
+    capture.add_argument("out", type=Path)
+    capture.add_argument(
+        "--cell",
+        action="append",
+        default=[],
+        metavar="ARM:CASE:TRIAL",
+        help="a cell to capture; repeat it; default: every scored cell with a reward below one",
+    )
     bench = commands.add_parser("bench", help="fetch a benchmark's tasks or score one run")
     actions = bench.add_subparsers(dest="action", required=True)
     fetch = actions.add_parser("fetch", help="fetch only the tasks asked for, at a pinned tag")
@@ -287,6 +313,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{made.cases} cases ({made.skipped} trace"
                 f"{'' if made.skipped == 1 else 's'} without an outcome skipped), case set "
                 f"{made.case_set_hash}\n"
+            )
+            return 0
+        if args.command == "capture":
+            climb = FileLedger(args.run_dir).load_climb()
+            benchmark = compose_benchmark(climb)
+            cases = {
+                case.id: case
+                for split in ("cheap", "full", "held_out")
+                for case in benchmark.cases(split)
+            }
+            count = write_capture(capture_lines(args.run_dir, cases, _cells(args.cell)), args.out)
+            sys.stdout.write(
+                f"{count} cell(s) written to {args.out}; review them, then import-traces\n"
             )
             return 0
         if args.command == "priors":

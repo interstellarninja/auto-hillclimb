@@ -47,6 +47,7 @@ __all__ = [
     "TARGET_GROUP",
     "Composition",
     "compose",
+    "compose_benchmark",
     "load_climb",
     "registered",
 ]
@@ -118,6 +119,14 @@ def _factory(group: str, what: str, name: str) -> Any:
     if not callable(factory):
         raise ClimbRefused(f"the {what} {name!r} ({entries[name].value}) is not a factory")
     return factory
+
+
+def compose_benchmark(climb: Climb) -> BenchmarkAdapter:
+    """The climb's benchmark alone, for reading its cases (``capture``): no target, proposer
+    or classifier is built."""
+    make_benchmark = _factory(BENCHMARK_GROUP, "benchmark", climb.benchmark)
+    benchmark: BenchmarkAdapter = make_benchmark(climb, PriceTableMeter(_FAKE_PRICING))
+    return benchmark
 
 
 def compose(climb: Climb) -> Composition:

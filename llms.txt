@@ -32,7 +32,7 @@ Start with AGENTS.md (commands, layering, invariants) and docs/concepts/vocabula
 - [docs/guides/proposer.md](docs/guides/proposer.md): the Proposer port, a custom proposer, claude_code options and prompt blanks, replay and fake.
 - [docs/guides/failure-routing.md](docs/guides/failure-routing.md): declaring routing, reading queues and slices, fact-keyed levers, the route command, classifiers.
 - [docs/guides/carry-over.md](docs/guides/carry-over.md): running a kept winner on other models, the estimate, the verdicts.
-- [docs/guides/late-outcomes-and-traces.md](docs/guides/late-outcomes-and-traces.md): the outcome command and outcomes.jsonl; import-traces and its manifest.
+- [docs/guides/late-outcomes-and-traces.md](docs/guides/late-outcomes-and-traces.md): the outcome command and outcomes.jsonl; import-traces and its manifest; capture of a climb's failures.
 - [docs/guides/replay.md](docs/guides/replay.md): replay under the recorded and current rules, --verifier, --declare, route, priors, proving a rule change.
 - [docs/guides/running-live.md](docs/guides/running-live.md): pricing a cell, caps, cheap first readings, keys, confinement, the hermes target's processes, clean-up.
 - [docs/guides/bundled-adapters.md](docs/guides/bundled-adapters.md): fake, hermes, episodes, lab, terminal_bench, claude_code, replay: needs and options.

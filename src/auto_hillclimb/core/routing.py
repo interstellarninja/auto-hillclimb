@@ -40,6 +40,7 @@ from auto_hillclimb.core.types import (
 
 __all__ = [
     "failed",
+    "failed_criteria",
     "render_slices",
     "rollout_records",
     "route_failures",
@@ -61,6 +62,11 @@ def _arm(arm_id: str) -> str | None:
     if arm_id.endswith("-control"):
         return None
     return arm_id
+
+
+def failed_criteria(cell: CaseResult) -> tuple[str, ...]:
+    """The criteria a cell did not pass and the hard gates it failed (``gate:<name>``)."""
+    return _signature(cell)
 
 
 def _signature(cell: CaseResult) -> tuple[str, ...]:

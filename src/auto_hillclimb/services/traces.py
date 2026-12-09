@@ -3,7 +3,10 @@
     traces.jsonl  {"id"?, "prompt", "completion"?, "outcome", "context"?, "metadata"?,
          │         "target"?, "outcome_kind"?, "provenance"?, "split"?}
          │        one per line; a line with no outcome is not a case and is skipped, unless
-         │        its outcome is ``derived`` and it has a target
+         │        its outcome is ``derived`` and it has a target. ``prompt`` and
+         │        ``completion`` may also be chat messages (``[{role, content}]``), and a
+         │        rollout record's ``reward`` and ``info`` stand for ``outcome`` and
+         │        ``metadata``, so `queues/train-rollouts.jsonl` imports as it is
          ▼
     <out>/cases.jsonl     one `Case` per line, split ``full``; its metadata holds the outcome
                           (a number from 0 to 1; ``pass`` and true are 1, ``fail`` and false
@@ -41,13 +44,31 @@ from auto_hillclimb.core.task import Case
 __all__ = ["TraceSetManifest", "import_traces"]
 
 
+class _Message(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="allow")
+
+    role: str
+    content: str
+
+
+def _text(value: str | list[_Message] | None, role: str) -> str | None:
+    """A string as it is; chat messages as the contents of the ``role`` ones, in order."""
+    if value is None or isinstance(value, str):
+        return value
+    return "\n\n".join(m.content for m in value if m.role == role)
+
+
 class _Trace(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     id: str | None = Field(default=None, min_length=1)
-    prompt: str = Field(min_length=1)
-    completion: str | None = None
+    prompt: str | list[_Message]
+    completion: str | list[_Message] | None = None
     outcome: float | bool | str | None = None
+    #: A rollout record's reward: the outcome when ``outcome`` is not given.
+    reward: float | None = None
+    #: A rollout record's info: merged under ``metadata``.
+    info: dict[str, JsonValue] | None = None
     context: str | None = None
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
     target: dict[str, JsonValue] | None = None
@@ -57,6 +78,8 @@ class _Trace(BaseModel):
 
     @model_validator(mode="after")
     def _roles(self) -> _Trace:
+        if not _text(self.prompt, "user"):
+            raise ValueError("a trace needs a prompt")
         if self.provenance == "synthetic" and self.split == "held_out":
             raise ValueError("a synthetic case is never held out")
         if self.outcome_kind == "derived" and self.target is None:
@@ -86,6 +109,14 @@ def _outcome(value: float | bool | str) -> float:
     return float(value)
 
 
+def _rollout_id(info: dict[str, JsonValue] | None) -> str | None:
+    """A rollout record's cell, as an id: several cells of one case share its prompt."""
+    parts = [(info or {}).get(k) for k in ("climb_id", "case_id", "arm_id", "trial")]
+    if any(p is None or isinstance(p, dict | list) for p in parts):
+        return None
+    return ".".join(str(p) for p in parts)
+
+
 def import_traces(source: Path, out: Path) -> TraceSetManifest:
     cases: list[Case] = []
     skipped = 0
@@ -96,28 +127,35 @@ def import_traces(source: Path, out: Path) -> TraceSetManifest:
             continue
         try:
             trace = _Trace.model_validate(json.loads(line))
-            if trace.outcome is None and trace.outcome_kind != "derived":
+            given = trace.reward if trace.outcome is None else trace.outcome
+            if given is None and trace.outcome_kind != "derived":
                 skipped += 1
                 continue
-            outcome = None if trace.outcome is None else _outcome(trace.outcome)
+            outcome = None if given is None else _outcome(given)
         except (ValueError, ValidationError) as exc:
             raise ClimbRefused(f"{source} line {number}: {exc}") from exc
-        case_id = trace.id or "t-" + hashlib.sha256(trace.prompt.encode("utf-8")).hexdigest()[:8]
+        prompt = _text(trace.prompt, "user") or ""
+        completion = _text(trace.completion, "assistant")
+        case_id = (
+            trace.id
+            or _rollout_id(trace.info)
+            or "t-" + hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:8]
+        )
         if case_id in seen:
             raise ClimbRefused(f"{source} line {number}: the case id {case_id} is used twice")
         seen.add(case_id)
-        metadata: dict[str, Any] = {**trace.metadata, "source_line": number}
+        metadata: dict[str, Any] = {**(trace.info or {}), **trace.metadata, "source_line": number}
         if outcome is not None:
             metadata["outcome"] = outcome
         for role in ("target", "outcome_kind", "provenance"):
             if (value := getattr(trace, role)) is not None:
                 metadata[role] = value
-        if trace.completion is not None:
-            metadata["reference_completion"] = trace.completion
+        if completion is not None:
+            metadata["reference_completion"] = completion
         cases.append(
             Case(
                 id=case_id,
-                prompt=trace.prompt,
+                prompt=prompt,
                 context=trace.context,
                 split=trace.split or "full",
                 metadata=dict(sorted(metadata.items())),

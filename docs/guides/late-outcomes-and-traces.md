@@ -65,6 +65,12 @@ One JSON object per line:
 | `outcome` | what followed: 0 to 1, `pass`/`fail`, `true`/`false`. A line without one is skipped, unless `outcome_kind` is `derived` |
 | `id`, `context`, `completion`, `metadata` | optional |
 | `target`, `outcome_kind`, `provenance`, `split` | optional episode roles ([building a case set](case-set-from-records.md)) |
+| `reward`, `info` | a rollout record's: `outcome` when that is not given, and more `metadata` |
+
+`prompt` and `completion` may be a string or chat messages (`[{"role", "content"}]`: the user
+messages' contents are the prompt, the assistant's the completion). So a climb's own
+`queues/train-rollouts.jsonl` imports as it is, each cell a case named
+`<climb>.<case>.<arm>.<trial>`.
 
 It writes `cases/cases.jsonl` (one `Case` per line, split `full` unless the line says
 `held_out`, the outcome and the completion in its metadata) and `cases/manifest.json`:
@@ -100,3 +106,38 @@ The hash is over the case lines, so the same traces give the same hash. A folder
 is frozen: importing different traces into it is refused. The `episodes` benchmark reads such
 a set when each line carries a `target` ([writing a benchmark adapter](benchmark-adapter.md#the-episodes-benchmark));
 no bundled benchmark scores a new run against a trace's own `outcome`.
+
+## Capture a climb's failures
+
+A failure a climb saw becomes a case of the next climb in three steps, each one a person can
+stop:
+
+```bash
+uv run auto-hillclimb capture runs/fake-climb captured.jsonl      # every failed cell
+uv run auto-hillclimb capture runs/fake-climb picked.jsonl --cell base:c2:0
+# read captured.jsonl; delete the lines that are not worth a case
+uv run auto-hillclimb import-traces captured.jsonl cases-next/
+```
+
+```python runnable
+import json
+
+from auto_hillclimb.api.cli import main
+from auto_hillclimb.services.traces import import_traces
+
+assert main(["run", "examples/fake_climb.yaml"]) == 0
+assert main(["capture", "runs/fake-climb", "picked.jsonl", "--cell", "base:c2:0"]) == 0
+[line] = [json.loads(x) for x in Path("picked.jsonl").read_text("utf-8").splitlines()]
+print(line["id"], line["outcome"], line["metadata"]["failed_criteria"])
+assert line["provenance"] == "recorded"
+made = import_traces(Path("picked.jsonl"), Path("cases-next"))
+assert made.cases == 1
+```
+
+- A captured case needs a check before it can be climbed: the benchmark the cell came from,
+  when it can read the imported set; else a `target` for the `episodes` benchmark (copied when
+  the case had one); else it stays in the file, unclimbed.
+- The case set never changes inside a climb. The grown set is a new declaration, with a new
+  case set hash: the next climb.
+- A cell the climb never ran, or one with no reward (crashed, timed out, inconclusive), is
+  refused: it says nothing about the case.

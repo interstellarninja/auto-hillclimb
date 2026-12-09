@@ -114,6 +114,24 @@ Turn a deployed agent's traces with outcomes into a frozen case set: `cases.json
 cases ([importing traces](../guides/late-outcomes-and-traces.md#import-a-deployed-agents-traces)).
 No flags.
 
+## auto-hillclimb capture
+
+```
+auto-hillclimb capture <run_dir> <out.jsonl> [--cell ARM:CASE:TRIAL ...]
+```
+
+Write chosen cells of a recorded climb as trace lines in the importer's shape, for a person to
+review and `import-traces` to freeze into the next climb's case set. Each line has the case's
+prompt and context, the cell's output as `completion`, its reward as `outcome`,
+`provenance: recorded`, the case's `target` when it has one, and `source_run`,
+`source_case`, `source_arm`, `source_trial` and `failed_criteria` in its metadata. The climb's
+benchmark is built to read its cases; no model is called and the run directory is not written.
+`<out.jsonl>` must not exist ([capture](../guides/late-outcomes-and-traces.md#capture-a-climbs-failures)).
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--cell` | every scored cell with a reward below one | a cell to capture; repeat it. A cell the climb never ran, or one with no reward, is refused |
+
 ## auto-hillclimb bench fetch
 
 ```

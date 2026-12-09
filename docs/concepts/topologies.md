@@ -1,7 +1,8 @@
 # Search topologies
 
 A topology is the shape of the lineage of candidates: which arm a round starts from, how many
-arms it runs, and what is kept. Only the **race** is built. `Climb.topology` accepts `race`
+arms it runs, and what is kept. Only the **race** is built; the **ratchet** is a documented
+sequence of races. `Climb.topology` accepts `race`
 and nothing else; the other shapes below are design names, marked **planned**, with no code.
 
 A topology is a `SearchStrategy` (`core/ports.py`): `plan(pool, round)` says the round's
@@ -130,6 +131,25 @@ a1         0.9  0.2  0.5   ← on the front (best on c1)
 a2         0.4  0.8  0.5   ← on the front (best on c2)
 a3         0.3  0.3  0.4      dominated
 ```
+
+## Ratchet (a sequence of climbs)
+
+A sequence of climbs in which the case set only grows and each winner is the next base. No
+engine code: each step is a command a person runs, and the case set is frozen inside each
+climb.
+
+```
+climb n ──▶ failures (routed harness, plus live and carry-over misses)
+   │              │ capture ──▶ person reviews ──▶ import-traces (frozen, hashed)
+   ▼              ▼
+winner ──▶ base of climb n+1, on case set n + captured
+```
+
+- `capture` writes chosen failed cells as trace lines; a person keeps the ones worth a case;
+  `import-traces` freezes them ([capture](../guides/late-outcomes-and-traces.md#capture-a-climbs-failures)).
+- Cases leave only by `quarantine`, never by editing the set.
+- The winner's files become the next base; its `base_hash` differs, so `priors` never reads
+  the two climbs as one line.
 
 ## Arms race (planned)
 

@@ -199,3 +199,9 @@ control, no held-out set). A [path](paths.md) is a named family of runs through 
 - **replay** — Recomputing a recorded climb's decisions from its run directory, at no spend.
   See [replaying a climb](../guides/replay.md).
 - **priors** — What the climbs under one folder tried, kept and lost.
+- **capture** — Chosen cells of a recorded climb written as trace lines (`provenance:
+  recorded`, with their source run and failed criteria), for a person to review and
+  `import-traces` to freeze into the next climb's case set.
+- **ratchet** — A sequence of climbs in which the case set only grows (reviewed captures in,
+  nothing out but by quarantine) and each winner is the next base. See
+  [topologies](topologies.md#ratchet-a-sequence-of-climbs).
