@@ -7,10 +7,11 @@ from pathlib import Path
 import pytest
 
 from auto_hillclimb.adapters.benchmarks.lab.adapter import JUDGE_LOG, SCORE_FILE, LabBenchmark
+from auto_hillclimb.adapters.benchmarks.lab.factory import create
 from auto_hillclimb.adapters.benchmarks.lab.fetch import FETCH_RECORD, load_record
 from auto_hillclimb.adapters.benchmarks.lab.judge import RUBRIC_CRITERION_PROMPT, JudgeConfig
 from auto_hillclimb.adapters.benchmarks.lab.reading import PackageReader
-from auto_hillclimb.core.errors import BenchmarkError
+from auto_hillclimb.core.errors import BenchmarkError, ClimbRefused
 from auto_hillclimb.core.reward import CriterionPassRate
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
@@ -336,3 +337,17 @@ class TestLabBenchmarkThroughTheEngine:
             0.01,
         )
         assert model.requests == []
+
+
+class TestLabFactory:
+    def test_given_an_option_the_factory_does_not_read_when_created_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(
+            update={
+                "benchmark": "lab",
+                "benchmark_options": {"tasks": ["a/b"], "root": str(tmp_path), "held_ot": []},
+            }
+        )
+        with pytest.raises(ClimbRefused, match="held_ot"):
+            create(climb, METER)

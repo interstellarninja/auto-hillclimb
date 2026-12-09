@@ -14,7 +14,7 @@ from auto_hillclimb.adapters.benchmarks.lab.adapter import LabBenchmark
 from auto_hillclimb.adapters.benchmarks.lab.anthropic_judge import AnthropicJudgeModel
 from auto_hillclimb.adapters.benchmarks.lab.fetch import DEFAULT_TAG, cache_root
 from auto_hillclimb.adapters.benchmarks.lab.judge import JudgeConfig, LabJudge
-from auto_hillclimb.adapters.common.options import resolve_path
+from auto_hillclimb.adapters.common.options import refuse_unknown, resolve_path
 from auto_hillclimb.core.errors import ClimbRefused
 from auto_hillclimb.core.ports import Meter
 from auto_hillclimb.core.types import Climb
@@ -32,6 +32,11 @@ def _names(value: object, what: str) -> tuple[str, ...]:
 
 def create(climb: Climb, meter: Meter) -> LabBenchmark:
     options = climb.benchmark_options
+    refuse_unknown(
+        options,
+        ("tasks", "held_out", "tag", "root", "judge_model", "judge_effort"),
+        "benchmark_options",
+    )
     tag = str(options.get("tag", DEFAULT_TAG))
     root = Path(resolve_path(options["root"], Path.cwd())) if "root" in options else cache_root(tag)
     effort = options.get("judge_effort", "low")
