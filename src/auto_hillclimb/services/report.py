@@ -141,6 +141,11 @@ def render_report(
             else f"{terminal.kind}: {terminal.reason}"
         ),
         f"winner     {(terminal.winner_id if terminal else None) or 'none'}",
+        *(
+            [f"leader     {terminal.leader_id}   (kept by a round, not confirmed: not a winner)"]
+            if terminal is not None and terminal.leader_id
+            else []
+        ),
         f"noise      {_number(state.noise_floor)}   (case-by-case, base vs base-repeat)"
         if climb.noise_reading == "repeat"
         else "noise      not measured   (the base arm was scored once; no arm can be selected)",

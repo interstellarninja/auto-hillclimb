@@ -212,11 +212,11 @@ class ClimbMachine:
             )
         except BudgetExhausted as exc:
             self._abandon(f"the climb stopped before this arm was staged: {exc}")
-            terminal = Terminal(kind="stopped", reason=str(exc), winner_id=self._leader())
+            terminal = Terminal(kind="stopped", reason=str(exc), leader_id=self._leader())
         except AutoHillclimbError as exc:
             self._abandon(f"the climb failed before this arm was staged: {type(exc).__name__}")
             terminal = Terminal(
-                kind="failed", reason=f"{type(exc).__name__}: {exc}", winner_id=self._leader()
+                kind="failed", reason=f"{type(exc).__name__}: {exc}", leader_id=self._leader()
             )
         finally:
             for variant in self._variants.values():

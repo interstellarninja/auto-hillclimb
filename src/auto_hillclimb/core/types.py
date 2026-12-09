@@ -859,7 +859,13 @@ class ProposalRecord(Frozen):
 class Terminal(Frozen):
     kind: TerminalKind
     reason: str = ""
+    #: The arm the climb found, confirmed by the held-out set when it has one. Only a
+    #: ``reported`` climb names one (a run directory written before ``leader_id`` existed may
+    #: hold a stopped or failed climb's incumbent here).
     winner_id: str | None = None
+    #: A stopped or failed climb's incumbent: the arm a round kept before the climb ended, never
+    #: confirmed by the held-out set. Not a winner. None: the base, or a reported climb.
+    leader_id: str | None = None
 
 
 class ClimbState(Frozen):

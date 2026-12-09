@@ -83,6 +83,22 @@ class TestPriors:
         assert "- lost: r1-a2: shorter answers" in text
         assert "## beta (fake, case set bbbbbbbbbbbb): running" in text
 
+    def test_given_a_stopped_climb_when_read_then_its_incumbent_is_a_leader_not_a_winner(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "runs"
+        rows = [row("base", "baseline"), row("r1-a1", "full", selected=True)]
+        write(root, "new", rows, Terminal(kind="stopped", reason="cap", leader_id="r1-a1"))
+        write(root, "old", rows, Terminal(kind="stopped", reason="cap", winner_id="r1-a1"))
+        priors = read_priors(root)
+        assert [(p.climb_id, p.winner, p.leader) for p in priors] == [
+            ("new", None, "r1-a1"),
+            ("old", None, "r1-a1"),
+        ]
+        assert "## new (fake, case set bbbbbbbbbbbb): stopped, leader r1-a1 (not confirmed)" in (
+            render_priors(priors)
+        )
+
     def test_given_the_command_when_run_with_out_then_the_file_is_written(
         self, runs: Path, tmp_path: Path
     ) -> None:

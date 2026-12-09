@@ -133,7 +133,8 @@ The intervals and the p value are reported; they do not decide.
 |---|---|---|
 | `kind` | `reported`, `stopped`, `failed` | how the climb ended |
 | `reason` | string | why |
-| `winner_id` | string or null | the confirmed winner for `reported`; the unconfirmed incumbent for `stopped` and `failed` |
+| `winner_id` | string or null | the confirmed winner; only a `reported` climb names one (older run directories hold a stopped or failed climb's incumbent here) |
+| `leader_id` | string or null | a `stopped` or `failed` climb's incumbent, never confirmed by the held-out set; null for the base and for `reported` |
 
 ## cases.jsonl
 

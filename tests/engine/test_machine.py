@@ -793,6 +793,30 @@ class TestSpendCap:
             ("r1-a2", "base", 1, "full", "stopped", False, 1, "2/3", cut),
         ]
 
+    async def test_given_a_cap_that_runs_out_after_a_kept_round_when_run_then_no_winner_is_named(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path, cap_usd=0.20)
+        terminal = await run_climb(climb, tmp_path / "run")
+        assert terminal == Terminal(
+            kind="stopped",
+            reason="the spend cap was reached during the full stage",
+            winner_id=None,
+            leader_id="r1-a1",
+        )
+
+    async def test_given_a_cap_that_runs_out_in_the_held_out_set_when_run_then_no_winner_is_named(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path, cap_usd=0.25)
+        terminal = await run_climb(climb, tmp_path / "run")
+        assert terminal == Terminal(
+            kind="stopped",
+            reason="the spend cap was reached during the finalise stage",
+            winner_id=None,
+            leader_id="r2-a1",
+        )
+
     async def test_given_a_cell_costing_more_than_reserved_when_run_then_the_climb_is_stopped(
         self, tmp_path: Path
     ) -> None:

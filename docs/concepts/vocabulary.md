@@ -137,7 +137,9 @@ control, no held-out set). A [path](paths.md) is a named family of runs through 
 - **standing** (`ArmStanding`) — One arm against the round's incumbent: eligible or not, its
   lead, intervals, an exact McNemar p and a note.
 - **winner** — The arm a round selects. The climb's winner is the last round's winner, if
-  the held-out set confirms it.
+  the held-out set confirms it; only a `reported` climb has one.
+- **leader** (`Terminal.leader_id`) — A stopped or failed climb's incumbent: kept by a round,
+  never confirmed by the held-out set, so not a winner.
 - **terminal** (`Terminal`, `TerminalKind`) — How a climb ended: `reported`, `stopped` (the
   cap) or `failed`. Exactly one, written once.
 - **ledger** (`LedgerStore`, `services/ledger.py`) — The run directory as the engine writes

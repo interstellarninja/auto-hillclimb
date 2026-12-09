@@ -226,6 +226,28 @@ class TestReplayUnfinished:
         assert replay.reproduces_record
 
 
+class TestReplayLeader:
+    def test_given_an_old_stopped_climb_naming_its_incumbent_when_replayed_then_it_is_the_leader(
+        self, tmp_path: Path
+    ) -> None:
+        old = Terminal(kind="stopped", reason="the spend cap was reached", winner_id="r1-a1")
+        results = [*cells("base"), *cells("base-repeat"), *cells("r1-a1")]
+        rows = [
+            row("base", "baseline", 0),
+            row("base-repeat", "baseline", 0),
+            row("r1-a1", "full", 1, selected=True),
+        ]
+        run = write_run(tmp_path / "run", make_climb(tmp_path), results, rows, old, 0.0)
+        replay = replay_run(run)
+        assert replay.reproduces_record
+        assert replay.new.terminal == Terminal(
+            kind="stopped", reason="the spend cap was reached", leader_id="r1-a1"
+        )
+        assert "stopped, winner none, leader r1-a1: the spend cap was reached" in render_replay(
+            replay
+        )
+
+
 class TestReplayVerifierStrength:
     def test_given_a_one_case_lead_and_a_judge_calibrated_unblind_when_replayed_then_none_wins(
         self, tmp_path: Path

@@ -235,7 +235,7 @@ class _Replayer:
                 (),
                 0,
                 (),
-                state.terminal
+                (None if state.terminal is None else self._ended(state.terminal))
                 if stopped or state.terminal is None
                 else Terminal(
                     kind="failed",
@@ -295,7 +295,7 @@ class _Replayer:
             )
 
         if state.terminal is not None and state.terminal.kind == "stopped":
-            return self._finish(floor, differ, shared, tuple(rounds), state.terminal)
+            return self._finish(floor, differ, shared, tuple(rounds), self._ended(state.terminal))
         winner = None if pool.base_id == BASE_ARM_ID else pool.base_id
         unconfirmed = ""
         if winner is not None and self._rule == "current":
@@ -314,6 +314,16 @@ class _Replayer:
             tuple(rounds),
             Terminal(kind="reported", reason=reason, winner_id=winner),
             unconfirmed,
+        )
+
+    def _ended(self, terminal: Terminal) -> Terminal:
+        """A stopped or failed terminal as this rule writes it. Before ``leader_id`` existed the
+        engine put such a climb's unconfirmed incumbent in ``winner_id``; the current rule
+        names it the leader instead."""
+        if self._rule == "recorded" or terminal.kind == "reported" or not terminal.winner_id:
+            return terminal
+        return terminal.model_copy(
+            update={"winner_id": None, "leader_id": terminal.leader_id or terminal.winner_id}
         )
 
     def _held_out(self, winner: str) -> str:
@@ -405,7 +415,8 @@ def _number(value: float | None) -> str:
 def _terminal(terminal: Terminal | None) -> str:
     if terminal is None:
         return "no terminal (the climb was not finished)"
-    return f"{terminal.kind}, winner {terminal.winner_id or 'none'}: {terminal.reason}"
+    leader = f", leader {terminal.leader_id}" if terminal.leader_id else ""
+    return f"{terminal.kind}, winner {terminal.winner_id or 'none'}{leader}: {terminal.reason}"
 
 
 def render_replay(replay: Replay) -> str:

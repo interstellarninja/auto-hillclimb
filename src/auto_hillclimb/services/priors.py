@@ -15,6 +15,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from auto_hillclimb.core.types import Terminal
 from auto_hillclimb.services.ledger import FileLedger
 
 __all__ = ["ClimbPrior", "read_priors", "render_priors"]
@@ -30,6 +31,8 @@ class ClimbPrior(BaseModel):
     #: The terminal's kind, or ``running`` for a climb with none.
     terminal: str
     winner: str | None = None
+    #: A stopped or failed climb's unconfirmed incumbent (`Terminal.leader_id`).
+    leader: str | None = None
     kept: tuple[str, ...] = ()
     lost: tuple[str, ...] = ()
 
@@ -37,6 +40,13 @@ class ClimbPrior(BaseModel):
 def _line(arm_id: str, changes: str) -> str:
     text = " ".join(changes.split())
     return f"{arm_id}: {text}" if text else arm_id
+
+
+def _leader(terminal: Terminal | None) -> str | None:
+    if terminal is None or terminal.kind == "reported":
+        return None
+    # Before ``leader_id`` existed, a stopped or failed climb's incumbent was in ``winner_id``.
+    return terminal.leader_id or terminal.winner_id
 
 
 def read_priors(root: Path) -> tuple[ClimbPrior, ...]:
@@ -53,7 +63,10 @@ def read_priors(root: Path) -> tuple[ClimbPrior, ...]:
                 benchmark=climb.benchmark,
                 case_set=climb.case_set_hash(climb.benchmark_hash)[:12],
                 terminal=state.terminal.kind if state.terminal else "running",
-                winner=state.terminal.winner_id if state.terminal else None,
+                winner=state.terminal.winner_id
+                if state.terminal and state.terminal.kind == "reported"
+                else None,
+                leader=_leader(state.terminal),
                 kept=tuple(_line(r.arm_id, r.changes) for r in full if r.selected),
                 lost=tuple(_line(r.arm_id, r.changes) for r in full if not r.selected),
             )
@@ -64,7 +77,13 @@ def read_priors(root: Path) -> tuple[ClimbPrior, ...]:
 def render_priors(priors: tuple[ClimbPrior, ...]) -> str:
     lines = ["# What earlier climbs tried", ""]
     for p in priors:
-        won = f", kept {p.winner}" if p.winner else ""
+        won = (
+            f", kept {p.winner}"
+            if p.winner
+            else f", leader {p.leader} (not confirmed)"
+            if p.leader
+            else ""
+        )
         lines.append(f"## {p.climb_id} ({p.benchmark}, case set {p.case_set}): {p.terminal}{won}")
         lines += [f"- kept: {k}" for k in p.kept]
         lines += [f"- lost: {k}" for k in p.lost]

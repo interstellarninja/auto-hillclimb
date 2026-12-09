@@ -69,11 +69,15 @@ stateDiagram-v2
 A climb has exactly one terminal (`Terminal`), written once to `state.json` and to
 `events.jsonl`. A second one raises `TerminalAlreadyWritten`.
 
-| Terminal | Reached by | `winner_id` |
+| Terminal | Reached by | `winner_id` · `leader_id` |
 |---|---|---|
-| `reported` | The walk finished: rounds ran out (or `--last-round` cut them), or the mechanism did not bind | the confirmed winner, or none |
-| `stopped` | `BudgetExhausted`: the cap could not cover the next cell or proposer call, or a cell or proposer call cost enough to pass the cap | the incumbent at that moment, unconfirmed by any held-out set; none when it is still `base` |
-| `failed` | Any other error the package raises on purpose (`AutoHillclimbError`): `BaselineFailed`, `EvaluationDrift`, a `SandboxError`, a `LedgerConflict` | the incumbent at that moment, as for `stopped` |
+| `reported` | The walk finished: rounds ran out (or `--last-round` cut them), or the mechanism did not bind | the confirmed winner, or none · none |
+| `stopped` | `BudgetExhausted`: the cap could not cover the next cell or proposer call, or a cell or proposer call cost enough to pass the cap | none · the incumbent at that moment, unconfirmed by any held-out set; none when it is still `base` |
+| `failed` | Any other error the package raises on purpose (`AutoHillclimbError`): `BaselineFailed`, `EvaluationDrift`, a `SandboxError`, a `LedgerConflict` | none · the incumbent at that moment, as for `stopped` |
+
+Only a `reported` climb names a winner. A run directory written before `leader_id` existed
+holds a stopped or failed climb's incumbent in `winner_id`; replay's current rule reads it as
+the leader.
 
 The terminal's `reason` says which. With `reported` it is one of: "a winner cleared the
 noise reading", "no arm cleared the noise reading", "the noise reading was not measured, so
