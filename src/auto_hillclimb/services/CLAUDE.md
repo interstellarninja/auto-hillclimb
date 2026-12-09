@@ -11,6 +11,7 @@ One concern per module, each behind a port from `core`.
 - `ledger.py`: the run directory (`climb.json`, `state.json`, `cases.jsonl`, `ledger.jsonl`, `events.jsonl`, `arms/<id>/`).
 - `sandbox.py`: the proposer's working copy, its pristine snapshot, and each arm's diff. Beside the surface it lays out, read-only, the ledger, a feedback file per scored run (criteria not passed and the judge's reasons) and each run's trace with long text cut.
 - `report.py`: the scoreboard, generated from the run directory alone.
+- `priors.py`: what the climbs under one folder tried, kept and lost (`priors`), read only; a climb hands it to its proposer as reference material.
 
 ## Does not own
 

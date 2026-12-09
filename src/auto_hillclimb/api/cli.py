@@ -14,9 +14,13 @@ auto-hillclimb replay <run_dir> ...                  recompute a climb's decisio
                                                      the rule of today; no inference
         [--verifier CLASS]                           how the reward was verified, for climbs
                                                      that declared none
+        [--declare FILE]                             thresholds and goal the current rule
+                                                     reads as declared
 auto-hillclimb route <run_dir>                       how a climb's failed cases route (harness,
                                                      context, case_defect, train) before each
                                                      proposer call and at the end; no inference
+auto-hillclimb priors <runs_root> [--out FILE]       what the climbs under a folder tried,
+                                                     kept and lost; no inference
 auto-hillclimb outcome <run_dir> --arm A --case C --trial T --reward R --source S [--at ISO]
                                                      attach what became of a cell after the
                                                      climb; the cell's own row is unchanged
@@ -58,6 +62,7 @@ from auto_hillclimb.core.types import DEFAULT_VERIFIER_MARGINS, Climb, LateOutco
 from auto_hillclimb.modes.replay import render_replay, render_routing, replay_run, route_run
 from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.ledger import FileLedger
+from auto_hillclimb.services.priors import read_priors, render_priors
 from auto_hillclimb.services.report import compare_runs, report_run
 from auto_hillclimb.services.traces import import_traces
 
@@ -198,6 +203,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "route", help="how a recorded climb's failed cases route, with no inference"
     )
     route.add_argument("run_dir", type=Path)
+    priors = commands.add_parser(
+        "priors", help="what the climbs under a folder tried, kept and lost, with no inference"
+    )
+    priors.add_argument("runs_root", type=Path)
+    priors.add_argument("--out", type=Path, default=None, help="write the text here")
     late = commands.add_parser("outcome", help="attach a late outcome to a recorded cell")
     late.add_argument("run_dir", type=Path)
     late.add_argument("--arm", required=True)
@@ -278,6 +288,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"{'' if made.skipped == 1 else 's'} without an outcome skipped), case set "
                 f"{made.case_set_hash}\n"
             )
+            return 0
+        if args.command == "priors":
+            text = render_priors(read_priors(args.runs_root))
+            if args.out is not None:
+                args.out.write_text(text, "utf-8")
+            else:
+                sys.stdout.write(text)
             return 0
         if args.command == "route":
             climb_id = FileLedger(args.run_dir).load_climb().id

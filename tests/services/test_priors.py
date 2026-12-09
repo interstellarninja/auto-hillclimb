@@ -1,0 +1,91 @@
+"""The priors: what earlier climbs under one folder tried and what they kept."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from auto_hillclimb.api.cli import main
+from auto_hillclimb.core.types import LedgerRow, Stage, Terminal
+from auto_hillclimb.services.ledger import FileLedger
+from auto_hillclimb.services.priors import ClimbPrior, read_priors, render_priors
+from tests.support import make_climb
+
+
+def row(arm: str, stage: Stage, *, changes: str = "", selected: bool = False) -> LedgerRow:
+    return LedgerRow(
+        arm_id=arm,
+        parent_id=None if arm == "base" else "base",
+        kind="base" if arm == "base" else "candidate",
+        round=0 if arm == "base" else 1,
+        stage=stage,
+        status="scored",
+        fingerprint=arm,
+        changes=changes,
+        changed_paths=() if arm == "base" else ("prompt.txt",),
+        selected=selected,
+        mean_reward=0.5,
+    )
+
+
+def write(root: Path, name: str, rows: list[LedgerRow], terminal: Terminal | None) -> None:
+    climb = make_climb(root / f"{name}-world").model_copy(update={"id": name})
+    ledger = FileLedger(root / name)
+    ledger.declare(climb, benchmark_hash="b" * 64, scorer_hash="s")
+    for entry in rows:
+        ledger.record(entry)
+    if terminal is not None:
+        ledger.finish(terminal)
+
+
+@pytest.fixture
+def runs(tmp_path: Path) -> Path:
+    root = tmp_path / "runs"
+    write(
+        root,
+        "alpha",
+        [
+            row("base", "baseline"),
+            row("r1-a1", "full", changes="cite the record", selected=True),
+            row("r1-a2", "full", changes="shorter answers"),
+        ],
+        Terminal(kind="reported", reason="a winner cleared the noise reading", winner_id="r1-a1"),
+    )
+    write(root, "beta", [row("base", "baseline")], None)
+    (root / "notes").mkdir()
+    return root
+
+
+class TestPriors:
+    def test_given_a_runs_folder_when_read_then_each_climb_says_what_it_kept_and_lost(
+        self, runs: Path
+    ) -> None:
+        assert read_priors(runs) == (
+            ClimbPrior(
+                climb_id="alpha",
+                benchmark="fake",
+                case_set=("b" * 12),
+                terminal="reported",
+                winner="r1-a1",
+                kept=("r1-a1: cite the record",),
+                lost=("r1-a2: shorter answers",),
+            ),
+            ClimbPrior(climb_id="beta", benchmark="fake", case_set=("b" * 12), terminal="running"),
+        )
+
+    def test_given_priors_when_rendered_then_each_climb_is_a_short_section(
+        self, runs: Path
+    ) -> None:
+        text = render_priors(read_priors(runs))
+        assert text.startswith("# What earlier climbs tried\n")
+        assert "## alpha (fake, case set bbbbbbbbbbbb): reported, kept r1-a1" in text
+        assert "- lost: r1-a2: shorter answers" in text
+        assert "## beta (fake, case set bbbbbbbbbbbb): running" in text
+
+    def test_given_the_command_when_run_with_out_then_the_file_is_written(
+        self, runs: Path, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "priors.md"
+        assert main(["priors", str(runs), "--out", str(out)]) == 0
+        assert out.read_text("utf-8") == render_priors(read_priors(runs))
