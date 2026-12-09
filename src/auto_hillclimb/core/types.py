@@ -23,6 +23,10 @@ __all__ = [
     "AttemptStatus",
     "Binds",
     "Budget",
+    "CarryModel",
+    "CarryOver",
+    "CarryResult",
+    "CarryVerdict",
     "CaseInput",
     "CaseResult",
     "CaseScore",
@@ -76,7 +80,7 @@ CaseStatus = Literal["scored", "crashed", "timeout", "inconclusive"]
 AttemptStatus = Literal[
     "refused", "crashed", "gated", "timeout", "scored", "stopped", "abandoned", "proposed"
 ]
-Stage = Literal["baseline", "propose", "check", "build", "cheap", "full", "finalise"]
+Stage = Literal["baseline", "propose", "check", "build", "cheap", "full", "finalise", "carry_over"]
 #: What a ledger row is about: an arm, or one proposer call.
 RowKind = Literal["base", "control", "candidate", "proposer"]
 TerminalKind = Literal["reported", "stopped", "failed"]
@@ -262,6 +266,42 @@ class Binds(Frozen):
     min_share: float = Field(default=0.5, gt=0.0, le=1.0)
 
 
+_LABEL = r"^[a-z0-9][a-z0-9._-]*$"
+
+
+class CarryModel(Frozen):
+    """One other model the winner is carried over to: what changes in the target's options."""
+
+    #: Merged over the climb's own `Climb.target_options` (a model name, a client).
+    target_options: dict[str, JsonValue] = Field(default_factory=dict)
+    #: What one cell is assumed to cost on this model, for the plan's estimate. None: the
+    #: climb's `Budget.cell_estimate_usd`.
+    cell_estimate_usd: float | None = Field(default=None, gt=0.0)
+
+
+class CarryOver(Frozen):
+    """After a winner is kept, base and winner are run again on each of ``models`` (a label
+    each), over the ``split`` cases with the climb's trials, out of the same spend cap."""
+
+    models: dict[Annotated[str, Field(pattern=_LABEL)], CarryModel] = Field(min_length=1)
+    split: Literal["full", "held_out"] = "full"
+
+
+#: ``carries``: the winner's lead on that model clears the bar it cleared at home (the noise
+#: reading and the minimum effect, each raised by the verifier margin); ``model_specific``: it
+#: does not; ``not_measured``: base or winner was not scored on every cell there.
+CarryVerdict = Literal["carries", "model_specific", "not_measured"]
+
+
+class CarryResult(Frozen):
+    model: str
+    verdict: CarryVerdict
+    base_reward: float | None
+    winner_reward: float | None
+    lead: float | None
+    reason: str
+
+
 _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("noise_reading", "repeat"),
     ("control", True),
@@ -277,6 +317,7 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("verifier", None),
     ("verifier_margins", {}),
     ("failure_routing", None),
+    ("carry_over", None),
 )
 
 
@@ -345,6 +386,8 @@ class Climb(Frozen):
     #: Set, each failed case is routed before the proposer runs, and only the cases an arm can
     #: fix reach its working copy (`FailureRouting`). None: every case is shown, as before.
     failure_routing: FailureRouting | None = None
+    #: Set, a kept winner is run again beside the base on other models (`CarryOver`).
+    carry_over: CarryOver | None = None
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True
@@ -710,4 +753,6 @@ class ClimbState(Frozen):
     owner_refusals: dict[str, str] = Field(default_factory=dict)
     #: Case id to group (`Climb.group_key`), written at declare: what the report groups by.
     groups: dict[str, str] = Field(default_factory=dict)
+    #: One result per carry-over model, written once the stage has run (`Climb.carry_over`).
+    carry_over: tuple[CarryResult, ...] = ()
     terminal: Terminal | None = None

@@ -103,3 +103,17 @@ class TestRouteCommand:
         out = capsys.readouterr().out
         assert out == render_routing("test-climb", route_run(run)) + "\n"
         assert "before round 1's proposer call: " in out
+
+
+class TestCarryOverPlan:
+    def test_given_a_declared_carry_over_when_run_then_the_estimate_is_printed_first(
+        self, declaration: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        text = declaration.read_text("utf-8")
+        declaration.write_text(
+            text + "carry_over:\n  models:\n    other: {cell_estimate_usd: 0.02}\n", "utf-8"
+        )
+        main(["run", str(declaration), "--runs-dir", str(tmp_path / "runs")])
+        first = capsys.readouterr().out.splitlines()[0]
+        assert first.startswith("carry-over plan: $")
+        assert "2 arms x 3 cases x 2 trial(s) x cell estimate; other $" in first

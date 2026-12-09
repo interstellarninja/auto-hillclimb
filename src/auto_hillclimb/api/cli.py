@@ -44,8 +44,10 @@ from auto_hillclimb.api.bench import (
     score_lab,
 )
 from auto_hillclimb.api.compose import compose, load_climb
+from auto_hillclimb.core.carry import carry_over_estimate
 from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused, ClimbRefused
-from auto_hillclimb.core.types import DEFAULT_VERIFIER_MARGINS
+from auto_hillclimb.core.ports import BenchmarkAdapter
+from auto_hillclimb.core.types import DEFAULT_VERIFIER_MARGINS, Climb
 from auto_hillclimb.modes.replay import render_replay, render_routing, replay_run, route_run
 from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.ledger import FileLedger
@@ -64,6 +66,25 @@ def _refusals(pairs: Sequence[str]) -> dict[str, str]:
     return refusals
 
 
+def _carry_plan(climb: Climb, benchmark: BenchmarkAdapter) -> str:
+    """What the carry-over stage would cost if a winner is kept, printed before the climb."""
+    assert climb.carry_over is not None
+    wanted = set(climb.case_ids)
+    split = climb.carry_over.split
+    cases = [
+        c
+        for c in benchmark.cases(split)
+        if (not wanted or c.id in wanted) and c.id not in climb.quarantine
+    ]
+    estimate = carry_over_estimate(climb, len(cases))
+    return (
+        f"carry-over plan: ${sum(estimate.values()):.4f} if a winner is kept ("
+        f"2 arms x {len(cases)} cases x {climb.budget.trials} trial(s) x cell estimate; "
+        + ", ".join(f"{label} ${usd:.4f}" for label, usd in estimate.items())
+        + ")"
+    )
+
+
 def _run(
     declaration: Path,
     runs_dir: Path,
@@ -76,6 +97,8 @@ def _run(
     climb = load_climb(declaration)
     built = compose(climb)
     run_dir = runs_dir / climb.id
+    if climb.carry_over is not None:
+        sys.stdout.write(_carry_plan(climb, built.benchmark) + "\n")
     paused: ClimbPaused | None = None
     kind = ""
     try:
@@ -92,6 +115,7 @@ def _run(
                 owner_refusals=_refusals(refuse),
                 last_round=last_round,
                 classifier=built.classifier,
+                carry_targets=built.carry_targets,
             )
         )
         kind = terminal.kind

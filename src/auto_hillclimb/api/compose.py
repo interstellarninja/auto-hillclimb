@@ -20,7 +20,7 @@ module says which options it reads.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
 from typing import Any, Final
@@ -69,6 +69,8 @@ class Composition:
     proposer: Proposer
     meter: Meter
     classifier: FailureClassifier | None = None
+    #: Carry-over model label to the target built with that model's options.
+    carry_targets: dict[str, TargetAdapter] = field(default_factory=dict)
 
 
 def load_climb(path: Path) -> Climb:
@@ -136,6 +138,18 @@ def compose(climb: Climb) -> Composition:
     classifier: FailureClassifier | None = (
         None if make_classifier is None else make_classifier(climb, meter)
     )
+    carry_targets: dict[str, TargetAdapter] = {}
+    if climb.carry_over is not None:
+        for label, model in climb.carry_over.models.items():
+            options = {**climb.target_options, **model.target_options}
+            carry_targets[label] = make_target(
+                climb.model_copy(update={"target_options": options}), meter
+            )
     return Composition(
-        target=target, benchmark=benchmark, proposer=proposer, meter=meter, classifier=classifier
+        target=target,
+        benchmark=benchmark,
+        proposer=proposer,
+        meter=meter,
+        classifier=classifier,
+        carry_targets=carry_targets,
     )

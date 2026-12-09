@@ -25,6 +25,7 @@ from typing import Literal
 from pydantic import JsonValue
 
 from auto_hillclimb.core.aggregate import aggregate_reward, case_disagreement, cells_status
+from auto_hillclimb.core.carry import carry_verdict, overall_verdict
 from auto_hillclimb.core.errors import (
     ArmRefused,
     AutoHillclimbError,
@@ -56,6 +57,7 @@ from auto_hillclimb.core.types import (
     Arm,
     Attempt,
     AttemptStatus,
+    CarryResult,
     CaseResult,
     Climb,
     FailureRoute,
@@ -121,6 +123,7 @@ class ClimbMachine:
         owner_refusals: Mapping[str, str] | None = None,
         last_round: int | None = None,
         classifier: FailureClassifier | None = None,
+        carry_targets: Mapping[str, TargetAdapter] | None = None,
     ) -> None:
         """
         Args:
@@ -130,8 +133,12 @@ class ClimbMachine:
                 are kept in the state, so a later run refuses them too.
             last_round: End the climb after this round though more were declared.
             classifier: The failure classifier the climb's routing declares, if it does.
+            carry_targets: Carry-over model label to the target built for that model.
         """
         self._classifier = classifier
+        self._carry_targets = dict(carry_targets or {})
+        #: Carry-over variants, each closed by the target that built it.
+        self._carry_variants: list[tuple[TargetAdapter, Variant]] = []
         self._max_new_cells = max_new_cells
         self._review = review
         self._owner_refusals = dict(owner_refusals or {})
@@ -160,6 +167,12 @@ class ClimbMachine:
                 f"the climb declares the failure classifier {routing.classifier!r} and none "
                 "was given"
             )
+        carry = self._given.carry_over
+        missing = sorted(set(carry.models) - set(self._carry_targets)) if carry else []
+        if missing:
+            raise ClimbRefused(
+                f"no target was given for the carry-over model(s): {', '.join(missing)}"
+            )
         self._climb = self._declare(reward)
         self._reward = reward
         state = self._ledger.load_state()
@@ -172,17 +185,7 @@ class ClimbMachine:
         if self._owner_refusals:
             self._save(owner_refusals={**state.owner_refusals, **self._owner_refusals})
             self._ledger.event("owner_refusal", {"arms": ", ".join(sorted(self._owner_refusals))})
-        self._runner = Runner(
-            target=self._target,
-            benchmark=self._benchmark,
-            reward=reward,
-            gate=self._gate,
-            meter=self._meter,
-            ledger=self._ledger,
-            budget=self._climb.budget,
-            clock=self._clock,
-            max_new_cells=self._max_new_cells,
-        )
+        self._runner = self._make_runner(self._target)
         self._no_winner: str | None = None
         try:
             winner_id = await self._walk()
@@ -208,7 +211,22 @@ class ClimbMachine:
         finally:
             for variant in self._variants.values():
                 await self._target.close(variant)
+            for target, variant in self._carry_variants:
+                await target.close(variant)
         return self._ledger.finish(terminal)
+
+    def _make_runner(self, target: TargetAdapter) -> Runner:
+        return Runner(
+            target=target,
+            benchmark=self._benchmark,
+            reward=self._reward,
+            gate=self._gate,
+            meter=self._meter,
+            ledger=self._ledger,
+            budget=self._climb.budget,
+            clock=self._clock,
+            max_new_cells=self._max_new_cells,
+        )
 
     def _declare(self, reward: Reward) -> Climb:
         given = self._given
@@ -336,8 +354,90 @@ class ClimbMachine:
             if winner_id is not None:
                 winner_id = self._confirmed(winner_id, final)
         if climb.failure_routing is not None:
-            await self._route(self._ledger.case_results(), rounds, "finalise")
+            home = [c for c in self._ledger.case_results() if "@" not in c.arm_id]
+            await self._route(home, rounds, "finalise")
+        if winner_id is not None and climb.carry_over is not None:
+            await self._carry(winner_id, noise_floor)
         return winner_id
+
+    async def _carry(self, winner_id: str, noise_floor: float | None) -> None:
+        """Run base and winner again on each carry-over model and record a verdict per model
+        (`core.carry`). The cap running out here ends the stage, not the climb: the winner
+        was kept before it, and the models not reached are reported as not measured."""
+        carry = self._climb.carry_over
+        assert carry is not None
+        cases = self._cases(carry.split) or self._cases("full")
+        trials = tuple(range(self._climb.budget.trials))
+        round = self._climb.budget.max_rounds
+        home = self._ledger.load_arm(winner_id)
+        self._enter("carry_over", {"winner": winner_id, "models": ", ".join(carry.models)})
+        results: list[CarryResult] = []
+        cut = ""
+        for label in carry.models:
+            target = self._carry_targets[label]
+            if cut:
+                results.append(carry_verdict(self._climb, label, None, None, None, cut))
+                continue
+            base = Arm(
+                id=f"{BASE_ARM_ID}@{label}",
+                parent_id=BASE_ARM_ID,
+                kind="base",
+                fingerprint=arm_fingerprint(None, ()),
+            )
+            won = home.model_copy(update={"id": f"{winner_id}@{label}", "parent_id": winner_id})
+            try:
+                for arm, tree, files in (
+                    (base, Path(self._climb.surface.root), ()),
+                    # The winner's own tree, as built at home: nothing more to apply.
+                    (won, Path(self._variants[winner_id].root), ()),
+                ):
+                    self._ledger.save_arm(arm)
+                    variant = await target.build(
+                        tree,
+                        arm.model_copy(update={"files": files}),
+                        self._ledger.variant_dir(arm.id),
+                    )
+                    self._variants[arm.id] = variant
+                    self._carry_variants.append((target, variant))
+            except Exception as exc:
+                results.append(
+                    carry_verdict(
+                        self._climb,
+                        label,
+                        None,
+                        None,
+                        None,
+                        f"could not be built: {type(exc).__name__}: {exc}",
+                    )
+                )
+                continue
+            try:
+                staged = await self._stage(
+                    (base, won), cases, trials, round, "carry_over", self._make_runner(target)
+                )
+                self._stop_if_cut((base, won), staged)
+            except BudgetExhausted as exc:
+                cut = str(exc)
+                results.append(carry_verdict(self._climb, label, None, None, None, cut))
+                continue
+            for arm in (base, won):
+                self._record(arm, staged[arm.id])
+            unscored = ", ".join(
+                f"{a.arm_id} {a.status}" for a in staged.values() if a.status != "scored"
+            )
+            results.append(
+                carry_verdict(
+                    self._climb,
+                    label,
+                    staged[base.id].mean_reward,
+                    staged[won.id].mean_reward,
+                    noise_floor,
+                    f"not scored on every cell: {unscored}" if unscored else "",
+                )
+            )
+        self._save(carry_over=tuple(results))
+        verdict, why = overall_verdict(results)
+        self._enter("carried", {"verdict": verdict, "why": why})
 
     async def _route(
         self, cells: Sequence[CaseResult], round: int, stage: Literal["propose", "finalise"]
@@ -654,6 +754,7 @@ class ClimbMachine:
         trials: Sequence[int],
         round: int,
         stage: Stage,
+        runner: Runner | None = None,
     ) -> dict[str, Attempt]:
         cells = [
             Cell(variant=self._variants[arm.id], case=case, trial=trial)
@@ -661,7 +762,7 @@ class ClimbMachine:
             for case in cases
             for trial in trials
         ]
-        batch = await self._runner.run(cells)
+        batch = await (runner or self._runner).run(cells)
         if batch.paused:
             raise ClimbPaused(
                 f"paused during the {stage} stage: this run was limited to "

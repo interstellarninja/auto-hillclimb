@@ -79,7 +79,7 @@ class TestClimb:
         assert (body.pop("max_inconclusive_share"), body.pop("binds")) == (0.05, None)
         assert body.pop("quarantine") == {}
         assert (body.pop("verifier"), body.pop("verifier_margins")) == (None, {})
-        assert body.pop("failure_routing") is None
+        assert (body.pop("failure_routing"), body.pop("carry_over")) == (None, None)
         earlier = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
         assert climb.fingerprint() == earlier
 

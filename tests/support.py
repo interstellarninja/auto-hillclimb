@@ -167,6 +167,7 @@ async def run_climb(
     owner_refusals: Mapping[str, str] | None = None,
     last_round: int | None = None,
     classifier: FailureClassifier | None = None,
+    carry_targets: Mapping[str, TargetAdapter] | None = None,
 ) -> Terminal:
     return await run_workflow(
         climb,
@@ -181,6 +182,7 @@ async def run_climb(
         owner_refusals=owner_refusals,
         last_round=last_round,
         classifier=classifier,
+        carry_targets=carry_targets,
     )
 
 

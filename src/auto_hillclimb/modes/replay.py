@@ -447,7 +447,8 @@ def route_run(run_dir: Path, routing: FailureRouting | None = None) -> tuple[Rou
     ledger = FileLedger(run_dir)
     climb, state = ledger.load_climb(), ledger.load_state()
     settings = climb.failure_routing or routing or FailureRouting()
-    cells = ledger.case_results()
+    # A carry-over cell runs an arm on another model: not one of the race's runs.
+    cells = [c for c in ledger.case_results() if "@" not in c.arm_id]
     rounds = sorted(
         {p.round for p in state.proposals}
         | {r.round for r in ledger.rows() if r.round > 0 and r.stage != "finalise"}

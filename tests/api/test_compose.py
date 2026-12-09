@@ -30,7 +30,14 @@ from auto_hillclimb.api.compose import (
     registered,
 )
 from auto_hillclimb.core.errors import ClimbRefused
-from auto_hillclimb.core.types import Climb, FailureRouting, ProposerBrief, UsageRow
+from auto_hillclimb.core.types import (
+    CarryModel,
+    CarryOver,
+    Climb,
+    FailureRouting,
+    ProposerBrief,
+    UsageRow,
+)
 from tests.support import make_climb
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "fake_climb.yaml"
@@ -113,6 +120,16 @@ class TestCompose:
         built = compose(make_climb(tmp_path).model_copy(update={"failure_routing": routing}))
         assert isinstance(built.classifier, FakeClassifier)
         assert compose(make_climb(tmp_path)).classifier is None
+
+    def test_given_a_carry_over_when_composed_then_each_model_gets_a_target_with_its_options(
+        self, tmp_path: Path
+    ) -> None:
+        deaf = {"faults": [{"kind": "omit", "case": "c1", "keyword": "cite"}]}
+        carry = CarryOver(models={"same": CarryModel(), "deaf": CarryModel(target_options=deaf)})
+        built = compose(make_climb(tmp_path).model_copy(update={"carry_over": carry}))
+        assert sorted(built.carry_targets) == ["deaf", "same"]
+        assert all(isinstance(t, FakeTarget) for t in built.carry_targets.values())
+        assert compose(make_climb(tmp_path)).carry_targets == {}
 
     def test_given_a_classifier_nobody_registered_when_composed_then_it_is_refused(
         self, tmp_path: Path

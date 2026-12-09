@@ -56,6 +56,7 @@ async def run_workflow(
     owner_refusals: Mapping[str, str] | None = None,
     last_round: int | None = None,
     classifier: FailureClassifier | None = None,
+    carry_targets: Mapping[str, TargetAdapter] | None = None,
 ) -> Terminal:
     """Run ``climb`` in ``run_dir``, resuming whatever is already recorded there. With
     ``max_new_cells`` the run raises `ClimbPaused` once that many cells have been run; with
@@ -90,5 +91,6 @@ async def run_workflow(
         owner_refusals=owner_refusals,
         last_round=last_round,
         classifier=classifier,
+        carry_targets=carry_targets,
     )
     return await machine.run()

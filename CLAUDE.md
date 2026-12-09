@@ -123,6 +123,14 @@ interrupted climb and an uninterrupted one write the same ledger.
   under `auto_hillclimb.failure_classifiers` is asked only about the cases they leave. The
   climb routes once more over every cell at its end. `route <run_dir>` shows how a recorded
   climb's failures route, with no inference. Every cell's answer is kept in `outputs/`.
+- Carry-over, declared: `carry_over: {models: {label: {target_options, cell_estimate_usd}},
+  split}`. Once a winner is kept (after the held-out check), base and winner are run again on
+  each model (arms `base@label`, `<winner>@label`, stage `carry_over`), out of the same cap.
+  Each model's verdict is `carries` when the lead there clears the home bar (noise reading
+  and minimum effect, each raised by the verifier margin), else `model_specific`, or
+  `not_measured`; it is in the state and the report. The cap running out ends the stage, not
+  the climb. `run` prints the estimate first: 2 arms x cases x trials x cell estimate, per
+  model (`core/carry.py`).
 - A target may check the built base arm once before any cell (`core/ports.Preflight`:
   `async def preflight(variant)`), for what would fail every cell: a setting its model
   refuses, a reader that is not installed. A `TargetError` there fails the climb at no spend.

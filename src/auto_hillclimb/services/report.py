@@ -7,6 +7,7 @@ from pathlib import Path
 from statistics import mean
 
 from auto_hillclimb.core.aggregate import aggregate_reward, single_run
+from auto_hillclimb.core.carry import overall_verdict
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     CaseResult,
@@ -160,12 +161,13 @@ def render_report(
         "",
     ]
     held_out = {r.arm_id for r in rows if r.stage == "finalise"}
-    development = [r for r in results if r.split != "held_out"]
+    # A carry-over cell is the base or the winner on another model: not part of the race.
+    development = [r for r in results if r.split != "held_out" and "@" not in r.arm_id]
     table: list[list[str]] = []
     # The column is there only when a target checked an arm of its own accord.
     checked = any(row.checks for row in rows)
     for row in rows:
-        if row.stage == "finalise":
+        if row.stage in ("finalise", "carry_over"):
             continue
         paired = paired_difference(development, row.arm_id, BASE_ARM_ID)
         table.append(
@@ -234,6 +236,23 @@ def render_report(
                 ]
                 for r in rows
                 if r.stage == "finalise"
+            ],
+        )
+    if state.carry_over:
+        verdict, why = overall_verdict(state.carry_over)
+        lines += ["", f"carry-over: {verdict} ({why})"]
+        lines += _table(
+            ("model", "base", "winner", "lead", "verdict", "note"),
+            [
+                [
+                    r.model,
+                    _number(r.base_reward),
+                    _number(r.winner_reward),
+                    "-" if r.lead is None else f"{r.lead:+.4f}",
+                    r.verdict,
+                    r.reason,
+                ]
+                for r in state.carry_over
             ],
         )
     lines += run_table(results)
