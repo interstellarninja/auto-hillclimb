@@ -111,6 +111,21 @@ control, no held-out set). A [path](paths.md) is a named family of runs through 
   reward. A failed gate on any scored cell makes an arm ineligible.
 - **fact** (`RunOutcome.facts`) — What the target observed about a run, by name: counts and
   yes-or-no readings taken from the run itself, never from a model's account of it.
+- **trajectory facts** (`adapters/common/trace.py`, `trajectory_facts`) — The stock facts
+  read from a run's trace, the same way for every adapter that writes one (the `fake` target
+  with `trace: true`, `hermes`), so a climb can declare a gate on them without adapter code:
+  - `steps` — the tool calls made;
+  - `repeated_tool_calls` — the most times one tool was called with the same input (0 with
+    no call);
+  - `tool_errors_unrecovered` — failed tool results not followed by a successful result of
+    the same tool;
+  - `claimed_done_after_error` — the silent failure: the run ended with a final reply while
+    the last result of some tool had failed. The reply's wording is not read;
+  - `model_calls` — model calls, when the trace records them.
+
+  A hard threshold reads one, for example
+  `{metric: "fact:claimed_done_after_error", op: "<=", value: 0, hard: true}`. Selection is
+  unchanged.
 - **reward** (`Reward`, `core/reward.py`) — A pure function from one cell to a number in
   `[0, 1]`: `criterion_pass_rate` (passed criteria over all) or `task_pass` (the criterion
   named `task` passed). Named by `Climb.reward_id`.

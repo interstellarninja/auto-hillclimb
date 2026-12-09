@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from auto_hillclimb.adapters.targets.fake import FakeFault, FakeTarget
+from auto_hillclimb.adapters.targets.fake import FakeFault, FakeTarget, create
 from auto_hillclimb.core.errors import TargetError
 from auto_hillclimb.core.types import (
     Arm,
@@ -13,10 +13,12 @@ from auto_hillclimb.core.types import (
     FileChange,
     Limits,
     RunOutcome,
+    Threshold,
     UsageRow,
     Variant,
 )
-from tests.support import HARNESS, make_surface, make_world
+from auto_hillclimb.services.ledger import FileLedger
+from tests.support import HARNESS, METER, make_climb, make_surface, make_world, run_climb
 
 LIMITS = Limits(timeout_s=1.0)
 BASE = Arm(id="base", kind="base", fingerprint="f")
@@ -114,3 +116,45 @@ class TestFakeTargetRunCase:
             "Answer.\nCase: Compare.",
             "Answer.\nCite sources.\nCase: Compare.",
         ]
+
+
+class TestFakeTargetTrajectory:
+    """With ``trace`` the fake target writes a trace and reports the stock trajectory facts, so
+    a climb can declare a hard bar on the silent failure with no adapter code."""
+
+    async def test_given_trace_on_when_run_then_the_stock_facts_are_reported(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"target_options": {"trace": True}}
+        )
+        await run_climb(climb, tmp_path / "run", target=create(climb, METER))
+        cell = FileLedger(tmp_path / "run").case_results()[0]
+        assert cell.facts == {
+            "steps": 1,
+            "repeated_tool_calls": 1,
+            "tool_errors_unrecovered": 0,
+            "claimed_done_after_error": False,
+            "model_calls": 1,
+        }
+        assert cell.trace_path is not None and Path(cell.trace_path).name == "trace.jsonl"
+
+    async def test_given_a_hard_bar_on_the_silent_failure_when_an_arm_shows_it_then_not_kept(
+        self, tmp_path: Path
+    ) -> None:
+        options = {
+            "trace": True,
+            "faults": [{"kind": "tool_error", "case": "c2", "arm": "r1-a1"}],
+        }
+        bar = Threshold(metric="fact:claimed_done_after_error", op="<=", value=0.0, hard=True)
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"target_options": options, "thresholds": (bar,)}
+        )
+        await run_climb(climb, tmp_path / "run", target=create(climb, METER))
+        [selection] = FileLedger(tmp_path / "run").load_state().selections
+        standing = {s.arm_id: s for s in selection.standings}
+        assert standing["r1-a1"].eligible is False
+        assert standing["r1-a1"].note.startswith(
+            "hard threshold missed: fact:claimed_done_after_error"
+        )
+        assert selection.winner_id != "r1-a1"

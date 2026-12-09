@@ -310,6 +310,10 @@ class TestRunWithSource:
         target = world.target()
         outcome = await world.run_case(target, await world.arm_variant(target, {LOOP_PATH: SAVING}))
         assert outcome.facts == {
+            "steps": 0,
+            "repeated_tool_calls": 0,
+            "tool_errors_unrecovered": 0,
+            "claimed_done_after_error": False,
             "deliverable_written": True,
             "iterations": 4,
             "max_turns": 40,

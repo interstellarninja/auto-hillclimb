@@ -51,6 +51,8 @@ from auto_hillclimb.adapters.common.trace import (
     TRACE_FILE,
     TraceWriter,
     environment_secrets,
+    read_trace,
+    trajectory_facts,
 )
 from auto_hillclimb.adapters.targets.hermes.container import (
     RUN_DIR,
@@ -579,7 +581,10 @@ class HermesTarget:
             scrubbed = self._scrub(workdir, secrets)
             written = self._written(workdir)
             result = records.get("result", {})
-            facts = self._facts(records.get("budget", {}), files, written)
+            facts = {
+                **trajectory_facts(read_trace(trace.path)),
+                **self._facts(records.get("budget", {}), files, written),
+            }
             loaded = records.get("modules", {}).get("files")
             strays = (
                 sorted(
@@ -780,6 +785,7 @@ class HermesTarget:
                 else []
             )
             facts: dict[str, JsonValue] = {
+                **trajectory_facts(read_trace(trace.path)),
                 **budget_facts(records.get("budget", {}), files.max_turns),
                 "agent_timed_out": exit_.timed_out,
                 "model_calls": len(usage),

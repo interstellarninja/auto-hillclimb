@@ -292,6 +292,10 @@ class TestRunInContainer:
             ),
             trace_path=str(world.workdir / "trace.jsonl"),
             facts={
+                "steps": 1,
+                "repeated_tool_calls": 1,
+                "tool_errors_unrecovered": 0,
+                "claimed_done_after_error": False,
                 "iterations": 2,
                 "max_turns": 200,
                 "budget_reached": False,
@@ -354,7 +358,14 @@ class TestRunInContainer:
         self, world: World
     ) -> None:
         outcome = await world.run_case("hang", agent_timeout_s=1.0)
-        assert outcome.facts == {"agent_timed_out": True, "model_calls": 1}
+        assert outcome.facts == {
+            "steps": 0,
+            "repeated_tool_calls": 0,
+            "tool_errors_unrecovered": 0,
+            "claimed_done_after_error": False,
+            "agent_timed_out": True,
+            "model_calls": 1,
+        }
         assert outcome.usage == (UsageRow(model=MODEL, input_tokens=1000, output_tokens=100),)
         assert world.outcome()["stop"] == "timeout"
         assert world.asked()[-1]["argv"][-3:] == ["-c", KILL, PID_IN]

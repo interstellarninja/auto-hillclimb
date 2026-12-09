@@ -5,6 +5,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from pydantic import JsonValue
 
 from auto_hillclimb.adapters.benchmarks.lab.reading import docx_text
 from auto_hillclimb.adapters.common.docx import write_docx
@@ -14,6 +15,8 @@ from auto_hillclimb.adapters.common.trace import (
     TRACE_FILE,
     TraceWriter,
     environment_secrets,
+    read_trace,
+    trajectory_facts,
 )
 from auto_hillclimb.core.errors import ClimbRefused
 
@@ -106,3 +109,82 @@ class TestOptions:
         refuse_unknown({"model": "m"}, ("model", "sandbox"), "target_options for t")
         with pytest.raises(ClimbRefused, match="unknown target_options for t: python, zeta"):
             refuse_unknown({"zeta": 1, "python": "/x"}, ("model",), "target_options for t")
+
+
+def use(name: str, path: str) -> dict[str, JsonValue]:
+    return {"kind": "tool_use", "name": name, "input": {"path": path}}
+
+
+def result(name: str, *, error: bool = False) -> dict[str, JsonValue]:
+    return {"kind": "tool_result", "name": name, "is_error": error}
+
+
+class TestTrajectoryFacts:
+    def test_given_a_clean_run_when_read_then_it_has_steps_and_no_error(self) -> None:
+        records: list[dict[str, JsonValue]] = [
+            use("read_file", "a"),
+            result("read_file"),
+            use("read_file", "b"),
+            result("read_file"),
+            {"kind": "call"},
+            {"kind": "call"},
+            {"kind": "result", "text": "Done."},
+        ]
+        assert trajectory_facts(records) == {
+            "steps": 2,
+            "repeated_tool_calls": 1,
+            "tool_errors_unrecovered": 0,
+            "claimed_done_after_error": False,
+            "model_calls": 2,
+        }
+
+    def test_given_a_failed_tool_and_a_final_reply_when_read_then_it_is_the_silent_failure(
+        self,
+    ) -> None:
+        records: list[dict[str, JsonValue]] = [
+            use("write_file", "memo.md"),
+            result("write_file", error=True),
+            use("write_file", "memo.md"),
+            result("write_file", error=True),
+            use("read_file", "a"),
+            result("read_file"),
+            {"kind": "result", "text": "I wrote the memo."},
+        ]
+        assert trajectory_facts(records) == {
+            "steps": 3,
+            "repeated_tool_calls": 2,
+            "tool_errors_unrecovered": 2,
+            "claimed_done_after_error": True,
+        }
+
+    def test_given_an_error_then_a_success_of_that_tool_when_read_then_it_recovered(
+        self,
+    ) -> None:
+        records: list[dict[str, JsonValue]] = [
+            use("write_file", "x"),
+            result("write_file", error=True),
+            use("write_file", "y"),
+            result("write_file"),
+            {"kind": "result", "text": "Done."},
+        ]
+        facts = trajectory_facts(records)
+        assert (facts["tool_errors_unrecovered"], facts["claimed_done_after_error"]) == (0, False)
+
+    def test_given_a_run_with_no_final_reply_when_read_then_it_claimed_nothing(self) -> None:
+        records: list[dict[str, JsonValue]] = [
+            use("t", "x"),
+            result("t", error=True),
+            {"kind": "result", "text": ""},
+        ]
+        assert trajectory_facts(records)["claimed_done_after_error"] is False
+
+    def test_given_a_trace_file_when_read_then_the_writers_records_come_back(
+        self, tmp_path: Path
+    ) -> None:
+        writer = TraceWriter(tmp_path / TRACE_FILE, ())
+        writer.write("tool_use", {"name": "read_file", "input": {"path": "a"}})
+        writer.close()
+        (tmp_path / TRACE_FILE).open("a").write("not json\n")
+        [record] = read_trace(tmp_path / TRACE_FILE)
+        assert (record["kind"], record["name"]) == ("tool_use", "read_file")
+        assert read_trace(tmp_path / "missing.jsonl") == []

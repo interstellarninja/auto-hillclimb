@@ -30,9 +30,14 @@ target_options:
     - {kind: crash, case: c2, arm: r1-a2}           # raise
     - {kind: hang, case: c3, trial: 1}              # never return
     - {kind: omit, case: c1, keyword: cite}         # leave out harness lines holding a keyword
+    - {kind: tool_error, case: c2, arm: r1-a1}      # its file reads fail; it answers anyway
+  trace: true                   # optional: write trace.jsonl and report trajectory facts
 ```
 
-A fault may be narrowed to one `arm` and one `trial`. A build that leaves the harness with no
+A fault may be narrowed to one `arm` and one `trial`. With `trace: true` each run writes a
+trace (a `read_file` call and its result per surface file, one model call, the final reply)
+and reports the stock [trajectory facts](../concepts/vocabulary.md#cases-cells-and-scores) read back from
+it; `tool_error` then shows as `claimed_done_after_error`. A build that leaves the harness with no
 non-empty line raises `TargetError`.
 
 ## `hermes` target
@@ -68,7 +73,8 @@ before any spend, and a pass is the ledger row's `checks`.
 **Facts it reports** (read from the agent's own counters and transcript): `iterations`,
 `max_turns`, `budget_reached`, `notice_shown`, `final_call`, `final_call_tools`, `first_write`,
 `tool_calls`, `time_notice_shown`, `deliverable_written`, and in a container `agent_timed_out`
-and `model_calls`.
+and `model_calls`; and the stock trajectory facts read from its own trace (`steps`,
+`repeated_tool_calls`, `tool_errors_unrecovered`, `claimed_done_after_error`).
 
 **Where it finds hermes.** Under `~/.cache/auto-hillclimb/` unless
 `AUTO_HILLCLIMB_HERMES_PYTHON`, `AUTO_HILLCLIMB_HERMES_EXPORT` and
