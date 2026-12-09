@@ -13,6 +13,7 @@ from auto_hillclimb.core.types import (
     CaseResult,
     Climb,
     ClimbState,
+    LateOutcome,
     LedgerRow,
 )
 from auto_hillclimb.services.ledger import FileLedger
@@ -119,7 +120,11 @@ def group_table(
 
 
 def render_report(
-    climb: Climb, state: ClimbState, rows: Sequence[LedgerRow], results: Sequence[CaseResult]
+    climb: Climb,
+    state: ClimbState,
+    rows: Sequence[LedgerRow],
+    results: Sequence[CaseResult],
+    outcomes: Sequence[LateOutcome] = (),
 ) -> str:
     agent = sum(r.agent_cost_usd for r in results)
     judge = sum(r.judge_cost_usd for r in results)
@@ -255,6 +260,25 @@ def render_report(
                 for r in state.carry_over
             ],
         )
+    if outcomes:
+        by_key = {r.key: r for r in results}
+        lines += ["", "late outcomes (after the climb; the rows above are unchanged):"]
+        lines += _table(
+            ("arm", "case", "trial", "reward", "late", "source", "at", "note"),
+            [
+                [
+                    o.arm_id,
+                    o.case_id,
+                    str(o.trial),
+                    _number(by_key[o.key].reward if o.key in by_key else None),
+                    f"{o.reward:.4f}",
+                    o.source,
+                    o.at,
+                    o.note,
+                ]
+                for o in outcomes
+            ],
+        )
     lines += run_table(results)
     return "\n".join(lines) + "\n"
 
@@ -264,7 +288,11 @@ def report_run(run_dir: Path) -> str:
     if not ledger.exists():
         raise FileNotFoundError(f"{run_dir} is not a run directory: it has no climb.json")
     return render_report(
-        ledger.load_climb(), ledger.load_state(), ledger.rows(), ledger.case_results()
+        ledger.load_climb(),
+        ledger.load_state(),
+        ledger.rows(),
+        ledger.case_results(),
+        ledger.outcomes(),
     )
 
 

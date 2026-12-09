@@ -39,6 +39,7 @@ __all__ = [
     "FailureRoute",
     "FailureRouting",
     "FileChange",
+    "LateOutcome",
     "LedgerRow",
     "Limits",
     "Manifest",
@@ -585,6 +586,25 @@ class CaseResult(Frozen):
     @property
     def cost_usd(self) -> float:
         return self.agent_cost_usd + self.judge_cost_usd
+
+
+class LateOutcome(Frozen):
+    """What became of one recorded cell after the climb (a deployment's result, a person's
+    review). One line of ``outcomes.jsonl``; the cell's own row is never rewritten."""
+
+    arm_id: str = Field(min_length=1)
+    case_id: str = Field(min_length=1)
+    trial: int = Field(ge=0)
+    reward: float = Field(ge=0.0, le=1.0)
+    #: Who or what reported it.
+    source: str = Field(min_length=1)
+    #: When it was known, as ISO 8601.
+    at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T")
+    note: str = ""
+
+    @property
+    def key(self) -> CellKey:
+        return (self.arm_id, self.case_id, self.trial)
 
 
 class Attempt(Frozen):

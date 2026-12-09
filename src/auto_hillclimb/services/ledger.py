@@ -15,6 +15,7 @@
 <run>/outputs/<arm>/<case>/<t>.txt   what the target answered in that cell
 <run>/queues/<route>.jsonl   failed cases routed away from the proposer, for a person
                              (`context`, `case_defect`, `train`), one `QueueEntry` per line
+<run>/outcomes.jsonl         late outcomes: what became of a cell after the climb
 <run>/queues/train-rollouts.jsonl   the training candidates' cells as rollout records
 """
 
@@ -37,6 +38,7 @@ from auto_hillclimb.core.types import (
     CellKey,
     Climb,
     ClimbState,
+    LateOutcome,
     LedgerRow,
     QueueEntry,
     Terminal,
@@ -151,6 +153,23 @@ class FileLedger:
         for folder in folders:
             folder.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, folder / "session.jsonl")
+
+    def outcomes(self) -> list[LateOutcome]:
+        return self._read(self.root / "outcomes.jsonl", LateOutcome)
+
+    def add_outcome(self, outcome: LateOutcome) -> None:
+        """Attach a late outcome to a cell of a finished climb. The cell's row is not touched;
+        a cell the climb never ran, or a climb still running, is refused."""
+        state = self.load_state()
+        if state.terminal is None:
+            raise LedgerConflict(f"climb {state.climb_id} has not ended: no outcome is late yet")
+        if outcome.key not in {r.key for r in self.case_results()}:
+            raise LedgerConflict(
+                f"climb {state.climb_id} has no cell {outcome.arm_id} "
+                f"{outcome.case_id}#{outcome.trial}"
+            )
+        self._append(self.root / "outcomes.jsonl", outcome.model_dump_json())
+        self.event("outcome", outcome.model_dump(mode="json"))
 
     def _output_path(self, key: CellKey) -> Path:
         return self.root / "outputs" / key[0] / key[1] / f"{key[2]}.txt"

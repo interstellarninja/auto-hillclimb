@@ -17,6 +17,9 @@ auto-hillclimb replay <run_dir> ...                  recompute a climb's decisio
 auto-hillclimb route <run_dir>                       how a climb's failed cases route (harness,
                                                      context, case_defect, train) before each
                                                      proposer call and at the end; no inference
+auto-hillclimb outcome <run_dir> --arm A --case C --trial T --reward R --source S [--at ISO]
+                                                     attach what became of a cell after the
+                                                     climb; the cell's own row is unchanged
 auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
 auto-hillclimb bench score lab --task T --run-dir D        judge one stored run under a cap
 auto-hillclimb bench fetch terminal-bench                  Terminal-Bench 2 at its pinned commit
@@ -30,6 +33,7 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -47,7 +51,7 @@ from auto_hillclimb.api.compose import compose, load_climb
 from auto_hillclimb.core.carry import carry_over_estimate
 from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused, ClimbRefused
 from auto_hillclimb.core.ports import BenchmarkAdapter
-from auto_hillclimb.core.types import DEFAULT_VERIFIER_MARGINS, Climb
+from auto_hillclimb.core.types import DEFAULT_VERIFIER_MARGINS, Climb, LateOutcome
 from auto_hillclimb.modes.replay import render_replay, render_routing, replay_run, route_run
 from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.ledger import FileLedger
@@ -184,6 +188,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "route", help="how a recorded climb's failed cases route, with no inference"
     )
     route.add_argument("run_dir", type=Path)
+    late = commands.add_parser("outcome", help="attach a late outcome to a recorded cell")
+    late.add_argument("run_dir", type=Path)
+    late.add_argument("--arm", required=True)
+    late.add_argument("--case", required=True)
+    late.add_argument("--trial", type=int, required=True)
+    late.add_argument("--reward", type=float, required=True)
+    late.add_argument("--source", required=True)
+    late.add_argument("--at", default=None, help="ISO 8601; default now, in UTC")
+    late.add_argument("--note", default="")
     bench = commands.add_parser("bench", help="fetch a benchmark's tasks or score one run")
     actions = bench.add_subparsers(dest="action", required=True)
     fetch = actions.add_parser("fetch", help="fetch only the tasks asked for, at a pinned tag")
@@ -227,6 +240,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             replays = [replay_run(run_dir, args.verifier) for run_dir in args.run_dirs]
             sys.stdout.write("\n\n".join(render_replay(r) for r in replays) + "\n")
             return 0 if all(r.reproduces_record for r in replays) else 4
+        if args.command == "outcome":
+            FileLedger(args.run_dir).add_outcome(
+                LateOutcome(
+                    arm_id=args.arm,
+                    case_id=args.case,
+                    trial=args.trial,
+                    reward=args.reward,
+                    source=args.source,
+                    at=args.at or datetime.now(UTC).isoformat(),
+                    note=args.note,
+                )
+            )
+            return 0
         if args.command == "route":
             climb_id = FileLedger(args.run_dir).load_climb().id
             sys.stdout.write(render_routing(climb_id, route_run(args.run_dir)) + "\n")

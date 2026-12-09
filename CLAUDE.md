@@ -131,6 +131,10 @@ interrupted climb and an uninterrupted one write the same ledger.
   `not_measured`; it is in the state and the report. The cap running out ends the stage, not
   the climb. `run` prints the estimate first: 2 arms x cases x trials x cell estimate, per
   model (`core/carry.py`).
+- Late outcomes: `outcome <run_dir> --arm --case --trial --reward --source [--at] [--note]`
+  attaches what became of a recorded cell after the climb (`outcomes.jsonl`, with its source
+  and time). It is refused on a climb with no terminal or a cell the climb never ran; the
+  report shows it beside the original reward, and `cases.jsonl` is never rewritten.
 - A target may check the built base arm once before any cell (`core/ports.Preflight`:
   `async def preflight(variant)`), for what would fail every cell: a setting its model
   refuses, a reader that is not installed. A `TargetError` there fails the climb at no spend.
