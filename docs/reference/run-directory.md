@@ -15,6 +15,18 @@ Rules that hold for every file:
   once. Only `state.json` changes, and only by adding to it.
 - **No credential** is written to any file.
 
+## The runs folder
+
+The folder `--runs-dir` names holds one run directory per climb, and three things that stand
+over every climb in it, for climbs a trigger (a cron line, a CI schedule, a queue) starts. The
+loop has no scheduler; whatever starts `run` meets these first (`services/standing.py`).
+
+| Path | What | Written |
+|---|---|---|
+| `HALT` | `{reason, at}`: every new climb here is refused until a person removes it | by `auto-hillclimb halt` |
+| `spend-window.json` | `{usd, days}`: the most the climbs declared in the last `days` may be held to together | by `auto-hillclimb window` |
+| `locks/<key>.lock` | `{climb, pid}`: the one climb running on a target and surface; a lock whose process is gone is taken over | at each `run`, removed when it ends |
+
 ## The layout
 
 | Path | What | Written |

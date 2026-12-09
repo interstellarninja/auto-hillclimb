@@ -211,6 +211,12 @@ control, no held-out set). A [path](paths.md) is a named family of runs through 
 - **late outcome** (`LateOutcome`) — What became of a recorded cell, or of an arm as a whole
   (merged, reverted, worse in use), after the climb, kept in `outcomes.jsonl`. No recorded
   verdict reads it.
+- **halt** (`<runs_root>/HALT`) — A person's stop on every new climb under a runs folder,
+  until a person clears it.
+- **spend window** (`<runs_root>/spend-window.json`) — The most the climbs declared under a
+  runs folder in a number of days may be held to together; a new climb past it is refused.
+- **watch** — PROPOSED topology: a ratchet whose next climb starts when enough reviewed
+  captures are waiting, within the spend window.
 - **promotion check** (`promotion`) — Whether a climb's winner may be promoted, read from the
   arm-level late outcomes of its lineage; a reverted arm or a late reward below the bar beyond
   the noise blocks it until a person clears it.

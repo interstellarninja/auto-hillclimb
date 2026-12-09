@@ -7,6 +7,11 @@ auto-hillclimb run <climb.yaml> [--runs-dir runs] [--max-cells N]
                                                      before any is run, to read their diffs
         [--refuse ARM=REASON ...]                    refuse an arm after reading its diff
         [--last-round N]                             end the climb after round N
+auto-hillclimb halt <runs_root> --reason TEXT | --clear
+                                                     stop every new climb under a folder until
+                                                     a person clears it
+auto-hillclimb window <runs_root> --usd X --days D   the most the climbs declared there in D
+                                                     days may be capped at together
 auto-hillclimb report <run_dir>                      print the scoreboard again
 auto-hillclimb report --compare <run_dir> <run_dir>  several runs side by side, one line per arm
 auto-hillclimb replay <run_dir> ...                  recompute a climb's decisions from its
@@ -73,6 +78,14 @@ from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.priors import read_priors, render_priors
 from auto_hillclimb.services.promotion import promotion_check, render_promotion
 from auto_hillclimb.services.report import compare_runs, report_run
+from auto_hillclimb.services.standing import (
+    SpendWindow,
+    check_new_climb,
+    clear_halt,
+    climb_lock,
+    halt,
+    set_window,
+)
 from auto_hillclimb.services.traces import import_traces
 
 __all__ = ["main"]
@@ -127,29 +140,34 @@ def _run(
     last_round: int | None = None,
 ) -> int:
     climb = load_climb(declaration)
-    built = compose(climb)
     run_dir = runs_dir / climb.id
+    if not FileLedger(run_dir).exists():
+        # A halt flag or a spend window under the runs folder refuses a new climb before
+        # anything is built or written.
+        check_new_climb(runs_dir, climb)
+    built = compose(climb)
     if climb.carry_over is not None:
         sys.stdout.write(_carry_plan(climb, built.benchmark) + "\n")
     paused: ClimbPaused | None = None
     kind = ""
     try:
-        terminal = asyncio.run(
-            run_workflow(
-                climb,
-                run_dir=run_dir,
-                target=built.target,
-                benchmark=built.benchmark,
-                proposer=built.proposer,
-                meter=built.meter,
-                max_new_cells=max_cells,
-                review=review,
-                owner_refusals=_refusals(refuse),
-                last_round=last_round,
-                classifier=built.classifier,
-                carry_targets=built.carry_targets,
+        with climb_lock(runs_dir, climb):
+            terminal = asyncio.run(
+                run_workflow(
+                    climb,
+                    run_dir=run_dir,
+                    target=built.target,
+                    benchmark=built.benchmark,
+                    proposer=built.proposer,
+                    meter=built.meter,
+                    max_new_cells=max_cells,
+                    review=review,
+                    owner_refusals=_refusals(refuse),
+                    last_round=last_round,
+                    classifier=built.classifier,
+                    carry_targets=built.carry_targets,
+                )
             )
-        )
         kind = terminal.kind
     except ClimbPaused as exc:
         paused = exc
@@ -192,6 +210,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="N",
         help="end the climb after round N though more rounds were declared",
     )
+    stop = commands.add_parser(
+        "halt", help="stop every new climb under a runs folder until a person clears it"
+    )
+    stop.add_argument("runs_root", type=Path)
+    which = stop.add_mutually_exclusive_group(required=True)
+    which.add_argument("--reason", default=None, help="why; kept in the flag")
+    which.add_argument("--clear", action="store_true", help="a person clears the flag")
+    window = commands.add_parser(
+        "window", help="the most the climbs declared under a runs folder may be capped at"
+    )
+    window.add_argument("runs_root", type=Path)
+    window.add_argument("--usd", type=float, required=True)
+    window.add_argument("--days", type=float, required=True)
     report = commands.add_parser("report", help="print the scoreboard of a run directory")
     report.add_argument("run_dir", type=Path, nargs="?")
     report.add_argument(
@@ -326,6 +357,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                     clears=args.clears,
                 )
             )
+            return 0
+        if args.command == "halt":
+            if args.clear:
+                cleared = clear_halt(args.runs_root)
+                sys.stdout.write("halt cleared\n" if cleared else "no halt was set\n")
+            else:
+                flag = halt(args.runs_root, args.reason)
+                sys.stdout.write(f"halted at {flag.at}: {flag.reason}\n")
+            return 0
+        if args.command == "window":
+            set_window(args.runs_root, SpendWindow(usd=args.usd, days=args.days))
+            sys.stdout.write(f"spend window: {args.usd:.2f} USD in {args.days:g} days\n")
             return 0
         if args.command == "promotion":
             verdict = promotion_check(args.run_dir, args.earlier)

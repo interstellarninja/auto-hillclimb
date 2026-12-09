@@ -110,7 +110,27 @@ gateway, nothing registered.
 
 Setup commands are in `src/auto_hillclimb/adapters/targets/hermes/CLAUDE.md`.
 
-## 7. Clean up
+## 7. Climbs on a trigger
+
+A cron line, a CI schedule or a queue may start `run`; the loop supplies the stops, not the
+schedule. Set them on the runs folder before the first trigger fires:
+
+```bash
+uv run auto-hillclimb window runs --usd 20 --days 7          # the standing cap
+uv run auto-hillclimb halt runs --reason "spend review"      # stop every new climb
+uv run auto-hillclimb halt runs --clear                      # a person resumes them
+```
+
+- The window and the halt are read before a new climb is declared; a refusal writes nothing.
+  Stopping the climb that is running does not stop the next trigger: the halt does.
+- One climb runs at a time per target and surface (`locks/`), so a trigger cannot start a
+  second climb on a base the first is about to replace.
+- A trigger may start a climb, never pass a gate: the issue to climb, anything public (a push,
+  a pull request, a post) and promotion (`auto-hillclimb promotion`) wait for a person.
+- PROPOSED topology, **watch**: a ratchet whose next climb starts when enough reviewed
+  captures are waiting (a count, not a clock), within the window.
+
+## 8. Clean up
 
 - Run directories live under `runs/` (ignored by git). They hold every answer the target
   gave (`outputs/`) and every trace: treat them as you would the data the cases came from.

@@ -31,6 +31,37 @@ scoreboard and the run directory. A climb with a terminal returns it and runs no
 | `--refuse` | none | `ARM=REASON`: refuse an arm after reading its diff; repeatable; kept in the state for later runs |
 | `--last-round` | none | end the climb after round N though more were declared (event `rounds_cut`) |
 
+## auto-hillclimb halt
+
+```
+auto-hillclimb halt <runs_root> --reason TEXT
+auto-hillclimb halt <runs_root> --clear
+```
+
+Write `<runs_root>/HALT`: every new climb `run` would declare under that folder is refused,
+before anything is built or written, until a person clears it. A climb already declared there
+still resumes ([the runs folder](run-directory.md#the-runs-folder)).
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--reason` | one of the two is required | why; kept in the flag and named in each refusal |
+| `--clear` | one of the two is required | remove the flag |
+
+## auto-hillclimb window
+
+```
+auto-hillclimb window <runs_root> --usd X --days D
+```
+
+Write `<runs_root>/spend-window.json`: a new climb is refused when its cap, added to what the
+climbs declared there in the last `D` days are held to (a finished climb its spend, a running
+one its cap), would pass `X` USD.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--usd` | required | the most the window's climbs may be held to together |
+| `--days` | required | the window, in days back from now |
+
 ## auto-hillclimb report
 
 ```
