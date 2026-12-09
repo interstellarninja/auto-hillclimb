@@ -357,7 +357,7 @@ class TestClaudeCodeBrief:
         brief_path = tmp_path / "brief.md"
         brief_path.write_text("Round $round: write $n arms into $slots.\n", "utf-8")
         climb = make_climb(tmp_path).model_copy(
-            update={"proposer_options": {"prompt_path": str(brief_path)}}
+            update={"proposer_options": {"prompt_path": str(brief_path), "max_budget_usd": 1.0}}
         )
         made = create(climb, None)  # type: ignore[arg-type]
         brief = ProposerBrief(
@@ -380,3 +380,41 @@ class TestClaudeCodeBrief:
         )
         with pytest.raises(ClimbRefused, match="prompt_path is not a file"):
             create(climb, None)  # type: ignore[arg-type]
+
+
+class TestClaudeCodeBudget:
+    def test_given_no_cap_and_no_estimate_when_created_then_the_climb_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path)
+        with pytest.raises(ClimbRefused, match="a proposer call would be capped at 0 USD"):
+            create(climb, None)  # type: ignore[arg-type]
+
+    def test_given_only_the_estimate_when_created_then_it_is_the_calls_cap(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path)
+        budget = climb.budget.model_copy(update={"proposer_estimate_usd": 0.5})
+        made = create(climb.model_copy(update={"budget": budget}), None)  # type: ignore[arg-type]
+        assert made._budget(BRIEF_NO_CAP) == 0.5
+
+    def test_given_only_its_own_cap_when_created_then_it_is_the_calls_cap(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(
+            update={"proposer_options": {"max_budget_usd": 0.75}}
+        )
+        made = create(climb, None)  # type: ignore[arg-type]
+        assert made._budget(BRIEF_NO_CAP) == 0.75
+
+
+BRIEF_NO_CAP = ProposerBrief(
+    climb_id="c",
+    round=1,
+    parent_id="base",
+    slots=("a1",),
+    reward_id="criterion_pass_rate",
+    noise_floor=None,
+    max_files_changed=1,
+    include=("prompt.txt",),
+)

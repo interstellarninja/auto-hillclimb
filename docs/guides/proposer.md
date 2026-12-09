@@ -151,7 +151,7 @@ the brief.
 | `$budget` | the call's dollar cap |
 
 Set `proposer_estimate_usd` or `max_budget_usd`: with both at their default of 0 the call's
-cap is zero dollars.
+cap would be zero dollars, and the climb is refused before anything runs.
 
 ### `replay`
 

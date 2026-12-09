@@ -204,7 +204,8 @@ class ClaudeCodeProposer:
 def create(climb: Climb, meter: Meter) -> ClaudeCodeProposer:
     """``proposer: claude_code``, with ``proposer_options: {model: sonnet, max_budget_usd: 1.0,
     timeout_s: 900, prompt_path: brief.md}``. ``prompt_path`` names the climb's own brief, used
-    in place of the stock prompt; the same fields are filled in."""
+    in place of the stock prompt; the same fields are filled in. A call capped at zero dollars
+    (neither ``max_budget_usd`` nor ``budget.proposer_estimate_usd`` set) is refused."""
     options = climb.proposer_options
     refuse_unknown(
         options, ("model", "max_budget_usd", "timeout_s", "prompt_path"), "proposer_options"
@@ -217,9 +218,15 @@ def create(climb: Climb, meter: Meter) -> ClaudeCodeProposer:
     model = options.get("model")
     budget = number_option(options.get("max_budget_usd"), "proposer_options.max_budget_usd")
     timeout = number_option(options.get("timeout_s"), "proposer_options.timeout_s")
+    cap = climb.budget.proposer_estimate_usd if budget is None else budget
+    if cap <= 0:
+        raise ClimbRefused(
+            "a proposer call would be capped at 0 USD: set proposer_options.max_budget_usd or "
+            "budget.proposer_estimate_usd"
+        )
     return ClaudeCodeProposer(
         model=None if model is None else str(model),
-        max_budget_usd=climb.budget.proposer_estimate_usd if budget is None else budget,
+        max_budget_usd=cap,
         timeout_s=900.0 if timeout is None else timeout,
         prompt_path=PROMPT_PATH if prompt_path is None else Path(str(prompt_path)),
     )
