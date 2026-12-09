@@ -135,6 +135,10 @@ interrupted climb and an uninterrupted one write the same ledger.
   attaches what became of a recorded cell after the climb (`outcomes.jsonl`, with its source
   and time). It is refused on a climb with no terminal or a cell the climb never ran; the
   report shows it beside the original reward, and `cases.jsonl` is never rewritten.
+- `import-traces <traces.jsonl> <out_dir>` turns a deployed agent's traces with outcomes
+  into a frozen case set (`services/traces.py`): `cases.jsonl` and a manifest with its hash.
+  A folder once written is not overwritten with different cases. No benchmark reads such a
+  set yet.
 - A target may check the built base arm once before any cell (`core/ports.Preflight`:
   `async def preflight(variant)`), for what would fail every cell: a setting its model
   refuses, a reader that is not installed. A `TargetError` there fails the climb at no spend.

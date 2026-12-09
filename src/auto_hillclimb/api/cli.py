@@ -20,6 +20,8 @@ auto-hillclimb route <run_dir>                       how a climb's failed cases 
 auto-hillclimb outcome <run_dir> --arm A --case C --trial T --reward R --source S [--at ISO]
                                                      attach what became of a cell after the
                                                      climb; the cell's own row is unchanged
+auto-hillclimb import-traces <traces.jsonl> <out_dir>  deployed-agent traces with outcomes as a
+                                                     frozen case set, with its hash
 auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
 auto-hillclimb bench score lab --task T --run-dir D        judge one stored run under a cap
 auto-hillclimb bench fetch terminal-bench                  Terminal-Bench 2 at its pinned commit
@@ -56,6 +58,7 @@ from auto_hillclimb.modes.replay import render_replay, render_routing, replay_ru
 from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.report import compare_runs, report_run
+from auto_hillclimb.services.traces import import_traces
 
 __all__ = ["main"]
 
@@ -197,6 +200,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     late.add_argument("--source", required=True)
     late.add_argument("--at", default=None, help="ISO 8601; default now, in UTC")
     late.add_argument("--note", default="")
+    traces = commands.add_parser(
+        "import-traces", help="turn traces with outcomes into a frozen case set"
+    )
+    traces.add_argument("source", type=Path)
+    traces.add_argument("out_dir", type=Path)
     bench = commands.add_parser("bench", help="fetch a benchmark's tasks or score one run")
     actions = bench.add_subparsers(dest="action", required=True)
     fetch = actions.add_parser("fetch", help="fetch only the tasks asked for, at a pinned tag")
@@ -251,6 +259,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     at=args.at or datetime.now(UTC).isoformat(),
                     note=args.note,
                 )
+            )
+            return 0
+        if args.command == "import-traces":
+            made = import_traces(args.source, args.out_dir)
+            sys.stdout.write(
+                f"{made.cases} cases ({made.skipped} trace"
+                f"{'' if made.skipped == 1 else 's'} without an outcome skipped), case set "
+                f"{made.case_set_hash}\n"
             )
             return 0
         if args.command == "route":
