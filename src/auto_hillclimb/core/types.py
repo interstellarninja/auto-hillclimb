@@ -9,13 +9,14 @@ from collections.abc import Sequence
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 __all__ = [
     "BASE_ARM_ID",
     "BASE_REPEAT_ARM_ID",
     "DEFAULT_VERIFIER_MARGINS",
     "PROPOSER_KEY",
+    "PROVENANCE_KEY",
     "Arm",
     "ArmKind",
     "ArmStanding",
@@ -57,6 +58,7 @@ __all__ = [
     "RunOutcome",
     "Selection",
     "Split",
+    "SplitBy",
     "Stage",
     "Surface",
     "Terminal",
@@ -257,6 +259,33 @@ class QueueEntry(RoutedCase):
     stage: Literal["propose", "finalise"]
 
 
+#: The metadata key that says where a case came from: ``recorded`` (a run or a record),
+#: ``synthetic`` (written to fill a gap) or ``override`` (a person's correction). A synthetic
+#: case is never held out (`core.splits`).
+PROVENANCE_KEY = "provenance"
+
+
+class SplitBy(Frozen):
+    """How the held-out set must be cut from the search cases, by case metadata keys.
+
+    ``disjoint``: no value of the key may be on both sides (an entity, a tenant, a period), so
+    a held-out case cannot be scored by recognising one seen in the search. ``stratify``: every
+    value a held-out case has must also be among the search cases (a failure family), so the
+    held-out set tests a known family on new material."""
+
+    disjoint: tuple[str, ...] = ()
+    stratify: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _keys(self) -> SplitBy:
+        if not self.disjoint and not self.stratify:
+            raise ValueError("split_by names no key")
+        both = sorted(set(self.disjoint) & set(self.stratify))
+        if both:
+            raise ValueError(f"a key is both disjoint and stratified: {', '.join(both)}")
+        return self
+
+
 class Binds(Frozen):
     """A yes-or-no fact the target reports about a run (`RunOutcome.facts`) that says the
     mechanism the climb is about came into play: an iteration budget reached, a tool called.
@@ -319,6 +348,7 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("verifier_margins", {}),
     ("failure_routing", None),
     ("carry_over", None),
+    ("split_by", None),
 )
 
 
@@ -389,6 +419,9 @@ class Climb(Frozen):
     failure_routing: FailureRouting | None = None
     #: Set, a kept winner is run again beside the base on other models (`CarryOver`).
     carry_over: CarryOver | None = None
+    #: Set, the held-out set is checked against the search cases before anything runs, and a
+    #: leak refuses the climb (`SplitBy`). A synthetic held-out case is refused either way.
+    split_by: SplitBy | None = None
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True

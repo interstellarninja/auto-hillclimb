@@ -49,6 +49,7 @@ from auto_hillclimb.core.ports import (
 )
 from auto_hillclimb.core.reward import Reward, get_reward
 from auto_hillclimb.core.routing import rollout_records, route_failures, undecided
+from auto_hillclimb.core.splits import check_split
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
@@ -242,6 +243,16 @@ class ClimbMachine:
             raise ClimbRefused(
                 f"the climb quarantines a case the benchmark has not: {', '.join(stray)}"
             )
+        wanted = set(given.case_ids)
+
+        def kept(split: Split) -> list[Case]:
+            return [
+                c
+                for c in self._benchmark.cases(split)
+                if (not wanted or c.id in wanted) and c.id not in given.quarantine
+            ]
+
+        check_split(kept("full"), kept("held_out"), given.split_by)
         declared = self._ledger.declare(
             given,
             benchmark_hash=self._benchmark.content_hash(),

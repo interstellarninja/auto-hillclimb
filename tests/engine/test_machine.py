@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
+from pydantic import JsonValue
 
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
 from auto_hillclimb.adapters.proposers.fake import ScriptedArm
@@ -30,6 +33,8 @@ from auto_hillclimb.core.types import (
     ProposerBrief,
     ProposerResult,
     RunOutcome,
+    Split,
+    SplitBy,
     Terminal,
     Variant,
 )
@@ -1301,3 +1306,56 @@ class TestRoundWithoutAControl:
             "r1-a1",
             "r1-a2",
         ]
+
+
+class _MetadataBenchmark(FakeBenchmark):
+    """The fake benchmark with metadata on its cases."""
+
+    def __init__(self, path: Path, metadata: Mapping[str, Mapping[str, JsonValue]]) -> None:
+        super().__init__(path)
+        self._metadata = metadata
+
+    def cases(self, split: Split) -> tuple[Case, ...]:
+        return tuple(
+            c.model_copy(update={"metadata": dict(self._metadata.get(c.id, {}))})
+            for c in super().cases(split)
+        )
+
+
+class TestSplitBy:
+    """The held-out set is checked against the search cases before anything is declared."""
+
+    ENTITIES: ClassVar[dict[str, dict[str, JsonValue]]] = {
+        "c1": {"entity": "acme"},
+        "c2": {"entity": "birch"},
+        "c3": {"entity": "cedar"},
+        "h1": {"entity": "acme"},
+    }
+
+    async def test_given_a_held_out_case_sharing_an_entity_when_run_then_nothing_is_declared(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path).model_copy(update={"split_by": SplitBy(disjoint=("entity",))})
+        benchmark = _MetadataBenchmark(cases_path(climb), self.ENTITIES)
+        with pytest.raises(ClimbRefused, match=r"entity 'acme' is in both .*: c1 and h1"):
+            await run_climb(climb, run, benchmark=benchmark)
+        assert not (run / "climb.json").exists()
+
+    async def test_given_the_leaking_case_quarantined_when_run_then_the_climb_runs(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"split_by": SplitBy(disjoint=("entity",)), "quarantine": {"c1": "leaks"}}
+        )
+        benchmark = _MetadataBenchmark(cases_path(climb), self.ENTITIES)
+        terminal = await run_climb(climb, tmp_path / "run", script=[[CITES]], benchmark=benchmark)
+        assert terminal.kind == "reported"
+
+    async def test_given_a_synthetic_held_out_case_when_run_undeclared_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path)
+        benchmark = _MetadataBenchmark(cases_path(climb), {"h1": {"provenance": "synthetic"}})
+        with pytest.raises(ClimbRefused, match="held-out case h1 is synthetic"):
+            await run_climb(climb, tmp_path / "run", benchmark=benchmark)
