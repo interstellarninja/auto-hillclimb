@@ -97,7 +97,7 @@ run and arms proposed and never checked get `abandoned` rows.
 |---|---|
 | ledger | the stage's arms `stopped`, "the spend cap was reached during the full stage" |
 | events | the stage's event, then `terminal` |
-| terminal | `stopped`, `winner_id` the incumbent (unconfirmed by any held-out set), or none |
+| terminal | `stopped`, `winner_id` none; `leader_id` the incumbent (unconfirmed by any held-out set), or none |
 
 A proposer call the cap cannot cover stops the climb the same way, before the proposer is
 called. See [spend](spend.md).
@@ -113,7 +113,8 @@ arm is not eligible, and the round goes on with the others. A cell that does not
 (`BaselineFailed`, terminal `failed`).
 
 **The process dies** (a kill, a power cut, `Ctrl-C`). No terminal is written. Cells that ended
-are in `cases.jsonl`; a cell in flight is not, and its reservation is released. The next run
+are in `cases.jsonl`; a cell in flight is not, and its reservation is still open in
+`reservations.jsonl`. The next run marks it `lost`, charges its reservation to the cap, and
 resumes (path 6).
 
 ## 6. A resume

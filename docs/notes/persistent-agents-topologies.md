@@ -220,11 +220,17 @@ This is the largest item and the one with the reward-hacking risk; it comes afte
 
 - [ahc] correctness: the base fingerprint is a constant, so a resume or a comparison across a
   drifted base goes unseen (item 1). Under the self-improvement trigger, a correctness finding
-  means a fix session is due.
+  means a fix session is due. Fixed in 0467310.
 - [ahc] feature: no capture path from a failure outside the case set into the next climb; the
-  rollout export's prompt shape does not match the importer's (item 2).
-- [ahc] feature: no stock trajectory facts (item 3); no slot-per-slice brief (item 4); no
-  arm-level outcome (item 5); no standing cap, halt flag or lock (item 6).
+  rollout export's prompt shape does not match the importer's (item 2). Fixed in bc64b27.
+- [ahc] feature: no stock trajectory facts (item 3, fixed in 0d22cde); no slot-per-slice brief
+  (item 4, fixed in 15c1c44); no arm-level outcome (item 5, fixed in d241ceb); no standing cap,
+  halt flag or lock (item 6, fixed in 5bc0f61).
+- [ahc] correctness: the noise floor is measured once on the base and reused for every later
+  incumbent (item 1, "Re-baseline"). Each selection now says which arm the reading belongs to
+  and gives the round's control against the incumbent beside it; fixed (reported, not read by
+  selection) in 23b8632.
+- Item 7 (goal to check) is open, by the owner's scope for round 4.
 
 ## PROPOSED names
 
