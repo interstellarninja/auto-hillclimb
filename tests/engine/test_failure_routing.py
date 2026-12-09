@@ -1,0 +1,120 @@
+"""Failure routing in a climb: what reaches the proposer, and what is queued for a person."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from auto_hillclimb.adapters.classifiers.fake import FakeClassifier
+from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.core.types import Climb, FailureRouting
+from auto_hillclimb.services.ledger import FileLedger
+from tests.support import CASES, CITES, CONCISE, STEPS, SpyProposer, make_climb, run_climb
+
+#: c4 asks for a phrase no arm can write: every arm fails it the same way.
+WITH_DEFECT = (
+    CASES
+    + """\
+  - id: c4
+    split: full
+    prompt: "Name the governing law."
+    criteria:
+      - {id: law, keyword: "a phrase no arm writes"}
+"""
+)
+
+
+def routed_climb(tmp_path: Path, routing: FailureRouting) -> Climb:
+    climb = make_climb(tmp_path, max_rounds=2, cases=WITH_DEFECT)
+    return climb.model_copy(update={"failure_routing": routing})
+
+
+def cases_seen(files: list[str]) -> set[str]:
+    return {name.split("__")[1] for name in files if name.startswith("feedback/")}
+
+
+def queue(run: Path, route: str) -> list[dict[str, object]]:
+    path = run / "queues" / f"{route}.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+
+
+class TestFailureRoutingInAClimb:
+    async def test_given_a_case_every_arm_fails_alike_when_routed_then_round_2_does_not_see_it(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        proposer = SpyProposer([[CITES, CONCISE], [STEPS]])
+        await run_climb(routed_climb(tmp_path, FailureRouting()), run, proposer=proposer)
+        assert "c4" in cases_seen(proposer.seen[0])
+        assert "c4" not in cases_seen(proposer.seen[1])
+        assert [
+            (e["round"], e["stage"], e["case_id"], e["signal"], e["arms"])
+            for e in queue(run, "case_defect")
+        ] == [
+            (2, "propose", "c4", "same_failure_on_every_arm", ["base", "r1-a1", "r1-a2"]),
+            (2, "finalise", "c4", "same_failure_on_every_arm", ["base", "r1-a1", "r1-a2", "r2-a1"]),
+        ]
+        assert queue(run, "train") == queue(run, "context") == []
+
+    async def test_given_no_routing_declared_when_climbed_then_every_case_is_shown_as_before(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        proposer = SpyProposer([[CITES, CONCISE], [STEPS]])
+        climb = make_climb(tmp_path, max_rounds=2, cases=WITH_DEFECT)
+        await run_climb(climb, run, proposer=proposer)
+        assert "c4" in cases_seen(proposer.seen[1])
+        assert not (run / "queues").exists()
+
+    async def test_given_a_classifier_naming_train_when_routed_then_rollouts_are_exported(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        proposer = SpyProposer([[CITES, CONCISE], [STEPS]])
+        climb = routed_climb(tmp_path, FailureRouting(classifier="fake"))
+        await run_climb(climb, run, proposer=proposer, classifier=FakeClassifier({"c2": "train"}))
+        assert "c2" not in cases_seen(proposer.seen[0])
+        assert [(e["round"], e["stage"], e["signal"]) for e in queue(run, "train")][:1] == [
+            (1, "propose", "classifier")
+        ]
+        lines = (run / "queues" / "train-rollouts.jsonl").read_text("utf-8").splitlines()
+        first = json.loads(lines[0])
+        assert first == {
+            "prompt": [{"role": "user", "content": "List the deadlines."}],
+            "completion": [
+                {
+                    "role": "assistant",
+                    "content": "Answer the question that is asked.\nCase: List the deadlines.",
+                }
+            ],
+            "reward": 0.0,
+            "info": {
+                "climb_id": "test-climb",
+                "case_id": "c2",
+                "arm_id": "base",
+                "trial": 0,
+                "split": "full",
+                "failed_criteria": ["cites", "steps"],
+                "signal": "classifier",
+            },
+        }
+        keys = [
+            (r["info"]["case_id"], r["info"]["arm_id"], r["info"]["trial"])
+            for r in map(json.loads, lines)
+        ]
+        assert len(keys) == len(set(keys))
+
+    async def test_given_a_declared_classifier_and_none_given_when_climbed_then_it_fails(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = routed_climb(tmp_path, FailureRouting(classifier="fake"))
+        with pytest.raises(
+            ClimbRefused, match="the climb declares the failure classifier 'fake' and none"
+        ):
+            await run_climb(climb, run, script=[[CITES]])
+        assert not FileLedger(run).exists()

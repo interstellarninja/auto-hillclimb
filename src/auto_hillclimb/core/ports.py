@@ -23,11 +23,13 @@ from auto_hillclimb.core.types import (
     CellKey,
     Climb,
     ClimbState,
+    FailureRoute,
     LedgerRow,
     Limits,
     Pool,
     ProposerBrief,
     ProposerResult,
+    QueueEntry,
     Reservation,
     RoundPlan,
     RunOutcome,
@@ -43,6 +45,8 @@ from auto_hillclimb.core.types import (
 __all__ = [
     "BenchmarkAdapter",
     "BenchmarkFactory",
+    "ClassifierFactory",
+    "FailureClassifier",
     "LedgerStore",
     "Meter",
     "Preflight",
@@ -121,6 +125,15 @@ class Proposer(Protocol):
         ...
 
 
+class FailureClassifier(Protocol):
+    """Asked, after the deterministic signals, where a failed case no signal decided should
+    go (`core.routing`). Declared by name in `FailureRouting.classifier`; meant to be cheap."""
+
+    async def classify(self, case_id: str, cells: Sequence[CaseResult]) -> FailureRoute | None:
+        """``cells``: every scored cell of the case so far. None: no opinion (harness)."""
+        ...
+
+
 class SearchStrategy(Protocol):
     def plan(self, pool: Pool, round: int) -> RoundPlan: ...
 
@@ -161,6 +174,20 @@ class LedgerStore(Protocol):
     def save_session(self, round: int, arm_ids: Sequence[str], source: Path | None) -> None:
         """Keep a proposer call's session output: with the round, and beside each arm it
         produced. ``source`` None (the proposer kept none) saves nothing."""
+        ...
+
+    def save_output(self, key: CellKey, text: str) -> None:
+        """Keep what the target answered in one cell (`RunOutcome.output`)."""
+        ...
+
+    def load_output(self, key: CellKey) -> str | None: ...
+
+    def queue(self, entry: QueueEntry) -> bool:
+        """Add a routed case to its route's queue. False when it is already there."""
+        ...
+
+    def export_rollouts(self, records: Sequence[Mapping[str, JsonValue]]) -> int:
+        """Append training-candidate records not yet exported; how many were new."""
         ...
 
     def variant_dir(self, arm_id: str) -> Path: ...
@@ -215,3 +242,4 @@ class SpendGate(Protocol):
 type TargetFactory = Callable[[Climb, Meter], TargetAdapter]
 type BenchmarkFactory = Callable[[Climb, Meter], BenchmarkAdapter]
 type ProposerFactory = Callable[[Climb, Meter], Proposer]
+type ClassifierFactory = Callable[[Climb, Meter], FailureClassifier]

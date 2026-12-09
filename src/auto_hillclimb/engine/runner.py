@@ -173,6 +173,7 @@ class Runner:
                 self._target.run_case(cell.variant, case_input, limits), limits.timeout_s
             )
             outcome = outcome.model_copy(update={"workdir": staged.workdir})
+            self._ledger.save_output(cell.key, outcome.output)
             agent_cost = self._price(outcome.cost_usd, outcome)
             left = limits.model_copy(update={"max_cost_usd": max(ceiling - agent_cost, 0.0)})
             score = await self._benchmark.score(cell.case, outcome, left)

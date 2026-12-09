@@ -1,0 +1,203 @@
+"""Failure routing: each failed case to the cheapest fix, before the proposer sees it.
+
+    failed case ─▶ declared criteria map to one route other than harness? ─▶ that route
+                ─▶ every cell of >= defect_min_arms arms failed, the same way? ─▶ case_defect
+                ─▶ every cell of >= train_min_arms arms failed, in different ways, and no
+                   arm scored it above the base? ─▶ train
+                ─▶ a declared classifier names a route? ─▶ that route
+                ─▶ else harness (another cell passed it, or too few arms to tell)
+
+A cell failed when it was scored and its reward is below `fail_below` (one by default). Neither
+case_defect nor train is called on fewer than `min_cells` scored cells. "The same way" is the
+same set of failed criteria and failed hard gates; a judge's wording is not compared. The base arm's
+repeat and each round's control repeat an arm already counted, so they add cells and no arm.
+Unscored cells (crashed, timed out, inconclusive) are not failures of the case: a crash is the
+loop's or the target's, and an inconclusive cell is the judge's.
+
+`rollout_records` turns the cells of training candidates into plain JSON lines a training
+environment can load: a prompt and a completion as chat messages, the reward, and an info
+mapping with where the record came from.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+
+from pydantic import JsonValue
+
+from auto_hillclimb.core.types import (
+    BASE_ARM_ID,
+    BASE_REPEAT_ARM_ID,
+    CaseResult,
+    CellKey,
+    FailureRoute,
+    FailureRouting,
+    RoutedCase,
+)
+
+__all__ = ["failed", "rollout_records", "route_failures", "undecided"]
+
+_EPSILON = 1e-9
+
+
+def failed(cell: CaseResult, below: float = 1.0) -> bool:
+    return cell.status == "scored" and cell.reward is not None and cell.reward < below - _EPSILON
+
+
+def _arm(arm_id: str) -> str | None:
+    """The arm a cell counts for; None for a control, which repeats an arm already counted."""
+    if arm_id == BASE_REPEAT_ARM_ID:
+        return BASE_ARM_ID
+    if arm_id.endswith("-control"):
+        return None
+    return arm_id
+
+
+def _signature(cell: CaseResult) -> tuple[str, ...]:
+    return (
+        *sorted({c.id for c in cell.criteria if c.verdict != "pass"}),
+        *sorted(f"gate:{name}" for name, ok in cell.gates.items() if not ok),
+    )
+
+
+def _moved(cells: Sequence[CaseResult]) -> bool:
+    """Whether any arm scored the case above the base's best: an arm made progress on it."""
+    base = [c.reward for c in cells if _arm(c.arm_id) == BASE_ARM_ID and c.reward is not None]
+    others = [c.reward for c in cells if _arm(c.arm_id) not in (None, BASE_ARM_ID)]
+    if not base:
+        return True
+    return any(r is not None and r > max(base) + _EPSILON for r in others)
+
+
+def _route(
+    case_id: str,
+    cells: Sequence[CaseResult],
+    routing: FailureRouting,
+    classified: Mapping[str, FailureRoute],
+) -> RoutedCase | None:
+    bad = [c for c in cells if failed(c, routing.fail_below)]
+    if not bad:
+        return None
+    arms = tuple(sorted({a for c in cells if (a := _arm(c.arm_id)) is not None}))
+    base = BASE_ARM_ID in arms
+
+    def routed(route: FailureRoute, signal: str, reason: str) -> RoutedCase:
+        return RoutedCase.model_validate(
+            {
+                "case_id": case_id,
+                "route": route,
+                "signal": signal,
+                "reason": reason,
+                "arms": arms,
+                "failed_cells": len(bad),
+                "cells": len(cells),
+            }
+        )
+
+    # A criterion declared as harness (a summary such as ``task``) neither routes nor blocks.
+    names = sorted({n for c in bad for n in _signature(c)})
+    weighed = [n for n in names if routing.criteria.get(n) != "harness"]
+    mapped = {routing.criteria.get(n) for n in weighed}
+    if weighed and len(mapped) == 1 and (route := next(iter(mapped))) is not None:
+        declared = weighed
+        return routed(
+            route,
+            "declared_criteria",
+            f"the failed criteria are declared as {route}: {', '.join(declared)}",
+        )
+    every = len(bad) == len(cells)
+    enough = len(cells) >= routing.min_cells
+    signatures = {_signature(c) for c in bad}
+    where = f"every cell of {len(arms)} arms{', the base among them,' if base else ''}"
+    if every and enough and len(signatures) == 1 and len(arms) >= routing.defect_min_arms:
+        return routed(
+            "case_defect",
+            "same_failure_on_every_arm",
+            f"{where} failed the same criteria: {', '.join(next(iter(signatures)))}",
+        )
+    if every and len(signatures) > 1 and len(arms) >= routing.train_min_arms and not _moved(cells):
+        return routed(
+            "train",
+            "fails_on_every_arm",
+            f"{where} failed, on different criteria, and no arm scored above the base on it",
+        )
+    if case_id in classified:
+        return routed(
+            classified[case_id], "classifier", f"the classifier routed it to {classified[case_id]}"
+        )
+    if every and enough and len(arms) >= routing.train_min_arms and len(signatures) > 1:
+        return routed(
+            "harness",
+            "arm_progressed",
+            f"{where} failed, and an arm scored above the base on it: an arm is closing it",
+        )
+    if every:
+        return routed(
+            "harness",
+            "too_few_runs",
+            f"failed every cell, {len(cells)} on {len(arms)} arm(s): too few to tell a defect "
+            "or a training candidate from a gap an arm can close",
+        )
+    return routed(
+        "harness",
+        "passed_elsewhere",
+        f"failed {len(bad)} of {len(cells)} cells; passed on another cell",
+    )
+
+
+def undecided(cells: Sequence[CaseResult], routing: FailureRouting) -> tuple[str, ...]:
+    """The failed cases no deterministic signal routes: what a classifier is asked about."""
+    return tuple(
+        r.case_id
+        for r in route_failures(cells, routing)
+        if r.signal in ("too_few_runs", "arm_progressed", "passed_elsewhere")
+    )
+
+
+def route_failures(
+    cells: Sequence[CaseResult],
+    routing: FailureRouting,
+    classified: Mapping[str, FailureRoute] | None = None,
+) -> tuple[RoutedCase, ...]:
+    """Every case with a failed cell among ``cells``, routed, in case order. ``classified``:
+    what a classifier said of the cases no deterministic signal decided."""
+    by_case: dict[str, list[CaseResult]] = {}
+    for cell in cells:
+        if cell.status == "scored":
+            by_case.setdefault(cell.case_id, []).append(cell)
+    out = (_route(case, by_case[case], routing, classified or {}) for case in sorted(by_case))
+    return tuple(r for r in out if r is not None)
+
+
+def rollout_records(
+    cells: Sequence[CaseResult],
+    *,
+    prompts: Mapping[str, str],
+    outputs: Mapping[CellKey, str],
+    climb_id: str,
+    routed: Mapping[str, str],
+) -> list[dict[str, JsonValue]]:
+    """One record per scored cell of the cases in ``routed`` (case id to the signal that
+    routed it): ``{prompt, completion, reward, info}``, chat messages for the first two."""
+    records: list[dict[str, JsonValue]] = []
+    for cell in cells:
+        if cell.case_id not in routed or cell.status != "scored" or cell.reward is None:
+            continue
+        info: dict[str, JsonValue] = {
+            "climb_id": climb_id,
+            "case_id": cell.case_id,
+            "arm_id": cell.arm_id,
+            "trial": cell.trial,
+            "split": cell.split,
+            "failed_criteria": list(_signature(cell)),
+            "signal": routed[cell.case_id],
+        }
+        records.append(
+            {
+                "prompt": [{"role": "user", "content": prompts.get(cell.case_id, "")}],
+                "completion": [{"role": "assistant", "content": outputs.get(cell.key, "")}],
+                "reward": cell.reward,
+                "info": info,
+            }
+        )
+    return records

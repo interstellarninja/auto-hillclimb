@@ -115,6 +115,14 @@ interrupted climb and an uninterrupted one write the same ledger.
   then adds the class's margin to both the noise reading and the minimum effect a winner must
   clear (defaults 0, 0, 0.02, 0.05, 0.10; `verifier_margins` overrides them). Undeclared, no
   margin is added. `replay --verifier CLASS` reads an old climb as if it had declared one.
+- Failure routing, declared: `failure_routing: {...}` routes each failed case before each
+  proposer call to `harness` (an arm can fix it), `context`, `case_defect` or `train`
+  (`core/routing.py`). Only `harness` cases reach the proposer's working copy; the others are
+  queued in `queues/<route>.jsonl`, and a training candidate's cells are exported to
+  `queues/train-rollouts.jsonl`. Deterministic signals come first; a classifier registered
+  under `auto_hillclimb.failure_classifiers` is asked only about the cases they leave. The
+  climb routes once more over every cell at its end. `route <run_dir>` shows how a recorded
+  climb's failures route, with no inference. Every cell's answer is kept in `outputs/`.
 - A target may check the built base arm once before any cell (`core/ports.Preflight`:
   `async def preflight(variant)`), for what would fail every cell: a setting its model
   refuses, a reader that is not installed. A `TargetError` there fails the climb at no spend.

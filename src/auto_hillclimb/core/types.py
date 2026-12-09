@@ -32,6 +32,8 @@ __all__ = [
     "ClimbState",
     "CriterionResult",
     "Environment",
+    "FailureRoute",
+    "FailureRouting",
     "FileChange",
     "LedgerRow",
     "Limits",
@@ -40,9 +42,12 @@ __all__ = [
     "ProposalRecord",
     "ProposerBrief",
     "ProposerResult",
+    "QueueEntry",
     "Reservation",
     "RoundPlan",
     "Route",
+    "RouteSignal",
+    "RoutedCase",
     "RowKind",
     "RunOutcome",
     "Selection",
@@ -182,6 +187,71 @@ class Budget(Frozen):
     max_total_errors: int | None = Field(default=None, ge=1)
 
 
+#: Where a failed case goes for the cheapest fix: ``harness``, an arm can fix it (it goes in
+#: the proposer's working copy); ``context``, the facts or memory the run was given were wrong
+#: or missing; ``case_defect``, the case or its check is wrong (a candidate for quarantine);
+#: ``train``, a recurring decision no arm fixed (a candidate for weights). Only ``harness``
+#: reaches the proposer; the others are queued in the run directory for a person.
+FailureRoute = Literal["harness", "context", "case_defect", "train"]
+#: Which signal decided a route, in the order they are read.
+RouteSignal = Literal[
+    "declared_criteria",
+    "same_failure_on_every_arm",
+    "fails_on_every_arm",
+    "classifier",
+    "arm_progressed",
+    "too_few_runs",
+    "passed_elsewhere",
+]
+
+
+class FailureRouting(Frozen):
+    """How a climb routes its failed cases before each proposer call (`core.routing`)."""
+
+    #: Criterion id to route: a case whose failed criteria map to one route other than
+    #: ``harness`` goes there (a criterion that checks a fact the run was handed: ``context``).
+    criteria: dict[str, FailureRoute] = Field(default_factory=dict)
+    #: The fewest arms (the base and its repeat count as one) that must fail every cell of a
+    #: case the same way before it is called a case defect.
+    defect_min_arms: int = Field(default=2, ge=2)
+    #: The fewest arms that must fail every cell of a case, in different ways, before it is
+    #: called a training candidate.
+    train_min_arms: int = Field(default=3, ge=2)
+    #: The fewest scored cells of a case, over all its arms and trials, before either of those
+    #: two is called: one failed run per arm is not a pattern.
+    min_cells: int = Field(default=4, ge=1)
+    #: A scored cell failed when its reward is below this. One suits a pass-or-fail reward; a
+    #: rubric reward (a share of criteria passed) needs its own, or every cell is a failure.
+    fail_below: float = Field(default=1.0, gt=0.0, le=1.0)
+    #: A failure classifier registered under ``auto_hillclimb.failure_classifiers``: asked only
+    #: about the cases no deterministic signal decided.
+    classifier: str | None = None
+    classifier_options: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class RoutedCase(Frozen):
+    """One failed case and where it was routed."""
+
+    case_id: str
+    route: FailureRoute
+    signal: RouteSignal
+    reason: str
+    #: The arms that ran the case, the base's repeat and the controls folded into the arm
+    #: they repeat.
+    arms: tuple[str, ...]
+    failed_cells: int
+    cells: int
+
+
+class QueueEntry(RoutedCase):
+    """One line of ``queues/<route>.jsonl``: a routed case and when it was routed."""
+
+    round: int
+    #: ``propose``: before the round's proposer call; ``finalise``: over every cell, the
+    #: held-out set included, once the climb has finished.
+    stage: Literal["propose", "finalise"]
+
+
 class Binds(Frozen):
     """A yes-or-no fact the target reports about a run (`RunOutcome.facts`) that says the
     mechanism the climb is about came into play: an iteration budget reached, a tool called.
@@ -206,6 +276,7 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("quarantine", {}),
     ("verifier", None),
     ("verifier_margins", {}),
+    ("failure_routing", None),
 )
 
 
@@ -271,6 +342,9 @@ class Climb(Frozen):
     verifier_margins: dict[VerifierClass, Annotated[float, Field(ge=0.0, le=1.0)]] = Field(
         default_factory=dict
     )
+    #: Set, each failed case is routed before the proposer runs, and only the cases an arm can
+    #: fix reach its working copy (`FailureRouting`). None: every case is shown, as before.
+    failure_routing: FailureRouting | None = None
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True

@@ -12,6 +12,10 @@
                                 <run>/proposals/round-<n>/)
 <run>/variants/<id>/         the target's build of an arm
 <run>/work/<arm>/<case>/<t>/ one cell's working folder
+<run>/outputs/<arm>/<case>/<t>.txt   what the target answered in that cell
+<run>/queues/<route>.jsonl   failed cases routed away from the proposer, for a person
+                             (`context`, `case_defect`, `train`), one `QueueEntry` per line
+<run>/queues/train-rollouts.jsonl   the training candidates' cells as rollout records
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ from auto_hillclimb.core.types import (
     Climb,
     ClimbState,
     LedgerRow,
+    QueueEntry,
     Terminal,
 )
 
@@ -146,6 +151,47 @@ class FileLedger:
         for folder in folders:
             folder.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, folder / "session.jsonl")
+
+    def _output_path(self, key: CellKey) -> Path:
+        return self.root / "outputs" / key[0] / key[1] / f"{key[2]}.txt"
+
+    def save_output(self, key: CellKey, text: str) -> None:
+        path = self._output_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._atomic(path, text)
+
+    def load_output(self, key: CellKey) -> str | None:
+        path = self._output_path(key)
+        return path.read_text("utf-8") if path.is_file() else None
+
+    def queued(self, route: str) -> list[QueueEntry]:
+        return self._read(self.root / "queues" / f"{route}.jsonl", QueueEntry)
+
+    def queue(self, entry: QueueEntry) -> bool:
+        key = (entry.round, entry.stage, entry.case_id)
+        if any((e.round, e.stage, e.case_id) == key for e in self.queued(entry.route)):
+            return False
+        self._append(self.root / "queues" / f"{entry.route}.jsonl", entry.model_dump_json())
+        return True
+
+    def rollouts(self) -> list[dict[str, JsonValue]]:
+        path = self.root / "queues" / "train-rollouts.jsonl"
+        return [json.loads(line) for line in self._lines(path)] if path.exists() else []
+
+    def export_rollouts(self, records: Sequence[Mapping[str, JsonValue]]) -> int:
+        def key(record: Mapping[str, JsonValue]) -> str:
+            info = record.get("info")
+            assert isinstance(info, dict)
+            return json.dumps([info.get("case_id"), info.get("arm_id"), info.get("trial")])
+
+        seen = {key(r) for r in self.rollouts()}
+        new = 0
+        for record in records:
+            if key(record) not in seen:
+                seen.add(key(record))
+                self._append(self.root / "queues" / "train-rollouts.jsonl", json.dumps(record))
+                new += 1
+        return new
 
     def variant_dir(self, arm_id: str) -> Path:
         return self.root / "variants" / arm_id

@@ -12,6 +12,7 @@ from auto_hillclimb.core.types import (
     Arm,
     Binds,
     CaseResult,
+    FailureRouting,
     FileChange,
     LedgerRow,
     Surface,
@@ -78,6 +79,7 @@ class TestClimb:
         assert (body.pop("max_inconclusive_share"), body.pop("binds")) == (0.05, None)
         assert body.pop("quarantine") == {}
         assert (body.pop("verifier"), body.pop("verifier_margins")) == (None, {})
+        assert body.pop("failure_routing") is None
         earlier = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
         assert climb.fingerprint() == earlier
 
@@ -105,8 +107,9 @@ class TestClimb:
             climb.model_copy(update={"quarantine": {"c3": "a defect"}}).fingerprint(),
             climb.model_copy(update={"verifier": "test"}).fingerprint(),
             climb.model_copy(update={"verifier_margins": {"test": 0.01}}).fingerprint(),
+            climb.model_copy(update={"failure_routing": FailureRouting()}).fingerprint(),
         }
-        assert len(fingerprints) == 15
+        assert len(fingerprints) == 16
 
     def test_given_a_declared_climb_when_a_field_is_assigned_then_it_is_refused(
         self, tmp_path: Path

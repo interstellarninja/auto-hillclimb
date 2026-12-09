@@ -10,6 +10,7 @@ from pathlib import Path
 from auto_hillclimb.core.errors import ClimbRefused
 from auto_hillclimb.core.ports import (
     BenchmarkAdapter,
+    FailureClassifier,
     Meter,
     Proposer,
     SearchStrategy,
@@ -54,6 +55,7 @@ async def run_workflow(
     review: bool = False,
     owner_refusals: Mapping[str, str] | None = None,
     last_round: int | None = None,
+    classifier: FailureClassifier | None = None,
 ) -> Terminal:
     """Run ``climb`` in ``run_dir``, resuming whatever is already recorded there. With
     ``max_new_cells`` the run raises `ClimbPaused` once that many cells have been run; with
@@ -87,5 +89,6 @@ async def run_workflow(
         review=review,
         owner_refusals=owner_refusals,
         last_round=last_round,
+        classifier=classifier,
     )
     return await machine.run()

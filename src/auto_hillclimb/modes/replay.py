@@ -44,6 +44,7 @@ from auto_hillclimb.core.aggregate import (
     case_scores,
     cells_status,
 )
+from auto_hillclimb.core.routing import route_failures
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     BASE_REPEAT_ARM_ID,
@@ -52,15 +53,27 @@ from auto_hillclimb.core.types import (
     CaseResult,
     Climb,
     ClimbState,
+    FailureRouting,
     LedgerRow,
     Pool,
+    RoutedCase,
     Terminal,
     VerifierClass,
 )
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.strategies.race import RaceStrategy
 
-__all__ = ["Replay", "ReplayVerdict", "RoundVerdict", "Rule", "render_replay", "replay_run"]
+__all__ = [
+    "Replay",
+    "ReplayVerdict",
+    "RoundRouting",
+    "RoundVerdict",
+    "Rule",
+    "render_replay",
+    "render_routing",
+    "replay_run",
+    "route_run",
+]
 
 Rule = Literal["recorded", "current"]
 
@@ -411,4 +424,60 @@ def render_replay(replay: Replay) -> str:
         f"the recorded rule reproduces the record: {'yes' if replay.reproduces_record else 'NO'}",
         f"the verdict changes under the current rule: {'yes' if replay.changed else 'no'}",
     ]
+    return "\n".join(lines)
+
+
+class RoundRouting(_Frozen):
+    #: The round whose proposer call the routing comes before; None: over every cell, the
+    #: held-out set included, as the climb ended.
+    round: int | None
+    cases: tuple[RoutedCase, ...]
+
+
+def _arm_round(arm_id: str) -> int:
+    head = arm_id.partition("-")[0]
+    return int(head[1:]) if head.startswith("r") and head[1:].isdigit() else 0
+
+
+def route_run(run_dir: Path, routing: FailureRouting | None = None) -> tuple[RoundRouting, ...]:
+    """How the failed cases of a recorded climb route with the deterministic signals: before
+    each round's proposer call, over what that call would have been shown (the development
+    cells of the arms of earlier rounds), and once over every cell. ``routing``: the
+    settings, when the climb declared none (default: `FailureRouting`'s defaults)."""
+    ledger = FileLedger(run_dir)
+    climb, state = ledger.load_climb(), ledger.load_state()
+    settings = climb.failure_routing or routing or FailureRouting()
+    cells = ledger.case_results()
+    rounds = sorted(
+        {p.round for p in state.proposals}
+        | {r.round for r in ledger.rows() if r.round > 0 and r.stage != "finalise"}
+    )
+    out = [
+        RoundRouting(
+            round=round,
+            cases=route_failures(
+                [c for c in cells if c.split != "held_out" and _arm_round(c.arm_id) < round],
+                settings,
+            ),
+        )
+        for round in rounds
+    ]
+    out.append(RoundRouting(round=None, cases=route_failures(cells, settings)))
+    return tuple(out)
+
+
+def render_routing(climb_id: str, routing: Sequence[RoundRouting]) -> str:
+    lines = [f"climb      {climb_id}"]
+    for step in routing:
+        when = (
+            f"before round {step.round}'s proposer call"
+            if step.round is not None
+            else "over every cell, the held-out set included"
+        )
+        lines += ["", f"{when}: {len(step.cases)} failed case(s)"]
+        lines += [
+            f"  {c.case_id}  {c.route}  {c.signal}  {c.failed_cells}/{c.cells} cells  "
+            f"{', '.join(c.arms)}"
+            for c in step.cases
+        ]
     return "\n".join(lines)

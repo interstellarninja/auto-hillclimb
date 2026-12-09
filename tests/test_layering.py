@@ -26,7 +26,7 @@ ALLOWED: dict[str, frozenset[str]] = {
     "api": LOWER | {"adapters", "modes"},
 }
 
-ADAPTER_GROUPS = frozenset({"targets", "benchmarks", "proposers"})
+ADAPTER_GROUPS = frozenset({"targets", "benchmarks", "proposers", "classifiers"})
 #: What any adapter may import, and which imports no adapter itself.
 ADAPTER_COMMON = "common"
 COMPOSITION_ROOT = ROOT / "api" / "compose.py"

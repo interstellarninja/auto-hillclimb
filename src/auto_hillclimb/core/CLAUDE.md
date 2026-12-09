@@ -7,10 +7,11 @@ The vocabulary of a climb: every value that crosses a port or lands in the run d
 ## What lives here
 
 - `types.py`: `Climb`, `Surface`, `Budget`, `Arm`, `CaseResult`, `CriterionResult`, `Attempt`, `LedgerRow`, `Pool`, `ClimbState`, `Terminal` and the small types the ports pass. `CaseInput.environment` (`Environment`) is set when a benchmark stages a case in a container instead of a folder: the container's name, the working directory inside it and the time the benchmark gives an agent.
-- `ports.py`: `TargetAdapter`, `BenchmarkAdapter` (with `release`, which gives back what `stage` took), `Proposer`, `SearchStrategy`, `LedgerStore`, `Sandbox`, `Meter`, `SpendGate`; and the factory shapes an entry point resolves to (`TargetFactory`, `BenchmarkFactory`, `ProposerFactory`).
+- `ports.py`: `TargetAdapter`, `BenchmarkAdapter` (with `release`, which gives back what `stage` took), `Proposer`, `SearchStrategy`, `FailureClassifier`, `LedgerStore`, `Sandbox`, `Meter`, `SpendGate`; and the factory shapes an entry point resolves to (`TargetFactory`, `BenchmarkFactory`, `ProposerFactory`).
 - `task.py`: `Case`, one benchmark case with its route and split.
 - `reward.py`: `Reward`, a pure function over a case result with an id and a content hash; `CriterionPassRate`, and `TaskPass` for a benchmark with its own pass or fail (the criterion named `task`).
 - `aggregate.py`: how an arm's cells become one score (`Climb.aggregate`): `mean` over trials, or `pass_hat_k`, the lowest over trials (pass^k with pass-or-fail rewards), then the mean over cases; `single_run` (the mean over every cell, pass@1) beside it; `group_scores`, the same per group of cases (`Climb.group_key`). Unlike `reward.py`, which marks one cell, this marks an arm.
+- `routing.py`: failure routing (`Climb.failure_routing`): each failed case to `harness`, `context`, `case_defect` or `train` from deterministic signals (declared criteria, the same failure on every arm, failures on every arm with no progress), then a declared classifier's word; and `rollout_records`, a training candidate's cells as `{prompt, completion, reward, info}` lines.
 - `errors.py`: the errors the engine turns into a refusal or a terminal.
 
 ## Does not own

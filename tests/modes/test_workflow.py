@@ -21,6 +21,7 @@ class TestRunWorkflow:
             "climb.json",
             "events.jsonl",
             "ledger.jsonl",
+            "outputs",
             "state.json",
             "variants",
             "work",

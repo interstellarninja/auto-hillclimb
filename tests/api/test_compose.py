@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
+from auto_hillclimb.adapters.classifiers.fake import FakeClassifier
 from auto_hillclimb.adapters.proposers.claude_code import ClaudeCodeProposer
 from auto_hillclimb.adapters.proposers.fake import FakeProposer
 from auto_hillclimb.adapters.targets import fake as fake_target
@@ -20,6 +21,7 @@ from auto_hillclimb.adapters.targets.hermes import (
 from auto_hillclimb.api import compose as compose_module
 from auto_hillclimb.api.compose import (
     BENCHMARK_GROUP,
+    CLASSIFIER_GROUP,
     FAKE_MODEL,
     PROPOSER_GROUP,
     TARGET_GROUP,
@@ -28,7 +30,7 @@ from auto_hillclimb.api.compose import (
     registered,
 )
 from auto_hillclimb.core.errors import ClimbRefused
-from auto_hillclimb.core.types import Climb, ProposerBrief, UsageRow
+from auto_hillclimb.core.types import Climb, FailureRouting, ProposerBrief, UsageRow
 from tests.support import make_climb
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "fake_climb.yaml"
@@ -104,6 +106,21 @@ class TestCompose:
             compose(climb)
         assert str(refused.value) == f"unknown {field} 'mystery'; registered: {known}"
 
+    def test_given_a_declared_fake_classifier_when_composed_then_it_is_built_with_its_routes(
+        self, tmp_path: Path
+    ) -> None:
+        routing = FailureRouting(classifier="fake", classifier_options={"routes": {"c2": "train"}})
+        built = compose(make_climb(tmp_path).model_copy(update={"failure_routing": routing}))
+        assert isinstance(built.classifier, FakeClassifier)
+        assert compose(make_climb(tmp_path)).classifier is None
+
+    def test_given_a_classifier_nobody_registered_when_composed_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        routing = FailureRouting(classifier="mystery")
+        with pytest.raises(ClimbRefused, match="unknown failure classifier 'mystery'"):
+            compose(make_climb(tmp_path).model_copy(update={"failure_routing": routing}))
+
     def test_given_the_fake_adapters_when_they_report_usage_then_the_meter_prices_their_model(
         self,
     ) -> None:
@@ -141,6 +158,9 @@ class TestRegistration:
             "fake": "auto_hillclimb.adapters.proposers.fake:create",
             "claude_code": "auto_hillclimb.adapters.proposers.claude_code:create",
             "replay": "auto_hillclimb.adapters.proposers.replay:create",
+        }
+        assert {name: entry.value for name, entry in registered(CLASSIFIER_GROUP).items()} == {
+            "fake": "auto_hillclimb.adapters.classifiers.fake:create",
         }
 
     def test_given_a_target_another_distribution_registered_when_composed_then_its_factory_runs(

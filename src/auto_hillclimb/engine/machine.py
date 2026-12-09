@@ -20,6 +20,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
+from typing import Literal
 
 from pydantic import JsonValue
 
@@ -35,6 +36,7 @@ from auto_hillclimb.core.errors import (
 )
 from auto_hillclimb.core.ports import (
     BenchmarkAdapter,
+    FailureClassifier,
     LedgerStore,
     Meter,
     Preflight,
@@ -45,6 +47,7 @@ from auto_hillclimb.core.ports import (
     TargetAdapter,
 )
 from auto_hillclimb.core.reward import Reward, get_reward
+from auto_hillclimb.core.routing import rollout_records, route_failures, undecided
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
@@ -55,10 +58,12 @@ from auto_hillclimb.core.types import (
     AttemptStatus,
     CaseResult,
     Climb,
+    FailureRoute,
     LedgerRow,
     Pool,
     ProposalRecord,
     ProposerBrief,
+    QueueEntry,
     RoundPlan,
     Split,
     Stage,
@@ -115,6 +120,7 @@ class ClimbMachine:
         review: bool = False,
         owner_refusals: Mapping[str, str] | None = None,
         last_round: int | None = None,
+        classifier: FailureClassifier | None = None,
     ) -> None:
         """
         Args:
@@ -123,7 +129,9 @@ class ClimbMachine:
             owner_refusals: Arm id to reason: arms the owner refuses after that reading. They
                 are kept in the state, so a later run refuses them too.
             last_round: End the climb after this round though more were declared.
+            classifier: The failure classifier the climb's routing declares, if it does.
         """
+        self._classifier = classifier
         self._max_new_cells = max_new_cells
         self._review = review
         self._owner_refusals = dict(owner_refusals or {})
@@ -146,6 +154,12 @@ class ClimbMachine:
         """Run the climb to its terminal, or return the terminal it already has. Raises
         `ClimbPaused`, with no terminal written, when the limit on new cells is reached."""
         reward = get_reward(self._given.reward_id)
+        routing = self._given.failure_routing
+        if routing is not None and routing.classifier and self._classifier is None:
+            raise ClimbRefused(
+                f"the climb declares the failure classifier {routing.classifier!r} and none "
+                "was given"
+            )
         self._climb = self._declare(reward)
         self._reward = reward
         state = self._ledger.load_state()
@@ -321,7 +335,53 @@ class ClimbMachine:
             self._save(held_out={arm.id: final[arm.id].mean_reward for arm in finalists})
             if winner_id is not None:
                 winner_id = self._confirmed(winner_id, final)
+        if climb.failure_routing is not None:
+            await self._route(self._ledger.case_results(), rounds, "finalise")
         return winner_id
+
+    async def _route(
+        self, cells: Sequence[CaseResult], round: int, stage: Literal["propose", "finalise"]
+    ) -> set[str]:
+        """Route the failed cases among ``cells`` (`core.routing`), queue every one not routed
+        to the harness, export the training candidates' cells, and return the cases routed
+        away from the proposer."""
+        routing = self._climb.failure_routing
+        assert routing is not None
+        classified: dict[str, FailureRoute] = {}
+        if self._classifier is not None:
+            for case_id in undecided(cells, routing):
+                said = await self._classifier.classify(
+                    case_id, [c for c in cells if c.case_id == case_id and c.status == "scored"]
+                )
+                if said is not None:
+                    classified[case_id] = said
+        routed = route_failures(cells, routing, classified)
+        for case in routed:
+            if case.route != "harness":
+                self._ledger.queue(QueueEntry(**case.model_dump(), round=round, stage=stage))
+        train = {r.case_id: r.signal for r in routed if r.route == "train"}
+        if train:
+            prompts = {
+                case.id: case.prompt
+                for split in ("cheap", "full", "held_out")
+                for case in self._benchmark.cases(split)
+            }
+            outputs = {
+                c.key: text
+                for c in cells
+                if c.case_id in train and (text := self._ledger.load_output(c.key)) is not None
+            }
+            self._ledger.export_rollouts(
+                rollout_records(
+                    cells, prompts=prompts, outputs=outputs, climb_id=self._climb.id, routed=train
+                )
+            )
+        counts: dict[str, JsonValue] = {
+            route: sum(1 for r in routed if r.route == route)
+            for route in ("harness", "context", "case_defect", "train")
+        }
+        self._enter("routed", {"round": round, "stage": stage, **counts})
+        return {r.case_id for r in routed if r.route != "harness"}
 
     def _unbound(self, cells: Sequence[CaseResult]) -> str:
         """Why the climb's mechanism does not bind on the base arm; empty when it does or the
@@ -494,6 +554,9 @@ class ClimbMachine:
             slots = tuple(f"a{i}" for i in range(1, plan.arms + 1))
             held_out = {case.id for case in self._cases("held_out")}
             shown = [r for r in self._ledger.case_results() if r.case_id not in held_out]
+            if self._climb.failure_routing is not None:
+                away = await self._route(shown, plan.round, "propose")
+                shown = [r for r in shown if r.case_id not in away]
             if not self._climb.judge_reasons:
                 shown = [
                     r.model_copy(

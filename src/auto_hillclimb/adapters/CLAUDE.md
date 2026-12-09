@@ -9,6 +9,7 @@ The boundary to everything that is not this package: the harness being improved,
 - `targets/`: one module or package per harness.
 - `benchmarks/`: one per task set.
 - `proposers/`: one per kind of proposer.
+- `classifiers/`: failure classifiers, asked where a failed case goes when no deterministic signal says.
 - `common/`: what more than one adapter needs (the Word renderer, the trace writer, option readers).
 
 Each adapter has a factory, `create(climb, meter)`, registered under an entry-point group in `pyproject.toml`; that is how the composition root finds it.

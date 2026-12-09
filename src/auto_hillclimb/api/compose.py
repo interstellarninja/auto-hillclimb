@@ -10,6 +10,8 @@ the meter:
     auto_hillclimb.targets       target: <name>       target_options: {...}
     auto_hillclimb.benchmarks    benchmark: <name>    benchmark_options: {...}
     auto_hillclimb.proposers     proposer: <name>     proposer_options: {...}
+    auto_hillclimb.failure_classifiers   failure_routing: {classifier: <name>,
+                                                       classifier_options: {...}}
 
 This package registers its own adapters the same way, in its ``pyproject.toml``; another
 distribution installed beside it registers its own under the same groups. Each factory's
@@ -27,12 +29,19 @@ import yaml
 
 from auto_hillclimb.adapters.common.options import resolve_path
 from auto_hillclimb.core.errors import ClimbRefused
-from auto_hillclimb.core.ports import BenchmarkAdapter, Meter, Proposer, TargetAdapter
+from auto_hillclimb.core.ports import (
+    BenchmarkAdapter,
+    FailureClassifier,
+    Meter,
+    Proposer,
+    TargetAdapter,
+)
 from auto_hillclimb.core.types import Climb
 from auto_hillclimb.services.metering import PriceTableMeter, Pricing
 
 __all__ = [
     "BENCHMARK_GROUP",
+    "CLASSIFIER_GROUP",
     "FAKE_MODEL",
     "PROPOSER_GROUP",
     "TARGET_GROUP",
@@ -45,6 +54,7 @@ __all__ = [
 TARGET_GROUP: Final = "auto_hillclimb.targets"
 BENCHMARK_GROUP: Final = "auto_hillclimb.benchmarks"
 PROPOSER_GROUP: Final = "auto_hillclimb.proposers"
+CLASSIFIER_GROUP: Final = "auto_hillclimb.failure_classifiers"
 
 #: The model the fake adapters report their tokens under.
 FAKE_MODEL: Final = "fake-model"
@@ -58,6 +68,7 @@ class Composition:
     benchmark: BenchmarkAdapter
     proposer: Proposer
     meter: Meter
+    classifier: FailureClassifier | None = None
 
 
 def load_climb(path: Path) -> Climb:
@@ -112,8 +123,19 @@ def compose(climb: Climb) -> Composition:
     make_target = _factory(TARGET_GROUP, "target", climb.target)
     make_benchmark = _factory(BENCHMARK_GROUP, "benchmark", climb.benchmark)
     make_proposer = _factory(PROPOSER_GROUP, "proposer", climb.proposer)
+    routing = climb.failure_routing
+    make_classifier = (
+        _factory(CLASSIFIER_GROUP, "failure classifier", routing.classifier)
+        if routing is not None and routing.classifier
+        else None
+    )
     meter = PriceTableMeter(_FAKE_PRICING)
     benchmark: BenchmarkAdapter = make_benchmark(climb, meter)
     target: TargetAdapter = make_target(climb, meter)
     proposer: Proposer = make_proposer(climb, meter)
-    return Composition(target=target, benchmark=benchmark, proposer=proposer, meter=meter)
+    classifier: FailureClassifier | None = (
+        None if make_classifier is None else make_classifier(climb, meter)
+    )
+    return Composition(
+        target=target, benchmark=benchmark, proposer=proposer, meter=meter, classifier=classifier
+    )

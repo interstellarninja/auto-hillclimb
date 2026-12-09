@@ -8,7 +8,12 @@ from pathlib import Path
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
 from auto_hillclimb.adapters.proposers.fake import FakeProposer, ScriptedArm
 from auto_hillclimb.adapters.targets.fake import FAKE_MODEL, FakeFault, FakeTarget
-from auto_hillclimb.core.ports import BenchmarkAdapter, Proposer, TargetAdapter
+from auto_hillclimb.core.ports import (
+    BenchmarkAdapter,
+    FailureClassifier,
+    Proposer,
+    TargetAdapter,
+)
 from auto_hillclimb.core.types import (
     Arm,
     Budget,
@@ -161,6 +166,7 @@ async def run_climb(
     review: bool = False,
     owner_refusals: Mapping[str, str] | None = None,
     last_round: int | None = None,
+    classifier: FailureClassifier | None = None,
 ) -> Terminal:
     return await run_workflow(
         climb,
@@ -174,6 +180,7 @@ async def run_climb(
         review=review,
         owner_refusals=owner_refusals,
         last_round=last_round,
+        classifier=classifier,
     )
 
 

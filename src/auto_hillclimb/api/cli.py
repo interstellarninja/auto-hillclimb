@@ -14,6 +14,9 @@ auto-hillclimb replay <run_dir> ...                  recompute a climb's decisio
                                                      the rule of today; no inference
         [--verifier CLASS]                           how the reward was verified, for climbs
                                                      that declared none
+auto-hillclimb route <run_dir>                       how a climb's failed cases route (harness,
+                                                     context, case_defect, train) before each
+                                                     proposer call and at the end; no inference
 auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
 auto-hillclimb bench score lab --task T --run-dir D        judge one stored run under a cap
 auto-hillclimb bench fetch terminal-bench                  Terminal-Bench 2 at its pinned commit
@@ -43,8 +46,9 @@ from auto_hillclimb.api.bench import (
 from auto_hillclimb.api.compose import compose, load_climb
 from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused, ClimbRefused
 from auto_hillclimb.core.types import DEFAULT_VERIFIER_MARGINS
-from auto_hillclimb.modes.replay import render_replay, replay_run
+from auto_hillclimb.modes.replay import render_replay, render_routing, replay_run, route_run
 from auto_hillclimb.modes.workflow import run_workflow
+from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.report import compare_runs, report_run
 
 __all__ = ["main"]
@@ -87,6 +91,7 @@ def _run(
                 review=review,
                 owner_refusals=_refusals(refuse),
                 last_round=last_round,
+                classifier=built.classifier,
             )
         )
         kind = terminal.kind
@@ -151,6 +156,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="how the rewards were verified, for climbs that declared none",
     )
+    route = commands.add_parser(
+        "route", help="how a recorded climb's failed cases route, with no inference"
+    )
+    route.add_argument("run_dir", type=Path)
     bench = commands.add_parser("bench", help="fetch a benchmark's tasks or score one run")
     actions = bench.add_subparsers(dest="action", required=True)
     fetch = actions.add_parser("fetch", help="fetch only the tasks asked for, at a pinned tag")
@@ -194,6 +203,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             replays = [replay_run(run_dir, args.verifier) for run_dir in args.run_dirs]
             sys.stdout.write("\n\n".join(render_replay(r) for r in replays) + "\n")
             return 0 if all(r.reproduces_record for r in replays) else 4
+        if args.command == "route":
+            climb_id = FileLedger(args.run_dir).load_climb().id
+            sys.stdout.write(render_routing(climb_id, route_run(args.run_dir)) + "\n")
+            return 0
         if args.command == "bench" and args.action == "check":
             text, sound = check_terminal_bench(
                 args.tasks,

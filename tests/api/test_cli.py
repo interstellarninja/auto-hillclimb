@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import asyncio
 import shutil
 from pathlib import Path
 
 import pytest
 
 from auto_hillclimb.api.cli import main
+from auto_hillclimb.modes.replay import render_routing, route_run
 from auto_hillclimb.services.report import compare_runs, report_run
+from tests.support import make_climb, run_climb
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -88,3 +91,15 @@ class TestCli:
             main(["report"])
         assert raised.value.code == 2
         assert "report needs a run directory, or --compare" in capsys.readouterr().err
+
+
+class TestRouteCommand:
+    def test_given_a_run_directory_when_routed_then_each_proposer_call_and_the_end_are_printed(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run = tmp_path / "runs" / "test-climb"
+        asyncio.run(run_climb(make_climb(tmp_path, max_rounds=1), run))
+        assert main(["route", str(run)]) == 0
+        out = capsys.readouterr().out
+        assert out == render_routing("test-climb", route_run(run)) + "\n"
+        assert "before round 1's proposer call: " in out

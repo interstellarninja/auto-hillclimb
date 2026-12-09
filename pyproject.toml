@@ -42,6 +42,9 @@ fake = "auto_hillclimb.adapters.proposers.fake:create"
 claude_code = "auto_hillclimb.adapters.proposers.claude_code:create"
 replay = "auto_hillclimb.adapters.proposers.replay:create"
 
+[project.entry-points."auto_hillclimb.failure_classifiers"]
+fake = "auto_hillclimb.adapters.classifiers.fake:create"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
