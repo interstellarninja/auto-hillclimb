@@ -146,6 +146,9 @@ failure_routing:
   classifier_options: {routes: {c2: context}}
 ```
 
-`classify(case_id, cells)` returns a route or `None`. Only the deterministic `fake` is
-bundled. A classifier that calls a model is not metered by the spend gate today: keep it cheap
-and account for it yourself.
+`classify(case_id, cells)` returns a route or `None`, or a `Classification` (a route with
+the call's `usage` or `cost_usd`) when it calls a model. Every call is reserved and settled
+through the spend gate, at `budget.classifier_estimate_usd` before one is measured, and
+recorded in `state.json` (`classifications`), so a resumed climb counts it and never asks
+again. Only the deterministic `fake` is bundled; `classifier_options: {cost_usd: 0.01}` makes it
+report a play-money cost per call.

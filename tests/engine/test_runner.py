@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import ANY
 
 import pytest
 
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
+from auto_hillclimb.adapters.classifiers.fake import FakeClassifier
 from auto_hillclimb.adapters.proposers.fake import FakeProposer
 from auto_hillclimb.adapters.targets.fake import FakeFault, FakeTarget
 from auto_hillclimb.core.errors import BenchmarkError, BudgetExhausted, TargetError
@@ -31,7 +33,7 @@ from auto_hillclimb.core.types import (
     UsageRow,
     Variant,
 )
-from auto_hillclimb.engine.runner import Batch, Cell, ProposerCall, Runner
+from auto_hillclimb.engine.runner import Batch, Cell, ClassifierCall, ProposerCall, Runner
 from auto_hillclimb.services.budget import BudgetGuard
 from auto_hillclimb.services.ledger import FileLedger
 from tests.support import CELL_USD, METER, Killed, cases_path, clock, make_climb
@@ -576,3 +578,51 @@ class TestRunnerPropose:
         call = await world.runner.propose(BrokenProposer(), tmp_path, BRIEF, 1)
         assert call == ProposerCall(None, 0.0, "RuntimeError: no session")
         assert world.gate.calls == [("reserve", PROPOSE), ("settle", PROPOSE)]
+
+
+class RaisingClassifier:
+    async def classify(self, case_id: str, cells: Sequence[CaseResult]) -> None:
+        raise RuntimeError("no verdict")
+
+
+CLASSIFY: CellKey = ("classifier", "propose-1:c2", 0)
+
+
+class TestRunnerClassify:
+    async def test_given_a_classifier_with_a_cost_when_called_then_it_passes_the_gate(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        call = await world.runner.classify(
+            FakeClassifier({"c2": "context"}, cost_usd=0.03), CLASSIFY, "c2", ()
+        )
+        assert call == ClassifierCall("context", 0.03, None)
+        assert world.gate.calls == [("reserve", CLASSIFY), ("settle", CLASSIFY)]
+        assert world.gate.spent_usd == pytest.approx(0.03)
+
+    async def test_given_a_classifier_that_raises_when_called_then_its_reservation_is_charged(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        gate = BudgetGuard(cap_usd=1.0, cell_estimate_usd=CELL_USD, classifier_estimate_usd=0.02)
+        runner = Runner(
+            target=world.target,
+            benchmark=world.benchmark,
+            reward=CriterionPassRate(),
+            gate=gate,
+            meter=METER,
+            ledger=world.ledger,
+            budget=world.climb.budget,
+            clock=clock,
+        )
+        call = await runner.classify(RaisingClassifier(), CLASSIFY, "c2", ())
+        assert call == ClassifierCall(None, 0.02, "RuntimeError: no verdict")
+        assert gate.spent_usd == pytest.approx(0.02)
+
+    async def test_given_a_cap_that_cannot_cover_a_classifier_call_when_called_then_it_stops(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path, cap_usd=0.01)
+        world.gate.restore(("base", "c1", 0), 0.02)
+        with pytest.raises(BudgetExhausted, match="cannot cover the next classifier call"):
+            await world.runner.classify(FakeClassifier({}), CLASSIFY, "c2", ())

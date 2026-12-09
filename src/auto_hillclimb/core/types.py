@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 __all__ = [
     "BASE_ARM_ID",
     "BASE_REPEAT_ARM_ID",
+    "CLASSIFIER_KEY",
     "DEFAULT_VERIFIER_MARGINS",
     "PROPOSER_KEY",
     "PROVENANCE_KEY",
@@ -33,6 +34,8 @@ __all__ = [
     "CaseScore",
     "CaseStatus",
     "CellKey",
+    "Classification",
+    "ClassificationRecord",
     "Climb",
     "ClimbState",
     "CriterionResult",
@@ -122,6 +125,8 @@ BASE_ARM_ID = "base"
 BASE_REPEAT_ARM_ID = "base-repeat"
 #: The arm slot of a proposer call's reservation key; never an arm id.
 PROPOSER_KEY = "proposer"
+#: The arm slot of a failure classifier call's reservation key; never an arm id.
+CLASSIFIER_KEY = "classifier"
 
 
 class Frozen(BaseModel):
@@ -191,6 +196,8 @@ class Budget(Frozen):
     #: reports the cell as over it. None: the ceiling of a cell is what was reserved for it.
     cell_ceiling_usd: float | None = Field(default=None, gt=0.0)
     proposer_estimate_usd: float = Field(default=0.0, ge=0.0)
+    #: What a failure classifier call is reserved at before one is measured.
+    classifier_estimate_usd: float = Field(default=0.0, ge=0.0)
     #: The most the base arm's own cells may spend: the baseline and the noise reading.
     baseline_cap_usd: float | None = Field(default=None, gt=0.0)
     #: The most the rounds may spend: every proposer call and every other arm's cells.
@@ -284,6 +291,29 @@ class FailureSlice(Frozen):
     #: Its failed cases as a share of every failed case routed to ``harness``.
     share: float
     levers: tuple[Lever, ...] = ()
+
+
+class Classification(Frozen):
+    """What a failure classifier said of one case, with what saying it cost. A classifier that
+    calls a model returns this, so the call is charged to the climb's cap like any other."""
+
+    #: None: no opinion (the case stays with ``harness``).
+    route: FailureRoute | None = None
+    usage: tuple[UsageRow, ...] = ()
+    #: None when the classifier reports tokens only; the meter prices ``usage`` then.
+    cost_usd: float | None = None
+
+
+class ClassificationRecord(Frozen):
+    """One classifier call as recorded in the state. Its presence stops a second call for the
+    same case at the same round and stage, and its cost is restored on resume."""
+
+    round: int
+    stage: Literal["propose", "finalise"]
+    case_id: str
+    route: FailureRoute | None = None
+    cost_usd: float = 0.0
+    error: str | None = None
 
 
 class QueueEntry(RoutedCase):
@@ -528,6 +558,8 @@ class Climb(Frozen):
                 del body[name]
         if not body["surface"].get("reference"):
             body["surface"].pop("reference", None)
+        if not body["budget"].get("classifier_estimate_usd"):
+            body["budget"].pop("classifier_estimate_usd", None)
         canonical = json.dumps(body, sort_keys=True)
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -893,4 +925,6 @@ class ClimbState(Frozen):
     groups: dict[str, str] = Field(default_factory=dict)
     #: One result per carry-over model, written once the stage has run (`Climb.carry_over`).
     carry_over: tuple[CarryResult, ...] = ()
+    #: Every failure classifier call, with its cost (`FailureRouting.classifier`).
+    classifications: tuple[ClassificationRecord, ...] = ()
     terminal: Terminal | None = None

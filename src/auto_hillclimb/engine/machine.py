@@ -67,6 +67,7 @@ from auto_hillclimb.core.types import (
     AttemptStatus,
     CarryResult,
     CaseResult,
+    ClassificationRecord,
     Climb,
     FailureRoute,
     LedgerRow,
@@ -82,7 +83,7 @@ from auto_hillclimb.core.types import (
     arm_fingerprint,
 )
 from auto_hillclimb.engine.checks import check_arm, control_arm, scorer_identity, verify_frozen
-from auto_hillclimb.engine.runner import Cell, Runner
+from auto_hillclimb.engine.runner import Cell, Runner, classifier_key
 
 __all__ = ["ClimbMachine", "case_groups"]
 
@@ -470,9 +471,7 @@ class ClimbMachine:
         classified: dict[str, FailureRoute] = {}
         if self._classifier is not None:
             for case_id in undecided(cells, routing):
-                said = await self._classifier.classify(
-                    case_id, [c for c in cells if c.case_id == case_id and c.status == "scored"]
-                )
+                said = await self._classify(case_id, cells, round, stage)
                 if said is not None:
                     classified[case_id] = said
         routed = route_failures(cells, routing, classified)
@@ -510,6 +509,42 @@ class ClimbMachine:
         }
         self._enter("routed", {"round": round, "stage": stage, **counts})
         return {r.case_id for r in routed if r.route != "harness"}
+
+    async def _classify(
+        self,
+        case_id: str,
+        cells: Sequence[CaseResult],
+        round: int,
+        stage: Literal["propose", "finalise"],
+    ) -> FailureRoute | None:
+        """One classifier call through the gate, or the answer already recorded for this
+        case, round and stage: a recorded call is never made again."""
+        assert self._classifier is not None
+        state = self._ledger.load_state()
+        for done in state.classifications:
+            if (done.round, done.stage, done.case_id) == (round, stage, case_id):
+                return done.route
+        call = await self._runner.classify(
+            self._classifier,
+            classifier_key(round, stage, case_id),
+            case_id,
+            [c for c in cells if c.case_id == case_id and c.status == "scored"],
+        )
+        record = ClassificationRecord(
+            round=round,
+            stage=stage,
+            case_id=case_id,
+            route=call.route,
+            cost_usd=call.cost_usd,
+            error=call.error,
+        )
+        self._save(classifications=(*state.classifications, record))
+        if self._gate.spent_usd > self._gate.cap_usd + _EPSILON:
+            raise BudgetExhausted(
+                f"the spend cap was passed by a round {round} classifier call: "
+                f"spent {self._gate.spent_usd:.4f} of {self._gate.cap_usd:.4f} USD"
+            )
+        return call.route
 
     def _unbound(self, cells: Sequence[CaseResult]) -> str:
         """Why the climb's mechanism does not bind on the base arm; empty when it does or the

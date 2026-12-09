@@ -21,6 +21,7 @@ from auto_hillclimb.core.types import (
     CaseResult,
     CaseScore,
     CellKey,
+    Classification,
     Climb,
     ClimbState,
     FailureRoute,
@@ -129,8 +130,12 @@ class FailureClassifier(Protocol):
     """Asked, after the deterministic signals, where a failed case no signal decided should
     go (`core.routing`). Declared by name in `FailureRouting.classifier`; meant to be cheap."""
 
-    async def classify(self, case_id: str, cells: Sequence[CaseResult]) -> FailureRoute | None:
-        """``cells``: every scored cell of the case so far. None: no opinion (harness)."""
+    async def classify(
+        self, case_id: str, cells: Sequence[CaseResult]
+    ) -> FailureRoute | Classification | None:
+        """``cells``: every scored cell of the case so far. None: no opinion (harness). A
+        classifier that calls a model returns a `Classification` with its usage or cost; the
+        call is reserved and settled through the spend gate either way."""
         ...
 
 

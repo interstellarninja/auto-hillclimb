@@ -15,6 +15,7 @@ from pathlib import Path
 from auto_hillclimb.core.errors import BudgetExhausted, ClimbPaused, TargetError, UnpricedModel
 from auto_hillclimb.core.ports import (
     BenchmarkAdapter,
+    FailureClassifier,
     LedgerStore,
     Meter,
     Proposer,
@@ -24,12 +25,15 @@ from auto_hillclimb.core.ports import (
 from auto_hillclimb.core.reward import Reward
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
+    CLASSIFIER_KEY,
     PROPOSER_KEY,
     Budget,
     CaseInput,
     CaseResult,
     CaseScore,
     CellKey,
+    Classification,
+    FailureRoute,
     Limits,
     ProposerBrief,
     ProposerResult,
@@ -39,7 +43,7 @@ from auto_hillclimb.core.types import (
     Variant,
 )
 
-__all__ = ["Batch", "Cell", "ProposerCall", "Runner"]
+__all__ = ["Batch", "Cell", "ClassifierCall", "ProposerCall", "Runner", "classifier_key"]
 
 _EPSILON = 1e-9
 
@@ -68,6 +72,18 @@ class Batch:
     over_cap: bool = False
     #: True when the operator's limit on new cells left some asked-for cells unstarted.
     paused: bool = False
+
+
+def classifier_key(round: int, stage: str, case_id: str) -> CellKey:
+    """The reservation key of one classifier call: one per case, round and stage."""
+    return (CLASSIFIER_KEY, f"{stage}-{round}:{case_id}", 0)
+
+
+@dataclass(frozen=True)
+class ClassifierCall:
+    route: FailureRoute | None
+    cost_usd: float
+    error: str | None
 
 
 @dataclass(frozen=True)
@@ -278,3 +294,38 @@ class Runner:
             raise
         self._gate.settle(reservation, cost)
         return ProposerCall(result, cost, None)
+
+    async def classify(
+        self,
+        classifier: FailureClassifier,
+        key: CellKey,
+        case_id: str,
+        cells: Sequence[CaseResult],
+    ) -> ClassifierCall:
+        """One failure classifier call through the gate. A classifier that raises is charged
+        what was reserved for it and has no opinion; one that names a route without a cost is
+        charged nothing; a cost it cannot have priced is charged its reservation."""
+        reservation = self._gate.reserve(key)
+        if reservation is None:
+            raise BudgetExhausted("the spend cap cannot cover the next classifier call")
+        try:
+            said = await classifier.classify(case_id, cells)
+        except Exception as exc:
+            self._gate.settle(reservation, reservation.amount)
+            return ClassifierCall(None, reservation.amount, f"{type(exc).__name__}: {exc}")
+        except BaseException:
+            self._gate.release(reservation)
+            raise
+        if not isinstance(said, Classification):
+            self._gate.settle(reservation, 0.0)
+            return ClassifierCall(said, 0.0, None)
+        error: str | None = None
+        try:
+            cost = round(
+                self._meter.cost(said.usage) if said.cost_usd is None else said.cost_usd, 6
+            )
+        except UnpricedModel as exc:
+            cost = reservation.amount
+            error = f"{_unpriced(exc)}, so it is charged what was reserved"
+        self._gate.settle(reservation, cost)
+        return ClassifierCall(said.route, cost, error)

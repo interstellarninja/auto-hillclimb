@@ -66,8 +66,8 @@ edited to pass.
 2. **The proposer never sees the held-out set.** Held-out cells, `finalise` rows and cases
    routed away from the harness stay out of the working copy
    ([protocol](docs/concepts/protocol.md#the-proposers-isolation-boundary)).
-3. **The spend cap holds.** Every cell and every proposer call reserves through the one choke
-   point (`engine/runner.py`) before it starts and settles after. Nothing else touches the gate,
+3. **The spend cap holds.** Every cell, every proposer call and every classifier call reserves
+   through the one choke point (`engine/runner.py`) before it starts and settles after. Nothing else touches the gate,
    and nothing can raise the cap ([spend](docs/concepts/spend.md)). A model price is never
    guessed: `services/metering.py` cites the page and date.
 4. **A baseline and a noise reading come first**, and a winner must clear both bars and the

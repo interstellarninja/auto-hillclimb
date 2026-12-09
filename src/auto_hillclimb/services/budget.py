@@ -9,13 +9,14 @@ rate(arm, case, trial) = largest measured spend on that case
                          else the largest measured anywhere (cells only)
                          else cell_estimate
 rate(proposer call)    = largest measured proposer call, else proposer_estimate
+rate(classifier call)  = largest measured classifier call, else classifier_estimate
 start only if  spent + reserved + rate <= cap
           and  the same holds inside the call's phase, when that phase declares a cap
 ```
 
 Two phases can carry a cap of their own, so one part of a climb cannot spend the other's
-share: ``baseline`` is the base arm's cells, ``rounds`` is every proposer call and every other
-arm's cells.
+share: ``baseline`` is the base arm's cells, ``rounds`` is every proposer and classifier call
+and every other arm's cells.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from __future__ import annotations
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     BASE_REPEAT_ARM_ID,
+    CLASSIFIER_KEY,
     PROPOSER_KEY,
     CellKey,
     Reservation,
@@ -31,6 +33,8 @@ from auto_hillclimb.core.types import (
 __all__ = ["BudgetGuard"]
 
 _EPSILON = 1e-9
+#: Reservation slots that are calls, not cells: each is rated on its own measurements.
+_CALLS = (PROPOSER_KEY, CLASSIFIER_KEY)
 
 
 class BudgetGuard:
@@ -40,6 +44,7 @@ class BudgetGuard:
         cap_usd: float,
         cell_estimate_usd: float,
         proposer_estimate_usd: float = 0.0,
+        classifier_estimate_usd: float = 0.0,
         baseline_cap_usd: float | None = None,
         rounds_cap_usd: float | None = None,
     ) -> None:
@@ -48,6 +53,7 @@ class BudgetGuard:
         self._phase_spent = {"baseline": 0.0, "rounds": 0.0}
         self._cell_estimate_usd = cell_estimate_usd
         self._proposer_estimate_usd = proposer_estimate_usd
+        self._classifier_estimate_usd = classifier_estimate_usd
         self._spent_usd = 0.0
         self._measured: dict[str, list[float]] = {}
         self._in_flight: list[Reservation] = []
@@ -67,7 +73,7 @@ class BudgetGuard:
 
     @staticmethod
     def _slot(key: CellKey) -> str:
-        return PROPOSER_KEY if key[0] == PROPOSER_KEY else f"case:{key[1]}"
+        return key[0] if key[0] in _CALLS else f"case:{key[1]}"
 
     @staticmethod
     def phase(key: CellKey) -> str:
@@ -90,7 +96,9 @@ class BudgetGuard:
             return max(self._measured[slot])
         if slot == PROPOSER_KEY:
             return self._proposer_estimate_usd
-        cells = [v for s, vs in self._measured.items() if s != PROPOSER_KEY for v in vs]
+        if slot == CLASSIFIER_KEY:
+            return self._classifier_estimate_usd
+        cells = [v for s, vs in self._measured.items() if s not in _CALLS for v in vs]
         return max(cells) if cells else self._cell_estimate_usd
 
     def reserve(self, key: CellKey) -> Reservation | None:

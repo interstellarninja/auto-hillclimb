@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from auto_hillclimb.adapters.classifiers.fake import FakeClassifier
-from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.core.errors import ClimbPaused, ClimbRefused
 from auto_hillclimb.core.types import Climb, FailureRouting
 from auto_hillclimb.services.ledger import FileLedger
 from tests.support import CASES, CITES, CONCISE, STEPS, SpyProposer, make_climb, run_climb
@@ -118,3 +118,57 @@ class TestFailureRoutingInAClimb:
         ):
             await run_climb(climb, run, script=[[CITES]])
         assert not FileLedger(run).exists()
+
+
+class TestClassifierSpend:
+    """A classifier that calls a model is charged to the climb's cap, through the gate, and a
+    recorded call is never made again. The fake reports a play-money cost; no model is called."""
+
+    async def test_given_a_classifier_that_reports_a_cost_when_climbed_then_each_call_is_charged(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = routed_climb(tmp_path, FailureRouting(classifier="fake"))
+        classifier = FakeClassifier({"c2": "train"}, cost_usd=0.05)
+        await run_climb(climb, run, script=[[CITES, CONCISE], [STEPS]], classifier=classifier)
+        calls = FileLedger(run).load_state().classifications
+        assert len(calls) == len(classifier.asked) > 0
+        assert {(c.cost_usd, c.error) for c in calls} == {(0.05, None)}
+        assert (1, "propose", "c2", "train") in [
+            (c.round, c.stage, c.case_id, c.route) for c in calls
+        ]
+
+    async def test_given_a_cap_the_classifier_would_pass_when_climbed_then_the_climb_stops(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = routed_climb(tmp_path, FailureRouting(classifier="fake"))
+        budget = climb.budget.model_copy(update={"cap_usd": 0.30, "classifier_estimate_usd": 0.2})
+        classifier = FakeClassifier({"c2": "train"}, cost_usd=0.2)
+        terminal = await run_climb(
+            climb.model_copy(update={"budget": budget}),
+            run,
+            script=[[CITES, CONCISE], [STEPS]],
+            classifier=classifier,
+        )
+        assert terminal.kind == "stopped"
+        assert "classifier call" in terminal.reason
+        cells = sum(c.cost_usd for c in FileLedger(run).case_results())
+        charged = sum(c.cost_usd for c in FileLedger(run).load_state().classifications)
+        assert cells + charged <= 0.30 + 1e-9
+
+    async def test_given_a_resumed_climb_when_routed_again_then_no_recorded_call_is_repeated(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = routed_climb(tmp_path, FailureRouting(classifier="fake"))
+        script = [[CITES, CONCISE], [STEPS]]
+        first = FakeClassifier({"c2": "train"}, cost_usd=0.05)
+        with pytest.raises(ClimbPaused):
+            await run_climb(climb, run, script=script, classifier=first, max_new_cells=12)
+        recorded = len(FileLedger(run).load_state().classifications)
+        second = FakeClassifier({"c2": "train"}, cost_usd=0.05)
+        await run_climb(climb, run, script=script, classifier=second)
+        calls = FileLedger(run).load_state().classifications
+        assert recorded > 0
+        assert len(first.asked) + len(second.asked) == len(calls)

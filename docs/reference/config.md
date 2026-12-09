@@ -105,6 +105,7 @@ The top-level keys.
 | `cell_estimate_usd` | number above 0 | required | what one cell is reserved at before any is measured |
 | `cell_ceiling_usd` | number above 0, or none | `none` | the most one cell may cost; none: what was reserved for it |
 | `proposer_estimate_usd` | number, at least 0 | `0` | what a proposer call is reserved at before one is measured |
+| `classifier_estimate_usd` | number, at least 0 | `0` | what a failure classifier call is reserved at before one is measured |
 | `baseline_cap_usd` | number above 0, or none | `none` | a cap on the base arm's own cells |
 | `rounds_cap_usd` | number above 0, or none | `none` | a cap on every proposer call and every other arm's cells |
 | `max_turns` | integer, at least 1, or none | `none` | passed to the target in `Limits`; the target enforces it or not |

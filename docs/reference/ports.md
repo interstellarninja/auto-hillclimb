@@ -61,7 +61,7 @@ Guide: [writing or swapping a proposer](../guides/proposer.md).
 
 | Method | Contract |
 |---|---|
-| `async classify(case_id: str, cells: Sequence[CaseResult]) -> FailureRoute or None` | asked only about failed cases the deterministic signals leave open, with every scored cell of the case; `None` is no opinion |
+| `async classify(case_id: str, cells: Sequence[CaseResult]) -> FailureRoute, Classification or None` | asked only about failed cases the deterministic signals leave open, with every scored cell of the case; `None` is no opinion. A classifier that calls a model returns a `Classification` (`route`, `usage`, `cost_usd`) so its cost is charged to the cap |
 
 ### Factories
 

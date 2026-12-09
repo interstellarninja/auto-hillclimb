@@ -18,6 +18,7 @@ from auto_hillclimb.core.ports import (
 )
 from auto_hillclimb.core.types import PROPOSER_KEY, Climb, Terminal
 from auto_hillclimb.engine.machine import ClimbMachine, case_groups
+from auto_hillclimb.engine.runner import classifier_key
 from auto_hillclimb.services.budget import BudgetGuard
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.sandbox import DirSandbox
@@ -69,14 +70,18 @@ async def run_workflow(
         cap_usd=climb.budget.cap_usd,
         cell_estimate_usd=climb.budget.cell_estimate_usd,
         proposer_estimate_usd=climb.budget.proposer_estimate_usd,
+        classifier_estimate_usd=climb.budget.classifier_estimate_usd,
         baseline_cap_usd=climb.budget.baseline_cap_usd,
         rounds_cap_usd=climb.budget.rounds_cap_usd,
     )
     if ledger.exists():
         for result in ledger.case_results():
             gate.restore(result.key, result.cost_usd)
-        for proposal in ledger.load_state().proposals:
+        state = ledger.load_state()
+        for proposal in state.proposals:
             gate.restore((PROPOSER_KEY, f"round-{proposal.round}", 0), proposal.cost_usd)
+        for call in state.classifications:
+            gate.restore(classifier_key(call.round, call.stage, call.case_id), call.cost_usd)
     machine = ClimbMachine(
         climb=climb,
         target=target,

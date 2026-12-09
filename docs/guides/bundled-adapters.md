@@ -181,7 +181,8 @@ The owner's own arms from a folder (`arms_path`), laid into the slots in round 1
 ## `fake` proposer and classifier
 
 The proposer follows a script per round (`rounds`); the classifier routes the cases its
-`routes` option names and has no opinion on the rest. Both call no model.
+`routes` option names and has no opinion on the rest, and with `cost_usd` reports that
+play-money cost for every call, as a model-backed classifier would. Both call no model.
 
 ## Shared pieces for adapter authors
 

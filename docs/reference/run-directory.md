@@ -59,6 +59,7 @@ The `Climb` model, every field: see [the declaration](config.md). `benchmark_has
 | `owner_refusals` | mapping of arm id to reason | arms the owner refused with `--refuse` |
 | `groups` | mapping of case id to group | with `group_key`: what the report and the race group by, written at declare |
 | `carry_over` | list | one result per carry-over model ([below](#statejson-carry_over)) |
+| `classifications` | list | one record per failure classifier call ([below](#statejson-classifications)) |
 | `terminal` | mapping or null | the terminal ([below](#statejson-terminal)); null while the climb can be resumed |
 
 ## state.json: proposals
@@ -126,6 +127,20 @@ The intervals and the p value are reported; they do not decide.
 | `winner_reward` | number or null | `<winner>@<label>`'s score |
 | `lead` | number or null | the difference |
 | `reason` | string | the bar it was read against, or why it was not measured |
+
+## state.json: classifications
+
+`ClassificationRecord`: one failure classifier call. Its presence stops a second call for the
+same case, round and stage; its cost is restored to the gate on resume.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `round` | integer | the round the routing came before (the last round at finalise) |
+| `stage` | `propose`, `finalise` | when the routing ran |
+| `case_id` | string | the case asked about |
+| `route` | `harness`, `context`, `case_defect`, `train`, or null | what the classifier said; null: no opinion |
+| `cost_usd` | number | what the call was charged |
+| `error` | string or null | why the call failed or could not be priced; it was then charged its reservation |
 
 ## state.json: terminal
 

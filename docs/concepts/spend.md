@@ -1,8 +1,8 @@
 # Spend
 
-One guard holds the cap. Before a cell or a proposer call starts, the guard reserves what it is
-expected to cost; if the cap cannot cover that, the call is not started and the climb ends
-`stopped`. After the call, the reservation is replaced by the true cost. Nothing in the
+One guard holds the cap. Before a cell, a proposer call or a classifier call starts, the guard
+reserves what it is expected to cost; if the cap cannot cover that, the call is not started and
+the climb ends `stopped`. After the call, the reservation is replaced by the true cost. Nothing in the
 protocol can raise the cap.
 
 Code: `services/budget.py` (`BudgetGuard`), the choke point `engine/runner.py` (`Runner`),
@@ -40,6 +40,9 @@ cap together.
 \end{cases}
 ```
 
+A failure classifier call is rated the same way on its own measurements, else
+`classifier_estimate_usd` (default 0).
+
 The dearest measured rate is used on purpose: the cap is safe against the expensive cases,
 not the average ones.
 
@@ -49,7 +52,7 @@ share:
 | Phase | Keys in it | Cap |
 |---|---|---|
 | `baseline` | cells of the arms `base` and `base-repeat` (their held-out cells at finalise too) | `budget.baseline_cap_usd` |
-| `rounds` | every proposer call and every other arm's cells (controls, candidates, carry-over arms) | `budget.rounds_cap_usd` |
+| `rounds` | every proposer and classifier call and every other arm's cells (controls, candidates, carry-over arms) | `budget.rounds_cap_usd` |
 
 ## What a cell is charged
 
@@ -96,10 +99,20 @@ The reservation is passed to it as the brief's `max_cost_usd` (none when the res
 0). A proposer that raises is charged its reservation; its row is `crashed`, and the round has
 no arms.
 
+## The classifier call
+
+A failure classifier is asked through the same gate, under the key
+`(classifier, <stage>-<round>:<case>, 0)`. It returns a route, or a `Classification` with the
+call's usage or cost; a route alone is charged nothing. A classifier that raises, or whose
+usage names a model with no price, is charged its reservation. Each call is a record in
+`state.json` (`classifications`); a call that takes the spend past the cap ends the climb
+`stopped`.
+
 ## The cap across resumes
 
 The guard lives in one process. When a climb resumes, the guard is rebuilt from the records:
-every cell in `cases.jsonl` and every proposal in `state.json` is counted again with its cost,
+every cell in `cases.jsonl`, every proposal and every classifier call in `state.json` is counted
+again with its cost,
 and each becomes a measured rate. So one cap holds for the whole climb, however many runs it
 takes. A cell that was in flight when a process died is not in the records: what it spent is
 not counted, and it runs again.
