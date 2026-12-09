@@ -48,7 +48,13 @@ from auto_hillclimb.core.ports import (
     TargetAdapter,
 )
 from auto_hillclimb.core.reward import Reward, get_reward
-from auto_hillclimb.core.routing import rollout_records, route_failures, undecided
+from auto_hillclimb.core.routing import (
+    render_slices,
+    rollout_records,
+    route_failures,
+    slice_failures,
+    undecided,
+)
 from auto_hillclimb.core.splits import check_split
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.thresholds import held_out_verdict
@@ -158,6 +164,8 @@ class ClimbMachine:
         self._variants: dict[str, Variant] = {}
         #: Every arm this process built, with its round: what `_abandon` may have to record.
         self._built: dict[str, tuple[Arm, int]] = {}
+        #: Feedback notes for the next proposer call (``slices.md``), set by `_route`.
+        self._notes: dict[str, str] = {}
 
     async def run(self) -> Terminal:
         """Run the climb to its terminal, or return the terminal it already has. Raises
@@ -468,6 +476,14 @@ class ClimbMachine:
                 if said is not None:
                     classified[case_id] = said
         routed = route_failures(cells, routing, classified)
+        if stage == "propose" and routing.slice_by:
+            metadata = {
+                case.id: case.metadata
+                for split in ("cheap", "full", "held_out")
+                for case in self._benchmark.cases(split)
+            }
+            slices = slice_failures(routed, cells, metadata, routing.slice_by)
+            self._notes = {"slices.md": render_slices(slices)} if slices else {}
         for case in routed:
             if case.route != "harness":
                 self._ledger.queue(QueueEntry(**case.model_dump(), round=round, stage=stage))
@@ -652,6 +668,7 @@ class ClimbMachine:
             slots = tuple(f"a{i}" for i in range(1, plan.arms + 1))
             held_out = {case.id for case in self._cases("held_out")}
             shown = [r for r in self._ledger.case_results() if r.case_id not in held_out]
+            self._notes = {}
             if self._climb.failure_routing is not None:
                 away = await self._route(shown, plan.round, "propose")
                 shown = [r for r in shown if r.case_id not in away]
@@ -678,6 +695,7 @@ class ClimbMachine:
                 [row for row in self._ledger.rows() if row.stage != "finalise"],
                 shown,
                 earlier,
+                self._notes,
             )
             session: Path | None = None
             try:

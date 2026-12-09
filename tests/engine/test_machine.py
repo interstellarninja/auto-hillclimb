@@ -27,6 +27,7 @@ from auto_hillclimb.core.types import (
     CaseScore,
     CellKey,
     Climb,
+    FailureRouting,
     LedgerRow,
     Limits,
     ProposalRecord,
@@ -1389,3 +1390,29 @@ class TestThresholdsInTheClimb:
         )
         terminal = await run_climb(climb, tmp_path / "run", script=[[CITES]])
         assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+
+
+class TestSlicesInTheWorkingCopy:
+    async def test_given_slice_by_when_proposed_then_the_working_copy_holds_slices(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={
+                "failure_routing": FailureRouting(
+                    slice_by=("family",), levers={"cites": "wording", "steps": "structure"}
+                )
+            }
+        )
+        meta: dict[str, dict[str, JsonValue]] = {
+            "c1": {"family": "terms"},
+            "c2": {"family": "dates"},
+            "c3": {"family": "dates"},
+        }
+        proposer = SpyProposer(script=[[CITES]])
+        await run_climb(
+            climb,
+            tmp_path / "run",
+            proposer=proposer,
+            benchmark=_MetadataBenchmark(cases_path(climb), meta),
+        )
+        assert "feedback/slices.md" in proposer.seen[0]

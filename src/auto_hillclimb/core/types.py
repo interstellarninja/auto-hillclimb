@@ -39,10 +39,12 @@ __all__ = [
     "Environment",
     "FailureRoute",
     "FailureRouting",
+    "FailureSlice",
     "FileChange",
     "Goal",
     "LateOutcome",
     "LedgerRow",
+    "Lever",
     "Limits",
     "Manifest",
     "Pool",
@@ -216,6 +218,12 @@ RouteSignal = Literal[
 ]
 
 
+#: What an arm changes to close a failure the harness can fix: the wording of a prompt, a
+#: tool's description, a schema (an output model, a tool's arguments), the structure (code,
+#: the order of steps, a graph's nodes) or a setting.
+Lever = Literal["wording", "tool_description", "schema", "structure", "config"]
+
+
 class FailureRouting(Frozen):
     """How a climb routes its failed cases before each proposer call (`core.routing`)."""
 
@@ -238,6 +246,12 @@ class FailureRouting(Frozen):
     #: about the cases no deterministic signal decided.
     classifier: str | None = None
     classifier_options: dict[str, JsonValue] = Field(default_factory=dict)
+    #: Case metadata keys the cases routed to ``harness`` are grouped by before each proposer
+    #: call: ``feedback/slices.md`` in the working copy says where the misses fall.
+    slice_by: tuple[str, ...] = ()
+    #: Criterion id (or ``gate:<name>``) to the lever that moves it (`Lever`): each case routed
+    #: to ``harness`` names the levers of its failed criteria.
+    levers: dict[str, Lever] = Field(default_factory=dict)
 
 
 class RoutedCase(Frozen):
@@ -252,6 +266,22 @@ class RoutedCase(Frozen):
     arms: tuple[str, ...]
     failed_cells: int
     cells: int
+    #: The levers declared for its failed criteria (`FailureRouting.levers`), when it is
+    #: routed to ``harness``.
+    levers: tuple[Lever, ...] = ()
+
+
+class FailureSlice(Frozen):
+    """The failed cases routed to ``harness`` that share one value of a case key."""
+
+    key: str
+    value: str
+    failed: tuple[str, ...]
+    #: How many scored cases have this value, failed or not.
+    cases: int
+    #: Its failed cases as a share of every failed case routed to ``harness``.
+    share: float
+    levers: tuple[Lever, ...] = ()
 
 
 class QueueEntry(RoutedCase):

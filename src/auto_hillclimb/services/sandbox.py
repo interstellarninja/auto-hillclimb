@@ -6,6 +6,8 @@
     <tmp>/ledger/cases.jsonl         read-only: their per-case results
     <tmp>/feedback/<run>.md          read-only: per scored run, the criteria not passed and
                                      the judge's reason for each
+    <tmp>/feedback/slices.md         read-only: where the misses an arm can fix fall, by case
+                                     key, with their levers (`FailureRouting.slice_by`)
     <tmp>/traces/<run>.jsonl         read-only: that run's trace, with long text cut
     <tmp>/reference/...              read-only: the files the surface names as reference
     <tmp>/attempts/<arm>.diff        read-only: the diff of each earlier arm of the climb
@@ -180,6 +182,7 @@ class DirSandbox:
         rows: Sequence[LedgerRow],
         results: Sequence[CaseResult],
         attempts: Sequence[Arm] = (),
+        notes: Mapping[str, str] | None = None,
     ) -> Workcopy:
         snapshot = surface_files(base, surface)
         every, _, _ = _scan(base)
@@ -209,6 +212,10 @@ class DirSandbox:
             trace = trimmed_trace(Path(result.trace_path)) if result.trace_path else None
             if trace is not None:
                 (traces / f"{_stem(result)}.jsonl").write_text(trace, "utf-8")
+        for name, text in (notes or {}).items():
+            if "/" in name or name.startswith("."):
+                raise SandboxError(f"a feedback note is one file name, not {name!r}")
+            (feedback / name).write_text(text, "utf-8")
         for rel, text in reference.items():
             target = root / REFERENCE_DIR / rel
             target.parent.mkdir(parents=True, exist_ok=True)

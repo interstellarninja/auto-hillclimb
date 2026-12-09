@@ -32,10 +32,19 @@ from auto_hillclimb.core.types import (
     CellKey,
     FailureRoute,
     FailureRouting,
+    FailureSlice,
+    Lever,
     RoutedCase,
 )
 
-__all__ = ["failed", "rollout_records", "route_failures", "undecided"]
+__all__ = [
+    "failed",
+    "render_slices",
+    "rollout_records",
+    "route_failures",
+    "slice_failures",
+    "undecided",
+]
 
 _EPSILON = 1e-9
 
@@ -91,11 +100,13 @@ def _route(
                 "arms": arms,
                 "failed_cells": len(bad),
                 "cells": len(cells),
+                "levers": levers if route == "harness" else (),
             }
         )
 
     # A criterion declared as harness (a summary such as ``task``) neither routes nor blocks.
     names = sorted({n for c in bad for n in _signature(c)})
+    levers = tuple(sorted({routing.levers[n] for n in names if n in routing.levers}))
     weighed = [n for n in names if routing.criteria.get(n) != "harness"]
     mapped = {routing.criteria.get(n) for n in weighed}
     if weighed and len(mapped) == 1 and (route := next(iter(mapped))) is not None:
@@ -201,3 +212,64 @@ def rollout_records(
             }
         )
     return records
+
+
+def _values(raw: JsonValue) -> list[str]:
+    values = raw if isinstance(raw, list) else [raw]
+    return [str(v) for v in values if isinstance(v, str | int | float | bool) and str(v)]
+
+
+def slice_failures(
+    routed: Sequence[RoutedCase],
+    cells: Sequence[CaseResult],
+    metadata: Mapping[str, Mapping[str, JsonValue]],
+    slice_by: Sequence[str],
+) -> tuple[FailureSlice, ...]:
+    """The cases routed to ``harness``, grouped by each key of ``slice_by`` in their metadata:
+    largest share of the misses first, then by key and value. A case without the key is in
+    no slice of it."""
+    harness = {r.case_id: r for r in routed if r.route == "harness"}
+    if not harness:
+        return ()
+    scored = {c.case_id for c in cells if c.status == "scored"}
+    out: list[FailureSlice] = []
+    for key in slice_by:
+        members: dict[str, set[str]] = {}
+        for case_id in scored:
+            for value in _values(metadata.get(case_id, {}).get(key)):
+                members.setdefault(value, set()).add(case_id)
+        for value, cases in members.items():
+            failed = tuple(sorted(cases & harness.keys()))
+            if not failed:
+                continue
+            levers: set[Lever] = {lever for c in failed for lever in harness[c].levers}
+            out.append(
+                FailureSlice(
+                    key=key,
+                    value=value,
+                    failed=failed,
+                    cases=len(cases),
+                    share=len(failed) / len(harness),
+                    levers=tuple(sorted(levers)),
+                )
+            )
+    return tuple(sorted(out, key=lambda s: (-s.share, slice_by.index(s.key), s.value)))
+
+
+def render_slices(slices: Sequence[FailureSlice]) -> str:
+    """``feedback/slices.md``: one line per slice."""
+    total = len({c for s in slices for c in s.failed})
+    lines = [
+        "# Where the misses an arm can fix fall",
+        "",
+        f"{total} failed cases. Each line: a case key and value, the failed cases with it, and "
+        "the levers their failed criteria are declared to move.",
+        "",
+    ]
+    for s in slices:
+        levers = f". Levers: {', '.join(s.levers)}" if s.levers else ""
+        lines.append(
+            f"- {s.key} = {s.value}: {len(s.failed)} of {s.cases} cases failed "
+            f"({s.share:.0%} of the misses): {', '.join(s.failed)}{levers}"
+        )
+    return "\n".join(lines) + "\n"

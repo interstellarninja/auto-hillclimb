@@ -208,8 +208,10 @@ class Sandbox(Protocol):
         rows: Sequence[LedgerRow],
         results: Sequence[CaseResult],
         attempts: Sequence[Arm] = (),
+        notes: Mapping[str, str] | None = None,
     ) -> Workcopy:
-        """``attempts``: earlier arms of the climb, whose diffs the proposer may read."""
+        """``attempts``: earlier arms of the climb, whose diffs the proposer may read.
+        ``notes``: file name to text, written read-only under ``feedback/``."""
         ...
 
     def collect(self, workcopy: Workcopy, parent: Arm, ids: Mapping[str, str]) -> Sequence[Arm]:

@@ -1,13 +1,22 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import ClassVar
 
-from auto_hillclimb.core.routing import rollout_records, route_failures
+from pydantic import JsonValue
+
+from auto_hillclimb.core.routing import (
+    render_slices,
+    rollout_records,
+    route_failures,
+    slice_failures,
+)
 from auto_hillclimb.core.types import (
     CaseResult,
     CaseStatus,
     CriterionResult,
     FailureRouting,
+    FailureSlice,
     RoutedCase,
 )
 
@@ -199,3 +208,80 @@ class TestRolloutRecords:
                 },
             }
         ]
+
+
+class TestSlices:
+    """The cases an arm can fix, grouped by declared case keys, each with its levers."""
+
+    ROUTING = FailureRouting(
+        slice_by=("family", "sector"),
+        levers={"judge": "wording", "tool": "tool_description"},
+    )
+    META: ClassVar[dict[str, dict[str, JsonValue]]] = {
+        "c1": {"family": "ltv", "sector": "farm"},
+        "c2": {"family": "ltv", "sector": "retail"},
+        "c3": {"family": "obligor", "sector": "farm"},
+        "c4": {"family": "obligor", "sector": "retail"},
+    }
+
+    def cells(self) -> list[CaseResult]:
+        return [
+            cell("base", "c1", failed=("judge", "task")),
+            cell("r1-a1", "c1"),
+            cell("base", "c2", failed=("tool", "task")),
+            cell("r1-a1", "c2"),
+            cell("base", "c3", failed=("judge", "task")),
+            cell("r1-a1", "c3"),
+            cell("base", "c4"),
+            cell("r1-a1", "c4"),
+        ]
+
+    def test_given_failed_cases_when_routed_then_each_harness_case_names_its_levers(
+        self,
+    ) -> None:
+        routed = {r.case_id: r.levers for r in route_failures(self.cells(), self.ROUTING)}
+        assert routed == {"c1": ("wording",), "c2": ("tool_description",), "c3": ("wording",)}
+
+    def test_given_harness_cases_when_sliced_then_the_largest_share_of_misses_comes_first(
+        self,
+    ) -> None:
+        routed = route_failures(self.cells(), self.ROUTING)
+        slices = slice_failures(routed, self.cells(), self.META, self.ROUTING.slice_by)
+        assert slices[:3] == (
+            FailureSlice(
+                key="family",
+                value="ltv",
+                failed=("c1", "c2"),
+                cases=2,
+                share=2 / 3,
+                levers=("tool_description", "wording"),
+            ),
+            FailureSlice(
+                key="sector",
+                value="farm",
+                failed=("c1", "c3"),
+                cases=2,
+                share=2 / 3,
+                levers=("wording",),
+            ),
+            FailureSlice(
+                key="family",
+                value="obligor",
+                failed=("c3",),
+                cases=2,
+                share=1 / 3,
+                levers=("wording",),
+            ),
+        )
+
+    def test_given_slices_when_rendered_then_each_is_one_line_with_its_levers(self) -> None:
+        routed = route_failures(self.cells(), self.ROUTING)
+        text = render_slices(slice_failures(routed, self.cells(), self.META, ("family",)))
+        assert text == (
+            "# Where the misses an arm can fix fall\n\n"
+            "3 failed cases. Each line: a case key and value, the failed cases with it, and "
+            "the levers their failed criteria are declared to move.\n\n"
+            "- family = ltv: 2 of 2 cases failed (67% of the misses): c1, c2. "
+            "Levers: tool_description, wording\n"
+            "- family = obligor: 1 of 2 cases failed (33% of the misses): c3. Levers: wording\n"
+        )
