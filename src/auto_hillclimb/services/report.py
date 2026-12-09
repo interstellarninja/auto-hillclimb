@@ -138,6 +138,14 @@ def render_report(
         f"noise      {_number(state.noise_floor)}   (case-by-case, base vs base-repeat)"
         if climb.noise_reading == "repeat"
         else "noise      not measured   (the base arm was scored once; no arm can be selected)",
+        *(
+            [
+                f"verifier   {climb.verifier}   (the keep rule adds "
+                f"{climb.verifier_margin():.4f} to the noise reading and the minimum effect)"
+            ]
+            if climb.verifier
+            else []
+        ),
         f"spend      ${agent + judge + proposer:.4f} of ${climb.budget.cap_usd:.2f}"
         f"   (agent ${agent:.4f}, judge ${judge:.4f}, proposer ${proposer:.4f})",
         *(

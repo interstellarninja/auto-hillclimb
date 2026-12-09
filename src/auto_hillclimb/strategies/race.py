@@ -3,7 +3,8 @@
     base ─┬─ control (no change)
           ├─ arm A
           └─ arm B        winner = best arm whose lead over base exceeds the noise reading
-                                   and is at least the declared minimum effect, else none
+                                   and is at least the declared minimum effect, else none;
+                                   each bar raised by the verifier's margin
 
 A candidate is eligible when every one of its cells was scored, no hard gate failed and, when
 the climb groups its cases, no group scores below the base's on that group. Ties
@@ -45,9 +46,12 @@ class RaceStrategy:
         seed: int = 0,
         aggregate: Aggregate = "mean",
         groups: Mapping[str, str] | None = None,
+        margin: float = 0.0,
     ) -> None:
         """``groups``: case id to group; an arm that scores below the base on a group the two
-        share is not eligible."""
+        share is not eligible. ``margin``: what the verifier's class adds to the noise reading
+        and to the minimum effect (`Climb.verifier_margin`)."""
+        self._margin = margin
         self._aggregate: Aggregate = aggregate
         self._groups = dict(groups or {})
         self._arms_per_round = arms_per_round
@@ -88,12 +92,15 @@ class RaceStrategy:
                 and not self._comparison_only(s.arm_id)
                 and s.lead is not None
                 and noise_floor is not None
-                and s.lead > noise_floor
-                and s.lead >= self._min_effect
+                and s.lead > noise_floor + self._margin
+                and s.lead >= self._min_effect + self._margin
             ),
             key=lambda s: (-(s.lead or 0.0), cost[s.arm_id], s.arm_id),
         )
         round_number = attempts[0].round if attempts else 0
+        raised = (
+            f", each raised by the verifier margin {self._margin:.4f}" if self._margin > 0 else ""
+        )
         if noise_floor is None:
             return Selection(
                 round=round_number,
@@ -101,6 +108,7 @@ class RaceStrategy:
                 winner_id=None,
                 noise_floor=None,
                 min_effect=self._min_effect,
+                verifier_margin=self._margin,
                 standings=standings,
                 reason=(
                     "the noise reading was not measured (the base arm was scored once), so no "
@@ -114,10 +122,12 @@ class RaceStrategy:
                 winner_id=None,
                 noise_floor=noise_floor,
                 min_effect=self._min_effect,
+                verifier_margin=self._margin,
                 standings=standings,
                 reason=(
                     f"no arm leads {pool.base_id} by more than the noise reading "
                     f"{noise_floor:.4f} and by at least the minimum effect {self._min_effect:.4f}"
+                    f"{raised}"
                 ),
             )
         winner = leaders[0]
@@ -127,11 +137,12 @@ class RaceStrategy:
             winner_id=winner.arm_id,
             noise_floor=noise_floor,
             min_effect=self._min_effect,
+            verifier_margin=self._margin,
             standings=standings,
             reason=(
                 f"{winner.arm_id} leads {pool.base_id} by {winner.lead:+.4f}, more than the "
                 f"noise reading {noise_floor:.4f} and at least the minimum effect "
-                f"{self._min_effect:.4f}"
+                f"{self._min_effect:.4f}{raised}"
             ),
         )
 

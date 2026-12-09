@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from auto_hillclimb.core.types import (
+    DEFAULT_VERIFIER_MARGINS,
     Arm,
     Binds,
     CaseResult,
@@ -76,6 +77,7 @@ class TestClimb:
         assert (body.pop("aggregate"), body.pop("group_key")) == ("mean", None)
         assert (body.pop("max_inconclusive_share"), body.pop("binds")) == (0.05, None)
         assert body.pop("quarantine") == {}
+        assert (body.pop("verifier"), body.pop("verifier_margins")) == (None, {})
         earlier = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
         assert climb.fingerprint() == earlier
 
@@ -101,8 +103,10 @@ class TestClimb:
             climb.model_copy(update={"max_inconclusive_share": 0.0}).fingerprint(),
             climb.model_copy(update={"binds": Binds(fact="budget_reached")}).fingerprint(),
             climb.model_copy(update={"quarantine": {"c3": "a defect"}}).fingerprint(),
+            climb.model_copy(update={"verifier": "test"}).fingerprint(),
+            climb.model_copy(update={"verifier_margins": {"test": 0.01}}).fingerprint(),
         }
-        assert len(fingerprints) == 13
+        assert len(fingerprints) == 15
 
     def test_given_a_declared_climb_when_a_field_is_assigned_then_it_is_refused(
         self, tmp_path: Path
@@ -110,6 +114,39 @@ class TestClimb:
         climb = make_climb(tmp_path)
         with pytest.raises(ValidationError):
             climb.reward_id = "other"  # type: ignore[misc]
+
+
+class TestVerifierMargin:
+    def test_given_no_declared_verifier_when_asked_for_its_margin_then_it_is_zero(
+        self, tmp_path: Path
+    ) -> None:
+        assert make_climb(tmp_path).verifier_margin() == 0.0
+
+    def test_given_each_verifier_class_when_asked_for_its_margin_then_the_default_is_given(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path)
+        assert {
+            name: climb.model_copy(update={"verifier": name}).verifier_margin()
+            for name in DEFAULT_VERIFIER_MARGINS
+        } == {
+            "test": 0.0,
+            "code_check": 0.0,
+            "judge_calibrated_blind": 0.02,
+            "judge_calibrated_unblind": 0.05,
+            "judge_uncalibrated": 0.1,
+        }
+
+    def test_given_a_declared_margin_for_the_class_when_asked_then_it_overrides_the_default(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(
+            update={
+                "verifier": "judge_uncalibrated",
+                "verifier_margins": {"judge_uncalibrated": 0.2, "test": 0.5},
+            }
+        )
+        assert climb.verifier_margin() == 0.2
 
 
 class TestArmFingerprint:

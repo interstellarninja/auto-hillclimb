@@ -16,6 +16,9 @@ What differs between the two rules:
                     current:  it is left out, up to the climb's `max_inconclusive_share`
     held-out        recorded: the round's selection is the winner
                     current:  the selection wins only when it beats the base on the held-out set
+    verifier        recorded: the margin of the class the climb declared, if any
+                    current:  the same, or, for a climb that declared none, the margin of the
+                              class the replay is told the reward was verified by
 
 A cell recorded before `inconclusive` existed is read as inconclusive when it crashed with its
 agent cost measured and no criteria: under the runner of that time, only an error raised while
@@ -52,6 +55,7 @@ from auto_hillclimb.core.types import (
     LedgerRow,
     Pool,
     Terminal,
+    VerifierClass,
 )
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.strategies.race import RaceStrategy
@@ -79,6 +83,9 @@ class RoundVerdict(_Frozen):
 
 class ReplayVerdict(_Frozen):
     rule: Rule
+    #: The verifier class the rule read the climb with, and the margin it added.
+    verifier: VerifierClass | None = None
+    verifier_margin: float = 0.0
     noise_floor: float | None
     #: Cases of the noise reading whose scores differ between the base and its repeat.
     noise_cases: tuple[str, ...] = ()
@@ -138,8 +145,11 @@ class _Replayer:
         cells: Sequence[CaseResult],
         rows: Sequence[LedgerRow],
         rule: Rule,
+        verifier: VerifierClass | None = None,
     ) -> None:
         self._climb = climb
+        self._verifier = climb.verifier or (verifier if rule == "current" else None)
+        self._margin = climb.verifier_margin(self._verifier)
         self._state = state
         self._rule: Rule = rule
         self._cells = [_upgrade(c) for c in cells] if rule == "current" else list(cells)
@@ -227,6 +237,7 @@ class _Replayer:
             comparison_slots=climb.comparison_slots,
             aggregate=climb.aggregate,
             groups=state.groups or None,
+            margin=self._margin,
         )
         base_arm = Arm(id=BASE_ARM_ID, kind="base", fingerprint="")
         pool = Pool(base_id=BASE_ARM_ID, arms=(base_arm,), attempts=(baseline[BASE_ARM_ID],))
@@ -324,6 +335,8 @@ class _Replayer:
     ) -> ReplayVerdict:
         return ReplayVerdict(
             rule=self._rule,
+            verifier=self._verifier,
+            verifier_margin=self._margin,
             noise_floor=floor,
             noise_cases=differ,
             noise_shared=shared,
@@ -334,8 +347,9 @@ class _Replayer:
         )
 
 
-def replay_run(run_dir: Path) -> Replay:
-    """Both rules' decisions for the climb recorded in ``run_dir``."""
+def replay_run(run_dir: Path, verifier: VerifierClass | None = None) -> Replay:
+    """Both rules' decisions for the climb recorded in ``run_dir``. ``verifier``: how its
+    reward was verified, for a climb that declared none; the current rule reads it so."""
     ledger = FileLedger(run_dir)
     climb, state = ledger.load_climb(), ledger.load_state()
     cells, rows = ledger.case_results(), ledger.rows()
@@ -345,7 +359,7 @@ def replay_run(run_dir: Path) -> Replay:
         recorded_noise_floor=state.noise_floor,
         estimated_usd=round(sum(c.cost_usd for c in cells if c.cost_estimated), 6),
         old=_Replayer(climb, state, cells, rows, "recorded").verdict(),
-        new=_Replayer(climb, state, cells, rows, "current").verdict(),
+        new=_Replayer(climb, state, cells, rows, "current", verifier).verdict(),
     )
 
 
@@ -378,6 +392,8 @@ def render_replay(replay: Replay) -> str:
     ]
     for verdict in (replay.old, replay.new):
         lines += ["", f"{verdict.rule} rule", f"  noise      {_floor(verdict)}"]
+        if verdict.verifier is not None:
+            lines.append(f"  verifier   {verdict.verifier} (margin {verdict.verifier_margin:.4f})")
         if verdict.noise_cases:
             lines.append(f"             cases that differ: {', '.join(verdict.noise_cases)}")
         if verdict.inconclusive:

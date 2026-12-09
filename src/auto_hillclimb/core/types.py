@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 __all__ = [
     "BASE_ARM_ID",
     "BASE_REPEAT_ARM_ID",
+    "DEFAULT_VERIFIER_MARGINS",
     "PROPOSER_KEY",
     "Arm",
     "ArmKind",
@@ -53,6 +54,7 @@ __all__ = [
     "UsageRow",
     "Variant",
     "Verdict",
+    "VerifierClass",
     "Workcopy",
     "arm_fingerprint",
 ]
@@ -74,6 +76,26 @@ Stage = Literal["baseline", "propose", "check", "build", "cheap", "full", "final
 RowKind = Literal["base", "control", "candidate", "proposer"]
 TerminalKind = Literal["reported", "stopped", "failed"]
 UsageRole = Literal["agent", "judge", "proposer"]
+
+#: How a climb's reward is verified, strongest first: a task's own tests, a deterministic
+#: check written for the case, a judge calibrated against labels its author did not see while
+#: writing the cases, one calibrated against labels written with the cases, an uncalibrated one.
+VerifierClass = Literal[
+    "test",
+    "code_check",
+    "judge_calibrated_blind",
+    "judge_calibrated_unblind",
+    "judge_uncalibrated",
+]
+#: What a lead must add, by verifier class, to both the noise reading and the minimum effect: a
+#: weaker verifier can be pleased by an arm without the task being done better.
+DEFAULT_VERIFIER_MARGINS: dict[VerifierClass, float] = {
+    "test": 0.0,
+    "code_check": 0.0,
+    "judge_calibrated_blind": 0.02,
+    "judge_calibrated_unblind": 0.05,
+    "judge_uncalibrated": 0.10,
+}
 
 #: (arm id, case id, trial): the key of one evaluation cell and of its spend reservation.
 CellKey = tuple[str, str, int]
@@ -182,6 +204,8 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("max_inconclusive_share", 0.05),
     ("binds", None),
     ("quarantine", {}),
+    ("verifier", None),
+    ("verifier_margins", {}),
 )
 
 
@@ -239,6 +263,14 @@ class Climb(Frozen):
     #: is run on is then a new one (`case_set_hash`); a quarantine added to a running climb
     #: is a changed declaration and is refused.
     quarantine: dict[str, Annotated[str, Field(min_length=1)]] = Field(default_factory=dict)
+    #: How the reward is verified (`VerifierClass`). Declared, the keep rule adds the class's
+    #: margin to the noise reading and to the minimum effect a winner must clear. None: not
+    #: declared, and no margin is added.
+    verifier: VerifierClass | None = None
+    #: Margins by verifier class that replace the defaults (`DEFAULT_VERIFIER_MARGINS`).
+    verifier_margins: dict[VerifierClass, Annotated[float, Field(ge=0.0, le=1.0)]] = Field(
+        default_factory=dict
+    )
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True
@@ -257,6 +289,14 @@ class Climb(Frozen):
             return benchmark_hash
         body = json.dumps([benchmark_hash, sorted(self.quarantine)])
         return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+    def verifier_margin(self, verifier: VerifierClass | None = None) -> float:
+        """The margin the keep rule adds for this climb's verifier, or for ``verifier`` when
+        the climb declares none; zero when neither is known."""
+        name = self.verifier or verifier
+        if name is None:
+            return 0.0
+        return self.verifier_margins.get(name, DEFAULT_VERIFIER_MARGINS[name])
 
     def fingerprint(self) -> str:
         body = self.model_dump(mode="json")
@@ -525,6 +565,8 @@ class Selection(Frozen):
     #: None: the climb did not measure it (`Climb.noise_reading` is ``none``).
     noise_floor: float | None
     min_effect: float = 0.0
+    #: What the verifier's class added to both the noise reading and the minimum effect.
+    verifier_margin: float = 0.0
     standings: tuple[ArmStanding, ...] = ()
     reason: str = ""
 

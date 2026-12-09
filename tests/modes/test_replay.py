@@ -218,6 +218,47 @@ class TestReplayUnfinished:
         assert replay.reproduces_record
 
 
+class TestReplayVerifierStrength:
+    def test_given_a_one_case_lead_and_a_judge_calibrated_unblind_when_replayed_then_none_wins(
+        self, tmp_path: Path
+    ) -> None:
+        run = one_case_winner(tmp_path, repeat_fails="c1")
+        replay = replay_run(run, verifier="judge_calibrated_unblind")
+        assert (replay.old.noise_floor, replay.new.noise_floor) == (0.0, 0.0)
+        assert (replay.old.verifier_margin, replay.new.verifier_margin) == (0.0, 0.05)
+        assert replay.new.verifier == "judge_calibrated_unblind"
+        assert [r.winner_id for r in replay.old.rounds] == ["r1-a1"]
+        assert [r.winner_id for r in replay.new.rounds] == [None]
+        assert replay.changed
+
+    def test_given_a_declared_verifier_when_replayed_with_another_then_the_declared_one_holds(
+        self, tmp_path: Path
+    ) -> None:
+        results = [
+            *cells("base", failing=(("c1", 0),)),
+            *cells("base-repeat", failing=(("c1", 0),)),
+            *cells("r1-a1"),
+        ]
+        rows = [
+            row("base", "baseline", 0),
+            row("base-repeat", "baseline", 0),
+            row("r1-a1", "full", 1, selected=True),
+        ]
+        climb = pass_hat_k(tmp_path, verifier="test")
+        run = write_run(tmp_path / "run", climb, results, rows, WON, 0.0)
+        replay = replay_run(run, verifier="judge_uncalibrated")
+        assert (replay.new.verifier, replay.new.verifier_margin) == ("test", 0.0)
+        assert replay.new.terminal == WON
+
+    def test_given_the_command_with_a_verifier_when_replayed_then_the_margin_is_printed(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run = one_case_winner(tmp_path, repeat_fails="c1")
+        assert main(["replay", "--verifier", "judge_calibrated_unblind", str(run)]) == 0
+        out = capsys.readouterr().out
+        assert "  verifier   judge_calibrated_unblind (margin 0.0500)" in out.splitlines()
+
+
 class TestReplayCommand:
     def test_given_a_run_directory_when_replayed_then_both_rules_are_printed(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]

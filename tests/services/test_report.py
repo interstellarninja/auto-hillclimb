@@ -131,6 +131,19 @@ class TestReport:
         ]
         assert [line.split()[0] for line in lines[8:11]] == ["base", "r1-proposer", "r1-a1"]
 
+    async def test_given_a_declared_verifier_when_reported_then_its_class_and_margin_are_shown(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"verifier": "judge_calibrated_unblind"}
+        )
+        await run_climb(climb, run, script=[[CITES]])
+        assert report_run(run).splitlines()[5] == (
+            "verifier   judge_calibrated_unblind   (the keep rule adds 0.0500 to the noise "
+            "reading and the minimum effect)"
+        )
+
     async def test_given_a_quarantined_case_when_reported_then_the_case_set_and_reason_are_shown(
         self, tmp_path: Path
     ) -> None:

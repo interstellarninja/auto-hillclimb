@@ -110,6 +110,11 @@ interrupted climb and an uninterrupted one write the same ledger.
   `quarantine: {case_id: reason}` keeps it from being staged, scored or shown, and the climb
   is run on a new case set (`Climb.case_set_hash`, in the report). Added to a climb already
   running, it is a changed declaration and is refused.
+- A climb may say how its reward is verified (`verifier`: `test`, `code_check`,
+  `judge_calibrated_blind`, `judge_calibrated_unblind`, `judge_uncalibrated`). The keep rule
+  then adds the class's margin to both the noise reading and the minimum effect a winner must
+  clear (defaults 0, 0, 0.02, 0.05, 0.10; `verifier_margins` overrides them). Undeclared, no
+  margin is added. `replay --verifier CLASS` reads an old climb as if it had declared one.
 - A target may check the built base arm once before any cell (`core/ports.Preflight`:
   `async def preflight(variant)`), for what would fail every cell: a setting its model
   refuses, a reader that is not installed. A `TargetError` there fails the climb at no spend.

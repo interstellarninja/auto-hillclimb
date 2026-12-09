@@ -105,6 +105,31 @@ class TestRaceWithoutANoiseReading:
         ]
 
 
+class TestRaceVerifierMargin:
+    def test_given_a_lead_clearing_both_bars_only_without_the_margin_when_selected_then_none_wins(
+        self,
+    ) -> None:
+        strategy = RaceStrategy(arms_per_round=3, min_effect=0.1, margin=0.05, resamples=200)
+        selection = strategy.select(pool("r1-a1"), (attempt("r1-a1", (3, 2)),), 0.0)
+        assert selection.winner_id is None
+        assert selection.verifier_margin == 0.05
+        assert selection.reason == (
+            "no arm leads base by more than the noise reading 0.0000 and by at least the "
+            "minimum effect 0.1000, each raised by the verifier margin 0.0500"
+        )
+
+    def test_given_a_lead_clearing_both_bars_with_the_margin_when_selected_then_it_wins(
+        self,
+    ) -> None:
+        strategy = RaceStrategy(arms_per_round=3, min_effect=0.1, margin=0.05, resamples=200)
+        selection = strategy.select(pool("r1-a1"), (attempt("r1-a1", (4, 2)),), 0.0)
+        assert selection.winner_id == "r1-a1"
+        assert selection.reason == (
+            "r1-a1 leads base by +0.2500, more than the noise reading 0.0000 and at least the "
+            "minimum effect 0.1000, each raised by the verifier margin 0.0500"
+        )
+
+
 class TestRaceSelect:
     def test_given_an_arm_leading_by_more_than_the_noise_when_selected_then_it_wins(self) -> None:
         selection = select(attempt("r1-control", (2, 2)), attempt("r1-a1", (3, 3)), noise=0.1)

@@ -12,6 +12,8 @@ auto-hillclimb report --compare <run_dir> <run_dir>  several runs side by side, 
 auto-hillclimb replay <run_dir> ...                  recompute a climb's decisions from its
                                                      ledger under the rule it was run with and
                                                      the rule of today; no inference
+        [--verifier CLASS]                           how the reward was verified, for climbs
+                                                     that declared none
 auto-hillclimb bench fetch lab --tasks <area>/<task> ...   fetch LAB tasks at a pinned tag
 auto-hillclimb bench score lab --task T --run-dir D        judge one stored run under a cap
 auto-hillclimb bench fetch terminal-bench                  Terminal-Bench 2 at its pinned commit
@@ -40,6 +42,7 @@ from auto_hillclimb.api.bench import (
 )
 from auto_hillclimb.api.compose import compose, load_climb
 from auto_hillclimb.core.errors import AutoHillclimbError, ClimbPaused, ClimbRefused
+from auto_hillclimb.core.types import DEFAULT_VERIFIER_MARGINS
 from auto_hillclimb.modes.replay import render_replay, replay_run
 from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.report import compare_runs, report_run
@@ -142,6 +145,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "replay", help="recompute recorded climbs' decisions under the current rule, no inference"
     )
     replay.add_argument("run_dirs", type=Path, nargs="+", metavar="RUN_DIR")
+    replay.add_argument(
+        "--verifier",
+        choices=sorted(DEFAULT_VERIFIER_MARGINS),
+        default=None,
+        help="how the rewards were verified, for climbs that declared none",
+    )
     bench = commands.add_parser("bench", help="fetch a benchmark's tasks or score one run")
     actions = bench.add_subparsers(dest="action", required=True)
     fetch = actions.add_parser("fetch", help="fetch only the tasks asked for, at a pinned tag")
@@ -182,7 +191,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 last_round=args.last_round,
             )
         if args.command == "replay":
-            replays = [replay_run(run_dir) for run_dir in args.run_dirs]
+            replays = [replay_run(run_dir, args.verifier) for run_dir in args.run_dirs]
             sys.stdout.write("\n\n".join(render_replay(r) for r in replays) + "\n")
             return 0 if all(r.reproduces_record for r in replays) else 4
         if args.command == "bench" and args.action == "check":
