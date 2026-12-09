@@ -51,6 +51,7 @@ from auto_hillclimb.core.reward import Reward, get_reward
 from auto_hillclimb.core.routing import rollout_records, route_failures, undecided
 from auto_hillclimb.core.splits import check_split
 from auto_hillclimb.core.task import Case
+from auto_hillclimb.core.thresholds import held_out_verdict
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     BASE_REPEAT_ARM_ID,
@@ -511,27 +512,13 @@ class ClimbMachine:
         )
 
     def _confirmed(self, winner_id: str, final: Mapping[str, Attempt]) -> str | None:
-        """The winner, when it beats the base on the held-out set; else None, with the reason
+        """The winner, when the held-out set repeats what kept it; else None, with the reason
         kept for the terminal. A lead on the development cases that the held-out set does not
-        repeat is not a finding."""
-        base, won = final[BASE_ARM_ID], final[winner_id]
-        if (
-            base.status == "scored"
-            and won.status == "scored"
-            and base.mean_reward is not None
-            and won.mean_reward is not None
-            and won.mean_reward > base.mean_reward + _EPSILON
-        ):
+        repeat is not a finding (`held_out_verdict`)."""
+        reason = held_out_verdict(winner_id, final[BASE_ARM_ID], final[winner_id], self._climb)
+        if not reason:
             return winner_id
-        scores = (
-            f"{won.mean_reward:.4f} against {base.mean_reward:.4f}"
-            if won.mean_reward is not None and base.mean_reward is not None
-            else f"{won.status} against {base.status}"
-        )
-        self._no_winner = (
-            f"{winner_id} cleared the noise reading and did not beat the base on the held-out "
-            f"set ({scores}), so it is not the winner"
-        )
+        self._no_winner = reason
         self._enter("unconfirmed", {"arm": winner_id})
         return None
 

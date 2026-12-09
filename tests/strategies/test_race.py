@@ -12,9 +12,12 @@ from auto_hillclimb.core.types import (
     AttemptStatus,
     CaseResult,
     CriterionResult,
+    Goal,
     Pool,
     RoundPlan,
     Selection,
+    Threshold,
+    ThresholdResult,
 )
 from auto_hillclimb.strategies.race import RaceStrategy
 
@@ -285,3 +288,67 @@ class TestRaceGroups:
         selection = self._select({"c1": (1.0, 1.0), "c2": (1.0, 1.0), "c3": (0.0, 1.0)})
         assert selection.winner_id == "r1-a1"
         assert selection.standings[0].lead == pytest.approx(1 / 3)
+
+
+def select_with(
+    *attempts: Attempt,
+    thresholds: tuple[Threshold, ...],
+    goal: Goal = "beat_base",
+    noise: float = 0.0,
+) -> Selection:
+    ids = [a.arm_id for a in attempts]
+    strategy = RaceStrategy(arms_per_round=3, resamples=200, thresholds=thresholds, goal=goal)
+    return strategy.select(pool(*ids), attempts, noise)
+
+
+class TestThresholds:
+    """Bars declared before the climb: a hard one makes an arm ineligible; the goal says
+    whether a winner must beat the base, reach every bar, or both."""
+
+    def test_given_a_hard_threshold_missed_when_selected_then_the_leader_is_ineligible(
+        self,
+    ) -> None:
+        bar = (Threshold(metric="criterion:k1", op=">=", value=1.0, hard=True),)
+        selection = select_with(attempt("r1-a", (4, 1)), attempt("r1-b", (3, 2)), thresholds=bar)
+        standing = {s.arm_id: s for s in selection.standings}
+        assert selection.winner_id == "r1-b"
+        assert standing["r1-a"].note == "hard threshold missed: criterion:k1 0.5000 >= 1.0000"
+        assert standing["r1-a"].thresholds == (
+            ThresholdResult(metric="criterion:k1", op=">=", value=1.0, hard=True, measured=0.5),
+        )
+
+    def test_given_goal_both_when_the_leader_misses_a_soft_bar_then_the_next_arm_wins(
+        self,
+    ) -> None:
+        bar = (Threshold(metric="criterion:k3", op=">=", value=0.5),)
+        a, b = attempt("r1-a", (3, 3)), attempt("r1-b", (4, 1))
+        assert select_with(a, b, thresholds=bar).winner_id == "r1-a"
+        both = select_with(a, b, thresholds=bar, goal="both")
+        assert (both.winner_id, both.reason) == (
+            "r1-b",
+            "r1-b leads base by +0.1250, more than the noise reading 0.0000 and at least the "
+            "minimum effect 0.0000, and reaches every threshold",
+        )
+
+    def test_given_goal_reach_when_an_arm_reaches_the_bars_inside_the_noise_then_it_wins(
+        self,
+    ) -> None:
+        bar = (Threshold(metric="criterion:k2", op=">=", value=1.0),)
+        a = attempt("r1-a", (3, 3))
+        assert select_with(a, thresholds=bar, noise=0.5).winner_id is None
+        reach = select_with(a, thresholds=bar, goal="reach_thresholds", noise=0.5)
+        assert (reach.winner_id, reach.reason) == (
+            "r1-a",
+            "r1-a reaches every threshold base misses, and its mean is not below base's by "
+            "more than the noise reading 0.5000",
+        )
+
+    def test_given_goal_reach_when_the_base_already_reaches_the_bars_then_no_arm_wins(
+        self,
+    ) -> None:
+        bar = (Threshold(metric="criterion:k0", op=">=", value=1.0),)
+        reach = select_with(attempt("r1-a", (4, 4)), thresholds=bar, goal="reach_thresholds")
+        assert (reach.winner_id, reach.reason) == (
+            None,
+            "base already reaches every threshold, so no arm is selected for reaching them",
+        )

@@ -32,11 +32,11 @@ other parent cannot be replayed.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from auto_hillclimb.core.aggregate import (
     aggregate_reward,
@@ -44,7 +44,9 @@ from auto_hillclimb.core.aggregate import (
     case_scores,
     cells_status,
 )
+from auto_hillclimb.core.errors import ClimbRefused
 from auto_hillclimb.core.routing import route_failures
+from auto_hillclimb.core.thresholds import held_out_verdict
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     BASE_REPEAT_ARM_ID,
@@ -111,6 +113,8 @@ class ReplayVerdict(_Frozen):
     #: was not asked to.
     unconfirmed: str = ""
     terminal: Terminal | None
+    #: Climb fields the current rule read as declared for this replay (`replay_run`).
+    declared: tuple[str, ...] = ()
 
 
 class Replay(_Frozen):
@@ -159,7 +163,9 @@ class _Replayer:
         rows: Sequence[LedgerRow],
         rule: Rule,
         verifier: VerifierClass | None = None,
+        declared: tuple[str, ...] = (),
     ) -> None:
+        self._declared = declared
         self._climb = climb
         self._verifier = climb.verifier or (verifier if rule == "current" else None)
         self._margin = climb.verifier_margin(self._verifier)
@@ -251,6 +257,8 @@ class _Replayer:
             aggregate=climb.aggregate,
             groups=state.groups or None,
             margin=self._margin,
+            thresholds=climb.thresholds,
+            goal=climb.goal,
         )
         base_arm = Arm(id=BASE_ARM_ID, kind="base", fingerprint="")
         pool = Pool(base_id=BASE_ARM_ID, arms=(base_arm,), attempts=(baseline[BASE_ARM_ID],))
@@ -319,23 +327,7 @@ class _Replayer:
                 f"{winner} cleared the noise reading and was never scored on the held-out set, "
                 "so it is not the winner"
             )
-        if (
-            base.status == "scored"
-            and won.status == "scored"
-            and base.mean_reward is not None
-            and won.mean_reward is not None
-            and won.mean_reward > base.mean_reward + _EPSILON
-        ):
-            return ""
-        scores = (
-            f"{won.mean_reward:.4f} against {base.mean_reward:.4f}"
-            if won.mean_reward is not None and base.mean_reward is not None
-            else f"{won.status} against {base.status}"
-        )
-        return (
-            f"{winner} cleared the noise reading and did not beat the base on the held-out "
-            f"set ({scores}), so it is not the winner"
-        )
+        return held_out_verdict(winner, base, won, self._climb)
 
     def _finish(
         self,
@@ -357,22 +349,43 @@ class _Replayer:
             rounds=rounds,
             unconfirmed=unconfirmed,
             terminal=terminal,
+            declared=self._declared,
         )
 
 
-def replay_run(run_dir: Path, verifier: VerifierClass | None = None) -> Replay:
+#: The fields a replay may read a recorded climb as if it had declared: the ones that change
+#: only how recorded cells are judged, never which cells were run.
+DECLARABLE = ("thresholds", "goal")
+
+
+def replay_run(
+    run_dir: Path,
+    verifier: VerifierClass | None = None,
+    declare: Mapping[str, JsonValue] | None = None,
+) -> Replay:
     """Both rules' decisions for the climb recorded in ``run_dir``. ``verifier``: how its
-    reward was verified, for a climb that declared none; the current rule reads it so."""
+    reward was verified, for a climb that declared none; the current rule reads it so.
+    ``declare``: climb fields (`DECLARABLE`) the current rule reads as declared."""
     ledger = FileLedger(run_dir)
     climb, state = ledger.load_climb(), ledger.load_state()
     cells, rows = ledger.case_results(), ledger.rows()
+    declared = dict(declare or {})
+    stray = sorted(set(declared) - set(DECLARABLE))
+    if stray:
+        raise ClimbRefused(f"not a field a replay may declare: {', '.join(stray)}")
+    try:
+        current = Climb.model_validate({**climb.model_dump(mode="json"), **declared})
+    except ValidationError as exc:
+        raise ClimbRefused(f"the declared fields are malformed: {exc}") from exc
     return Replay(
         climb_id=climb.id,
         recorded=state.terminal,
         recorded_noise_floor=state.noise_floor,
         estimated_usd=round(sum(c.cost_usd for c in cells if c.cost_estimated), 6),
         old=_Replayer(climb, state, cells, rows, "recorded").verdict(),
-        new=_Replayer(climb, state, cells, rows, "current", verifier).verdict(),
+        new=_Replayer(
+            current, state, cells, rows, "current", verifier, tuple(sorted(declared))
+        ).verdict(),
     )
 
 
@@ -405,6 +418,8 @@ def render_replay(replay: Replay) -> str:
     ]
     for verdict in (replay.old, replay.new):
         lines += ["", f"{verdict.rule} rule", f"  noise      {_floor(verdict)}"]
+        if verdict.declared:
+            lines.append(f"  declared   {', '.join(verdict.declared)}")
         if verdict.verifier is not None:
             lines.append(f"  verifier   {verdict.verifier} (margin {verdict.verifier_margin:.4f})")
         if verdict.noise_cases:

@@ -38,6 +38,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+import yaml
 from pydantic import ValidationError
 
 from auto_hillclimb.adapters.benchmarks.lab.factory import DEFAULT_JUDGE_MODEL
@@ -187,6 +188,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=None,
         help="how the rewards were verified, for climbs that declared none",
     )
+    replay.add_argument(
+        "--declare",
+        type=Path,
+        default=None,
+        help="a YAML mapping of climb fields (thresholds, goal) the current rule reads as declared",
+    )
     route = commands.add_parser(
         "route", help="how a recorded climb's failed cases route, with no inference"
     )
@@ -245,7 +252,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 last_round=args.last_round,
             )
         if args.command == "replay":
-            replays = [replay_run(run_dir, args.verifier) for run_dir in args.run_dirs]
+            declared = yaml.safe_load(args.declare.read_text("utf-8")) if args.declare else None
+            if declared is not None and not isinstance(declared, dict):
+                raise ClimbRefused(f"{args.declare} is not a mapping of climb fields")
+            replays = [replay_run(run_dir, args.verifier, declared) for run_dir in args.run_dirs]
             sys.stdout.write("\n\n".join(render_replay(r) for r in replays) + "\n")
             return 0 if all(r.reproduces_record for r in replays) else 4
         if args.command == "outcome":

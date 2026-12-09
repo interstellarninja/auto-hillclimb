@@ -36,6 +36,7 @@ from auto_hillclimb.core.types import (
     Split,
     SplitBy,
     Terminal,
+    Threshold,
     Variant,
 )
 from auto_hillclimb.services.ledger import FileLedger
@@ -1359,3 +1360,32 @@ class TestSplitBy:
         benchmark = _MetadataBenchmark(cases_path(climb), {"h1": {"provenance": "synthetic"}})
         with pytest.raises(ClimbRefused, match="held-out case h1 is synthetic"):
             await run_climb(climb, tmp_path / "run", benchmark=benchmark)
+
+
+class TestThresholdsInTheClimb:
+    async def test_given_goal_both_when_a_bar_is_missed_on_the_held_out_set_then_no_winner(
+        self, tmp_path: Path
+    ) -> None:
+        bar = Threshold(metric="criterion:concise", op=">=", value=1.0)
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"thresholds": (bar,), "goal": "both"}
+        )
+        both = appends("Be concise and show your steps.")
+        terminal = await run_climb(climb, tmp_path / "run", script=[[both]])
+        assert terminal == Terminal(
+            kind="reported",
+            reason=(
+                "r1-a1 cleared the noise reading and its held-out cells miss a threshold: "
+                "criterion:concise not measured >= 1.0000, so it is not the winner"
+            ),
+        )
+
+    async def test_given_goal_both_when_every_bar_holds_on_held_out_then_the_winner_stands(
+        self, tmp_path: Path
+    ) -> None:
+        bar = Threshold(metric="criterion:cites", op=">=", value=1.0, hard=True)
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+            update={"thresholds": (bar,), "goal": "both"}
+        )
+        terminal = await run_climb(climb, tmp_path / "run", script=[[CITES]])
+        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")

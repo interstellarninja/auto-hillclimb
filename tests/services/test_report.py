@@ -235,3 +235,20 @@ class TestGroupTable:
         body = "\n".join(lines)
         assert "0.000 / 0.500" in body and "1.000 / 1.000" in body
         assert "0.500 / 0.750" in body  # base, all cases
+
+
+def test_given_thresholds_when_reported_then_the_goal_and_bars_are_one_line(
+    tmp_path: Path,
+) -> None:
+    from auto_hillclimb.core.types import ClimbState, Threshold
+    from auto_hillclimb.services.report import render_report
+
+    climb = make_climb(tmp_path).model_copy(
+        update={
+            "goal": "both",
+            "thresholds": (Threshold(metric="gate:safe", op="<=", value=0.0, hard=True),),
+        }
+    )
+    state = ClimbState(climb_id=climb.id, climb_fingerprint=climb.fingerprint())
+    report = render_report(climb, state, (), ())
+    assert "goal       both; thresholds gate:safe <= 0 (hard)" in report

@@ -152,6 +152,17 @@ def render_report(
             if climb.verifier
             else []
         ),
+        *(
+            [
+                f"goal       {climb.goal}; thresholds "
+                + ", ".join(
+                    f"{t.metric} {t.op} {t.value:g}{' (hard)' if t.hard else ''}"
+                    for t in climb.thresholds
+                )
+            ]
+            if climb.thresholds or climb.goal != "beat_base"
+            else []
+        ),
         f"spend      ${agent + judge + proposer:.4f} of ${climb.budget.cap_usd:.2f}"
         f"   (agent ${agent:.4f}, judge ${judge:.4f}, proposer ${proposer:.4f})",
         *(

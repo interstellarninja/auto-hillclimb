@@ -19,7 +19,17 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
 from auto_hillclimb.core.aggregate import Aggregate, group_scores
-from auto_hillclimb.core.types import ArmStanding, Attempt, CaseResult, Pool, RoundPlan, Selection
+from auto_hillclimb.core.thresholds import all_met, check_thresholds, hard_misses
+from auto_hillclimb.core.types import (
+    ArmStanding,
+    Attempt,
+    CaseResult,
+    Goal,
+    Pool,
+    RoundPlan,
+    Selection,
+    Threshold,
+)
 from auto_hillclimb.strategies.stats import bootstrap_interval, mcnemar_exact, wilson_interval
 
 __all__ = ["RaceStrategy"]
@@ -47,11 +57,15 @@ class RaceStrategy:
         aggregate: Aggregate = "mean",
         groups: Mapping[str, str] | None = None,
         margin: float = 0.0,
+        thresholds: Sequence[Threshold] = (),
+        goal: Goal = "beat_base",
     ) -> None:
         """``groups``: case id to group; an arm that scores below the base on a group the two
         share is not eligible. ``margin``: what the verifier's class adds to the noise reading
         and to the minimum effect (`Climb.verifier_margin`)."""
         self._margin = margin
+        self._thresholds = tuple(thresholds)
+        self._goal: Goal = goal
         self._aggregate: Aggregate = aggregate
         self._groups = dict(groups or {})
         self._arms_per_round = arms_per_round
@@ -83,17 +97,24 @@ class RaceStrategy:
             for attempt in attempts
         )
         cost = {attempt.arm_id: attempt.cost_usd for attempt in attempts}
+        contenders = [
+            s
+            for s in standings
+            if s.kind == "candidate"
+            and s.eligible
+            and not self._comparison_only(s.arm_id)
+            and s.lead is not None
+            and noise_floor is not None
+        ]
         leaders = sorted(
             (
                 s
-                for s in standings
-                if s.kind == "candidate"
-                and s.eligible
-                and not self._comparison_only(s.arm_id)
+                for s in contenders
+                if noise_floor is not None
                 and s.lead is not None
-                and noise_floor is not None
                 and s.lead > noise_floor + self._margin
                 and s.lead >= self._min_effect + self._margin
+                and (self._goal == "beat_base" or all_met(s.thresholds))
             ),
             key=lambda s: (-(s.lead or 0.0), cost[s.arm_id], s.arm_id),
         )
@@ -115,6 +136,8 @@ class RaceStrategy:
                     f"lead over {pool.base_id} can be told from noise and no arm is selected"
                 ),
             )
+        if self._goal == "reach_thresholds":
+            return self._reach(pool, base, contenders, cost, noise_floor, round_number, standings)
         if not leaders:
             return Selection(
                 round=round_number,
@@ -127,7 +150,7 @@ class RaceStrategy:
                 reason=(
                     f"no arm leads {pool.base_id} by more than the noise reading "
                     f"{noise_floor:.4f} and by at least the minimum effect {self._min_effect:.4f}"
-                    f"{raised}"
+                    f"{raised}" + (" and reaches every threshold" if self._goal == "both" else "")
                 ),
             )
         winner = leaders[0]
@@ -143,7 +166,63 @@ class RaceStrategy:
                 f"{winner.arm_id} leads {pool.base_id} by {winner.lead:+.4f}, more than the "
                 f"noise reading {noise_floor:.4f} and at least the minimum effect "
                 f"{self._min_effect:.4f}{raised}"
+                + (", and reaches every threshold" if self._goal == "both" else "")
             ),
+        )
+
+    def _reach(
+        self,
+        pool: Pool,
+        base: Attempt,
+        contenders: Sequence[ArmStanding],
+        cost: Mapping[str, float],
+        noise_floor: float,
+        round_number: int,
+        standings: tuple[ArmStanding, ...],
+    ) -> Selection:
+        """Goal ``reach_thresholds``: the best arm that reaches every threshold the base misses
+        one of, and whose mean is not below the base's by more than the noise reading."""
+        selection = Selection(
+            round=round_number,
+            base_id=pool.base_id,
+            winner_id=None,
+            noise_floor=noise_floor,
+            min_effect=self._min_effect,
+            verifier_margin=self._margin,
+            standings=standings,
+        )
+        if all_met(check_thresholds(self._thresholds, base.case_results)):
+            return selection.model_copy(
+                update={
+                    "reason": f"{pool.base_id} already reaches every threshold, so no arm is "
+                    "selected for reaching them"
+                }
+            )
+        reached = sorted(
+            (
+                s
+                for s in contenders
+                if all_met(s.thresholds)
+                and s.lead is not None
+                and s.lead >= -(noise_floor + self._margin) - 1e-9
+            ),
+            key=lambda s: (-(s.mean_reward or 0.0), cost[s.arm_id], s.arm_id),
+        )
+        if not reached:
+            return selection.model_copy(
+                update={
+                    "reason": f"no arm reaches every threshold without falling below "
+                    f"{pool.base_id} by more than the noise reading {noise_floor:.4f}"
+                }
+            )
+        winner = reached[0]
+        return selection.model_copy(
+            update={
+                "winner_id": winner.arm_id,
+                "reason": f"{winner.arm_id} reaches every threshold {pool.base_id} misses, and "
+                f"its mean is not below {pool.base_id}'s by more than the noise reading "
+                f"{noise_floor:.4f}",
+            }
         )
 
     def _standing(
@@ -173,6 +252,9 @@ class RaceStrategy:
             ]
             if fell:
                 note = f"a group regressed: {', '.join(fell)}"
+        reached = check_thresholds(self._thresholds, scored)
+        if not note and (missed := hard_misses(reached)):
+            note = f"hard threshold missed: {missed}"
         verdicts = _verdicts(scored)
         passed = sum(verdicts.values())
         low, high = wilson_interval(passed, len(verdicts))
@@ -204,4 +286,5 @@ class RaceStrategy:
             pass_rate_high=high,
             mcnemar_p=mcnemar_exact(lost, gained) if shared else None,
             note=note,
+            thresholds=reached,
         )

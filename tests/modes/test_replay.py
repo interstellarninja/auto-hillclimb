@@ -5,8 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from pydantic import JsonValue
 
 from auto_hillclimb.api.cli import main
+from auto_hillclimb.core.errors import ClimbRefused
 from auto_hillclimb.core.types import CaseResult, Climb, LedgerRow, Split, Terminal
 from auto_hillclimb.modes.replay import (
     RoundVerdict,
@@ -319,3 +321,37 @@ class TestRouteRecordedClimb:
         text = render_routing("test-climb", routing)
         assert text.splitlines()[0] == "climb      test-climb"
         assert "  h2  case_defect  same_failure_on_every_arm  6/6 cells  base, r1-a1" in text
+
+
+class TestReplayDeclared:
+    """A recorded climb re-read under fields it did not declare, for the current rule only."""
+
+    def test_given_thresholds_its_winner_misses_when_replayed_then_the_current_rule_keeps_none(
+        self, tmp_path: Path
+    ) -> None:
+        run = one_case_winner(tmp_path, repeat_fails="c1")
+        declared: dict[str, JsonValue] = {
+            "thresholds": [{"metric": "fact:cited", "op": ">=", "value": 1.0}],
+            "goal": "both",
+        }
+        replay = replay_run(run, declare=declared)
+        assert (replay.reproduces_record, replay.old.terminal) == (True, WON)
+        assert replay.new.declared == ("goal", "thresholds")
+        assert [r.winner_id for r in replay.new.rounds] == [None]
+        assert replay.new.rounds[0].reason.endswith("and reaches every threshold")
+
+    def test_given_a_declared_field_that_is_not_a_climb_field_when_replayed_then_refused(
+        self, tmp_path: Path
+    ) -> None:
+        run = one_case_winner(tmp_path, repeat_fails="c1")
+        with pytest.raises(ClimbRefused, match="not a field a replay may declare: budget"):
+            replay_run(run, declare={"budget": {}})
+
+    def test_given_the_command_with_a_declaration_file_when_run_then_it_is_read(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        run = one_case_winner(tmp_path, repeat_fails="c1")
+        path = tmp_path / "declare.yaml"
+        path.write_text("goal: both\nthresholds:\n  - {metric: 'fact:cited', op: '>=', value: 1}\n")
+        assert main(["replay", str(run), "--declare", str(path)]) == 0
+        assert "declared   goal, thresholds" in capsys.readouterr().out

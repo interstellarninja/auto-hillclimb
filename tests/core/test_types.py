@@ -81,6 +81,7 @@ class TestClimb:
         assert (body.pop("verifier"), body.pop("verifier_margins")) == (None, {})
         assert (body.pop("failure_routing"), body.pop("carry_over")) == (None, None)
         assert body.pop("split_by") is None
+        assert (body.pop("thresholds"), body.pop("goal")) == ([], "beat_base")
         earlier = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
         assert climb.fingerprint() == earlier
 

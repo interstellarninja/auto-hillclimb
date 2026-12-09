@@ -40,6 +40,7 @@ __all__ = [
     "FailureRoute",
     "FailureRouting",
     "FileChange",
+    "Goal",
     "LateOutcome",
     "LedgerRow",
     "Limits",
@@ -63,6 +64,9 @@ __all__ = [
     "Surface",
     "Terminal",
     "TerminalKind",
+    "Threshold",
+    "ThresholdOp",
+    "ThresholdResult",
     "UsageRow",
     "Variant",
     "Verdict",
@@ -286,6 +290,33 @@ class SplitBy(Frozen):
         return self
 
 
+#: What a climb is after: ``beat_base`` (a lead over the base beyond the noise reading, the
+#: default), ``reach_thresholds`` (every declared threshold reached where the base misses one,
+#: without losing to the base beyond the noise) or ``both``.
+Goal = Literal["beat_base", "reach_thresholds", "both"]
+ThresholdOp = Literal[">=", "<="]
+
+
+class Threshold(Frozen):
+    """One bar declared before the climb runs, read on an arm's scored cells.
+
+    ``metric``: ``criterion:<id>`` (the share of cells that passed it), ``gate:<name>`` (the
+    share of cells that failed the gate: an unsafe rate) or ``fact:<name>`` (the mean of a
+    number or a yes-or-no fact the target reports). ``hard``: an arm that misses it is not
+    eligible to win, whatever its lead."""
+
+    metric: str = Field(pattern=r"^(criterion|gate|fact):.+$")
+    op: ThresholdOp
+    value: float
+    hard: bool = False
+
+
+class ThresholdResult(Threshold):
+    #: None: no scored cell carries the metric; the threshold is then not met.
+    measured: float | None
+    met: bool = False
+
+
 class Binds(Frozen):
     """A yes-or-no fact the target reports about a run (`RunOutcome.facts`) that says the
     mechanism the climb is about came into play: an iteration budget reached, a tool called.
@@ -349,6 +380,8 @@ _LATER_FIELDS: tuple[tuple[str, JsonValue], ...] = (
     ("failure_routing", None),
     ("carry_over", None),
     ("split_by", None),
+    ("thresholds", []),
+    ("goal", "beat_base"),
 )
 
 
@@ -422,6 +455,11 @@ class Climb(Frozen):
     #: Set, the held-out set is checked against the search cases before anything runs, and a
     #: leak refuses the climb (`SplitBy`). A synthetic held-out case is refused either way.
     split_by: SplitBy | None = None
+    #: Bars set before the climb runs (`Threshold`): a hard one makes an arm ineligible; all
+    #: of them are what ``goal`` ``reach_thresholds`` or ``both`` asks a winner to reach, on
+    #: the full stage and again on the held-out set.
+    thresholds: tuple[Threshold, ...] = ()
+    goal: Goal = "beat_base"
     #: False: the proposer's working copy holds each criterion's verdict without the judge's
     #: reason for it, so an arm cannot be written from the judge's own words.
     judge_reasons: bool = True
@@ -726,6 +764,8 @@ class ArmStanding(Frozen):
     #: Exact McNemar p over criteria paired with the base's.
     mcnemar_p: float | None = None
     note: str = ""
+    #: The climb's thresholds as this arm's cells read them.
+    thresholds: tuple[ThresholdResult, ...] = ()
 
 
 class Selection(Frozen):
