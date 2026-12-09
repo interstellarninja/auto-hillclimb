@@ -938,4 +938,9 @@ class ClimbState(Frozen):
     carry_over: tuple[CarryResult, ...] = ()
     #: Every failure classifier call, with its cost (`FailureRouting.classifier`).
     classifications: tuple[ClassificationRecord, ...] = ()
+    #: The hash of the base's surface files at the start (`engine.checks.surface_hash`), and
+    #: the base arm's fingerprint. A resume whose surface no longer hashes to it is refused.
+    #: None: a run directory written before it existed; its base keeps the constant
+    #: fingerprint and is not checked.
+    base_hash: str | None = None
     terminal: Terminal | None = None

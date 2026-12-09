@@ -5,13 +5,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 from auto_hillclimb.core.errors import EvaluationDrift
 from auto_hillclimb.core.ports import BenchmarkAdapter
 from auto_hillclimb.core.reward import Reward
 from auto_hillclimb.core.types import Arm, Climb, Surface, arm_fingerprint
 
-__all__ = ["check_arm", "control_arm", "scorer_identity", "verify_frozen"]
+__all__ = ["check_arm", "control_arm", "scorer_identity", "surface_hash", "verify_frozen"]
+
+
+def surface_hash(surface: Surface) -> str:
+    """The base's content: a hash over every file under ``surface.root`` the surface's globs
+    take in, by path and bytes. It is the base arm's fingerprint, so two bases with different
+    surface files are never one base."""
+    root = Path(surface.root)
+    files: list[list[str]] = []
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        relative = path.relative_to(root).as_posix()
+        if surface.contains(relative):
+            files.append([relative, hashlib.sha256(path.read_bytes()).hexdigest()])
+    body = json.dumps(["surface", files])
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 def check_arm(surface: Surface, arm: Arm) -> str | None:

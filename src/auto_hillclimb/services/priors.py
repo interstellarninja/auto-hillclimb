@@ -6,7 +6,8 @@
 Read only: nothing in a run directory is written. A folder without a ``climb.json`` is not a
 climb and is skipped. ``kept`` are the full-stage arms a round selected, ``lost`` the other
 candidates scored there, each with the change its proposer described. A proposer reads the
-file when the climb names it as reference material (`Surface.reference`).
+file when the climb names it as reference material (`Surface.reference`). Each climb names its
+base's surface hash, so two climbs on different bases are never read as one line.
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ class ClimbPrior(BaseModel):
     benchmark: str
     #: The first twelve characters of the case set's hash.
     case_set: str
+    #: The first twelve characters of the base's surface hash (`ClimbState.base_hash`); None
+    #: for a climb recorded before the base was hashed.
+    base: str | None = None
     #: The terminal's kind, or ``running`` for a climb with none.
     terminal: str
     winner: str | None = None
@@ -62,6 +66,7 @@ def read_priors(root: Path) -> tuple[ClimbPrior, ...]:
                 climb_id=climb.id,
                 benchmark=climb.benchmark,
                 case_set=climb.case_set_hash(climb.benchmark_hash)[:12],
+                base=state.base_hash[:12] if state.base_hash else None,
                 terminal=state.terminal.kind if state.terminal else "running",
                 winner=state.terminal.winner_id
                 if state.terminal and state.terminal.kind == "reported"
@@ -84,7 +89,10 @@ def render_priors(priors: tuple[ClimbPrior, ...]) -> str:
             if p.leader
             else ""
         )
-        lines.append(f"## {p.climb_id} ({p.benchmark}, case set {p.case_set}): {p.terminal}{won}")
+        base = f"base {p.base}" if p.base else "base not hashed"
+        lines.append(
+            f"## {p.climb_id} ({p.benchmark}, case set {p.case_set}, {base}): {p.terminal}{won}"
+        )
         lines += [f"- kept: {k}" for k in p.kept]
         lines += [f"- lost: {k}" for k in p.lost]
         lines.append("")

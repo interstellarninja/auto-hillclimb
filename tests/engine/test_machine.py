@@ -39,6 +39,7 @@ from auto_hillclimb.core.types import (
     Terminal,
     Threshold,
     Variant,
+    arm_fingerprint,
 )
 from auto_hillclimb.services.ledger import FileLedger
 from tests.support import (
@@ -1010,6 +1011,57 @@ class TestDeclare:
             await run_climb(make_climb(tmp_path, cap_usd=100.0), run, target=target)
         assert (ledger.load_state(), ledger.rows(), ledger.case_results()) == before
         assert target.ran == []
+
+    async def test_given_a_surface_file_changed_after_start_when_resumed_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SpyTarget(climb, kill_after=4))
+        ledger = FileLedger(run)
+        before = (ledger.load_state(), ledger.rows(), ledger.case_results())
+        (Path(climb.surface.root) / "prompt.txt").write_text("Answer briefly.\n", "utf-8")
+        target = SpyTarget(climb)
+        with pytest.raises(ClimbDrift, match="the base's surface changed since the climb began"):
+            await run_climb(climb, run, target=target)
+        assert (ledger.load_state(), ledger.rows(), ledger.case_results()) == before
+        assert target.ran == []
+
+    async def test_given_a_new_climb_when_run_then_the_base_fingerprint_is_its_surface_hash(
+        self, tmp_path: Path
+    ) -> None:
+        from auto_hillclimb.engine.checks import surface_hash
+
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_rounds=1)
+        await run_climb(climb, run)
+        ledger = FileLedger(run)
+        base_hash = ledger.load_state().base_hash
+        assert base_hash == surface_hash(climb.surface)
+        assert ledger.load_arm("base").fingerprint == base_hash
+        assert base_hash != arm_fingerprint(None, ())
+        other = make_climb(tmp_path / "other", max_rounds=1)
+        (Path(other.surface.root) / "prompt.txt").write_text("Answer briefly.\n", "utf-8")
+        assert surface_hash(other.surface) != base_hash
+
+    async def test_given_a_run_directory_from_before_the_base_hash_when_resumed_then_it_runs(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path)
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SpyTarget(climb, kill_after=4))
+        ledger = FileLedger(run)
+        ledger.save_state(ledger.load_state().model_copy(update={"base_hash": None}))
+        arm = ledger.load_arm("base")
+        ledger.save_arm(arm.model_copy(update={"fingerprint": arm_fingerprint(None, ())}))
+        terminal = await run_climb(climb, run)
+        assert terminal.kind == "reported"
+        assert ledger.load_state().base_hash is None
+        assert {r.fingerprint for r in ledger.rows() if r.arm_id == "base"} == {
+            arm_fingerprint(None, ())
+        }
 
     async def test_given_an_edited_climb_file_when_resumed_then_it_is_refused(
         self, tmp_path: Path

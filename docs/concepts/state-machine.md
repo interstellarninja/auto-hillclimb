@@ -130,13 +130,16 @@ So an interrupted climb and an uninterrupted one write the same ledger. On resum
 - The declaration must be the recorded one. The YAML is reloaded and compared field by field
   with `climb.json`; a difference is `ClimbDrift`, and `climb.json` itself edited after the
   start is caught by its fingerprint in `state.json`.
+- The base must be the recorded one: its surface files are hashed again and compared with
+  `base_hash`; a difference is `ClimbDrift` ([frozen evaluation](frozen-evaluation.md#the-base-is-frozen)).
 - The spend gate is rebuilt from the records: every cell's cost and every proposal's cost is
   counted again (`BudgetGuard.restore`), so the cap holds across processes
   ([spend](spend.md)).
 - Arms are built again (variants are not trusted across processes); the target's `build`
   must be repeatable.
 - A cell that was in flight when the process died has no line in `cases.jsonl` and runs
-  again. Its spend in the dead process is not in the records, so the cap does not count it.
+  again. Its reservation is still open in `reservations.jsonl`: it is marked `lost` and
+  charged to the cap ([spend](spend.md#the-cap-across-resumes)).
 - A line of an append-only file cut off by a kill (no trailing newline) is not a record: it
   is ignored on read and replaced by the next append.
 - A climb with a terminal returns that terminal and runs nothing.

@@ -29,10 +29,17 @@ def row(arm: str, stage: Stage, *, changes: str = "", selected: bool = False) ->
     )
 
 
-def write(root: Path, name: str, rows: list[LedgerRow], terminal: Terminal | None) -> None:
+def write(
+    root: Path,
+    name: str,
+    rows: list[LedgerRow],
+    terminal: Terminal | None,
+    base_hash: str | None = None,
+) -> None:
     climb = make_climb(root / f"{name}-world").model_copy(update={"id": name})
     ledger = FileLedger(root / name)
     ledger.declare(climb, benchmark_hash="b" * 64, scorer_hash="s")
+    ledger.save_state(ledger.load_state().model_copy(update={"base_hash": base_hash}))
     for entry in rows:
         ledger.record(entry)
     if terminal is not None:
@@ -51,6 +58,7 @@ def runs(tmp_path: Path) -> Path:
             row("r1-a2", "full", changes="shorter answers"),
         ],
         Terminal(kind="reported", reason="a winner cleared the noise reading", winner_id="r1-a1"),
+        base_hash="0123456789ab" + "c" * 52,
     )
     write(root, "beta", [row("base", "baseline")], None)
     (root / "notes").mkdir()
@@ -66,6 +74,7 @@ class TestPriors:
                 climb_id="alpha",
                 benchmark="fake",
                 case_set=("b" * 12),
+                base="0123456789ab",
                 terminal="reported",
                 winner="r1-a1",
                 kept=("r1-a1: cite the record",),
@@ -79,9 +88,12 @@ class TestPriors:
     ) -> None:
         text = render_priors(read_priors(runs))
         assert text.startswith("# What earlier climbs tried\n")
-        assert "## alpha (fake, case set bbbbbbbbbbbb): reported, kept r1-a1" in text
+        assert (
+            "## alpha (fake, case set bbbbbbbbbbbb, base 0123456789ab): reported, kept r1-a1"
+            in text
+        )
         assert "- lost: r1-a2: shorter answers" in text
-        assert "## beta (fake, case set bbbbbbbbbbbb): running" in text
+        assert "## beta (fake, case set bbbbbbbbbbbb, base not hashed): running" in text
 
     def test_given_a_stopped_climb_when_read_then_its_incumbent_is_a_leader_not_a_winner(
         self, tmp_path: Path
@@ -95,8 +107,9 @@ class TestPriors:
             ("new", None, "r1-a1"),
             ("old", None, "r1-a1"),
         ]
-        assert "## new (fake, case set bbbbbbbbbbbb): stopped, leader r1-a1 (not confirmed)" in (
-            render_priors(priors)
+        text = render_priors(priors)
+        assert (
+            "## new (fake, case set bbbbbbbbbbbb, base not hashed): stopped, leader r1-a1" in text
         )
 
     def test_given_the_command_when_run_with_out_then_the_file_is_written(

@@ -31,6 +31,7 @@ from auto_hillclimb.core.errors import (
     AutoHillclimbError,
     BaselineFailed,
     BudgetExhausted,
+    ClimbDrift,
     ClimbPaused,
     ClimbRefused,
     TargetError,
@@ -69,6 +70,7 @@ from auto_hillclimb.core.types import (
     CaseResult,
     ClassificationRecord,
     Climb,
+    ClimbState,
     FailureRoute,
     LedgerRow,
     Pool,
@@ -83,7 +85,13 @@ from auto_hillclimb.core.types import (
     Variant,
     arm_fingerprint,
 )
-from auto_hillclimb.engine.checks import check_arm, control_arm, scorer_identity, verify_frozen
+from auto_hillclimb.engine.checks import (
+    check_arm,
+    control_arm,
+    scorer_identity,
+    surface_hash,
+    verify_frozen,
+)
 from auto_hillclimb.engine.runner import Cell, Runner, classifier_key
 
 __all__ = ["ClimbMachine", "case_groups"]
@@ -190,6 +198,7 @@ class ClimbMachine:
         state = self._ledger.load_state()
         if state.terminal is not None:
             return state.terminal
+        self._base_fingerprint = self._check_base(state)
         if self._climb.group_key is not None and not state.groups:
             self._save(
                 groups=case_groups(self._benchmark, self._climb.group_key, self._climb.quarantine)
@@ -226,6 +235,27 @@ class ClimbMachine:
             for target, variant in self._carry_variants:
                 await target.close(variant)
         return self._ledger.finish(terminal)
+
+    def _check_base(self, state: ClimbState) -> str:
+        """The base arm's fingerprint: the hash of its surface files, recorded when the climb
+        starts and checked on every resume. A run directory that began before the hash was
+        recorded keeps the old constant and is not checked."""
+        measured = surface_hash(self._climb.surface)
+        if state.base_hash is None:
+            started = any(
+                c.arm_id in (BASE_ARM_ID, BASE_REPEAT_ARM_ID) for c in self._ledger.case_results()
+            )
+            if started:
+                return arm_fingerprint(None, ())
+            self._save(base_hash=measured)
+            return measured
+        if measured != state.base_hash:
+            raise ClimbDrift(
+                "the base's surface changed since the climb began: its files hash to "
+                f"{measured[:12]}, the climb began on {state.base_hash[:12]}; start a new climb "
+                "on the new base"
+            )
+        return state.base_hash
 
     def _make_runner(self, target: TargetAdapter) -> Runner:
         return Runner(
@@ -307,7 +337,7 @@ class ClimbMachine:
 
         self._enter("baseline")
         self._verify()
-        fingerprint = arm_fingerprint(None, ())
+        fingerprint = self._base_fingerprint
         base = Arm(id=BASE_ARM_ID, kind="base", fingerprint=fingerprint)
         repeat = Arm(
             id=BASE_REPEAT_ARM_ID, parent_id=BASE_ARM_ID, kind="base", fingerprint=fingerprint
@@ -404,7 +434,7 @@ class ClimbMachine:
                 id=f"{BASE_ARM_ID}@{label}",
                 parent_id=BASE_ARM_ID,
                 kind="base",
-                fingerprint=arm_fingerprint(None, ()),
+                fingerprint=self._base_fingerprint,
             )
             won = home.model_copy(update={"id": f"{winner_id}@{label}", "parent_id": winner_id})
             try:

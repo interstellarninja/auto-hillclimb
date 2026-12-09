@@ -15,6 +15,7 @@ Terms are in the [vocabulary](vocabulary.md).
 | scorer hash (`Climb.scorer_hash`) | `engine/checks.scorer_identity`: SHA-256 over the benchmark's `scorer_hash()` and the reward's `content_hash` | how a run is marked: the judge's model and prompt, the rubric text, the matching rules, and the reward function |
 | case set hash (`Climb.case_set_hash`) | the benchmark hash, or SHA-256 over it and the sorted quarantined case ids | the cases this climb actually runs on |
 | declaration fingerprint (`Climb.fingerprint`) | SHA-256 over the declaration as JSON | every declared field |
+| base hash (`ClimbState.base_hash`) | `engine/checks.surface_hash`: SHA-256 over the path and bytes of every file under `surface.root` that the surface's globs take in | the base's surface content; it is the base arm's fingerprint |
 
 The two evaluation hashes are written into `climb.json` at declare. A declaration may give
 them itself (`benchmark_hash`, `scorer_hash`); an empty value means "record what is measured
@@ -43,6 +44,19 @@ call (the fake one does) shows an edit to them in its hash straight away.
 
 Fields added to `Climb` after the first run directories were written are left out of the
 fingerprint while they hold their default, so an old run directory keeps its fingerprint.
+
+## The base is frozen
+
+The base's surface files are hashed when the climb starts (`base_hash` in `state.json`), and
+the hash is the base arm's fingerprint, so every arm's fingerprint chains from the content it
+was proposed against. On every resume the files are hashed again; a difference is
+`ClimbDrift` and nothing runs. A skill, memory or prompt file edited in the target between
+start and resume would otherwise put resumed base cells and new arm cells on two bases.
+`priors` prints each climb's base hash, so two climbs on different bases are never read as one
+line. A deliberate change of base is a new climb, with its own baseline and noise reading; to
+race it, declare the changed files as a candidate against the pinned old base (PROPOSED: a
+**drift check**). A run directory written before the base was hashed has no `base_hash`: its
+base keeps the old constant fingerprint and is not checked.
 
 ## Quarantine
 

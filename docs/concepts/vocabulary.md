@@ -81,7 +81,10 @@ control, no held-out set). A [path](paths.md) is a named family of runs through 
 - **parent** — The arm a round's candidates are proposed from: the round's base. It starts as
   `base` and becomes each kept winner in turn.
 - **fingerprint** (`arm_fingerprint`, `Climb.fingerprint`) — A SHA-256 over an arm's parent
-  fingerprint and its file changes, or over a climb's declaration.
+  fingerprint and its file changes, or over a climb's declaration. The base arm's is its base
+  hash.
+- **base hash** (`ClimbState.base_hash`, `surface_hash`) — A SHA-256 over the base's surface
+  files when the climb starts; a resume on a base that hashes otherwise is refused.
 - **lever** (`Lever`) — The kind of change that closes a failure: `wording`,
   `tool_description`, `schema`, `structure`, `config`. Declared per criterion (or per fact
   value) in `failure_routing.levers` and shown to the proposer. See

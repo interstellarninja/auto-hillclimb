@@ -61,6 +61,7 @@ The `Climb` model, every field: see [the declaration](config.md). `benchmark_has
 | `groups` | mapping of case id to group | with `group_key`: what the report and the race group by, written at declare |
 | `carry_over` | list | one result per carry-over model ([below](#statejson-carry_over)) |
 | `classifications` | list | one record per failure classifier call ([below](#statejson-classifications)) |
+| `base_hash` | string or null | the hash of the base's surface files when the climb began, and the base arm's fingerprint; a resume whose surface hashes otherwise is refused. Null in a run directory written before it existed: its base keeps the constant fingerprint and is not checked |
 | `terminal` | mapping or null | the terminal ([below](#statejson-terminal)); null while the climb can be resumed |
 
 ## state.json: proposals
