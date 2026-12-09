@@ -1492,3 +1492,67 @@ class TestSlicesInTheWorkingCopy:
             benchmark=_MetadataBenchmark(cases_path(climb), meta),
         )
         assert "feedback/slices.md" in proposer.seen[0]
+
+
+class ReadingProposer(SpyProposer):
+    """Keeps what ``feedback/slots.md`` said at each call, or None when it was not there."""
+
+    def __init__(self, script: list[list[ScriptedArm]]) -> None:
+        super().__init__(script)
+        self.slots: list[str | None] = []
+
+    async def propose(self, workcopy: Path, brief: ProposerBrief, n: int) -> ProposerResult:
+        path = workcopy / "feedback" / "slots.md"
+        self.slots.append(path.read_text("utf-8") if path.is_file() else None)
+        return await super().propose(workcopy, brief, n)
+
+
+class TestSlotsFromSlices:
+    async def test_given_slots_from_slices_when_proposed_then_each_slot_aims_at_one_slice(
+        self, tmp_path: Path
+    ) -> None:
+        routing = FailureRouting(
+            slice_by=("family",), levers={"cites": "wording"}, slots_from="slices"
+        )
+        climb = make_climb(tmp_path, max_rounds=1, arms_per_round=3).model_copy(
+            update={"failure_routing": routing}
+        )
+        meta: dict[str, dict[str, JsonValue]] = {
+            "c1": {"family": "terms"},
+            "c2": {"family": "dates"},
+            "c3": {"family": "dates"},
+        }
+        proposer = ReadingProposer([[CITES]])
+        await run_climb(
+            climb,
+            tmp_path / "run",
+            proposer=proposer,
+            benchmark=_MetadataBenchmark(cases_path(climb), meta),
+        )
+        assert proposer.slots[0] == (
+            "# One slice of the misses per slot\n"
+            "\n"
+            "Each slot aims its arm at one slice, largest first. Every arm is still scored on "
+            "every case.\n"
+            "\n"
+            "- a1: family = dates: 2 of 2 cases failed (67% of the misses): c2, c3. "
+            "Levers: wording\n"
+            "- a2: family = terms: 1 of 1 cases failed (33% of the misses): c1. "
+            "Levers: wording\n"
+            "- a3: no slice left; aim it where the evidence points\n"
+        )
+
+    async def test_given_slices_without_slots_from_when_proposed_then_no_slot_is_aimed(
+        self, tmp_path: Path
+    ) -> None:
+        routing = FailureRouting(slice_by=("family",))
+        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"failure_routing": routing})
+        meta: dict[str, dict[str, JsonValue]] = {"c2": {"family": "dates"}}
+        proposer = ReadingProposer([[CITES]])
+        await run_climb(
+            climb,
+            tmp_path / "run",
+            proposer=proposer,
+            benchmark=_MetadataBenchmark(cases_path(climb), meta),
+        )
+        assert proposer.slots == [None]

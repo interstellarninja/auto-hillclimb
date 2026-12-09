@@ -199,6 +199,8 @@ control, no held-out set). A [path](paths.md) is a named family of runs through 
   person.
 - **slice** (`FailureSlice`) — The harness-routed failed cases that share one value of a case
   metadata key.
+- **slot aim** (`slots_from: slices`) — One slice per proposer slot, largest first, written
+  to `feedback/slots.md`.
 - **quarantine** (`Climb.quarantine`) — Cases taken out of a frozen set by declaration, with a
   reason. See [frozen evaluation](frozen-evaluation.md).
 - **case set hash** (`Climb.case_set_hash`) — The benchmark's hash, or a hash over it and the

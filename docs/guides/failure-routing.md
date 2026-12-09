@@ -101,6 +101,19 @@ remaining misses fall:
 - family = refunds: 2 of 2 cases failed (100% of the misses): h1, u1. Levers: structure, wording
 ```
 
+With `slots_from: slices` (it needs `slice_by`), `feedback/slots.md` also gives each slot
+one slice, largest first, so three arms do not all chase the largest family; a slot past the
+last slice is free, and every arm is still scored on every case:
+
+```
+- a1: family = dates: 2 of 2 cases failed (67% of the misses): c2, c3. Levers: wording
+- a2: family = terms: 1 of 1 cases failed (33% of the misses): c1. Levers: wording
+- a3: no slice left; aim it where the evidence points
+```
+
+Slices are clusters by declared keys only. Clustering by the content of failed runs (a model
+reading traces) waits for a classifier that is worth metering.
+
 At the end the climb routes once more over every cell, the held-out set included.
 
 ## 4. Read the queues

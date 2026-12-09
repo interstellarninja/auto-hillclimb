@@ -262,6 +262,16 @@ class FailureRouting(Frozen):
     #: names the lever of a failure mode a fact of the failed run reports (a bool or number as
     #: JSON: ``fact:unsafe=true``); when one matches it replaces the criterion-keyed levers.
     levers: dict[str, Lever] = Field(default_factory=dict)
+    #: ``slices``: slot ``a1`` is briefed on the largest slice of the misses, ``a2`` on the
+    #: next, and so on (``feedback/slots.md``); a slot past the last slice is free. Needs
+    #: ``slice_by``. None: the proposer spreads its slots as it sees fit.
+    slots_from: Literal["slices"] | None = None
+
+    @model_validator(mode="after")
+    def _slots(self) -> FailureRouting:
+        if self.slots_from is not None and not self.slice_by:
+            raise ValueError("slots_from: slices needs slice_by")
+        return self
 
 
 class RoutedCase(Frozen):
@@ -561,6 +571,9 @@ class Climb(Frozen):
             body["surface"].pop("reference", None)
         if not body["budget"].get("classifier_estimate_usd"):
             body["budget"].pop("classifier_estimate_usd", None)
+        routing = body.get("failure_routing")
+        if isinstance(routing, dict) and routing.get("slots_from") is None:
+            routing.pop("slots_from", None)
         canonical = json.dumps(body, sort_keys=True)
         return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

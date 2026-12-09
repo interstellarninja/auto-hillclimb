@@ -51,6 +51,7 @@ from auto_hillclimb.core.ports import (
 from auto_hillclimb.core.reward import Reward, get_reward
 from auto_hillclimb.core.routing import (
     render_slices,
+    render_slot_aims,
     rollout_records,
     route_failures,
     slice_failures,
@@ -174,8 +175,11 @@ class ClimbMachine:
         self._variants: dict[str, Variant] = {}
         #: Every arm this process built, with its round: what `_abandon` may have to record.
         self._built: dict[str, tuple[Arm, int]] = {}
-        #: Feedback notes for the next proposer call (``slices.md``), set by `_route`.
+        #: Feedback notes for the next proposer call (``slices.md``, ``slots.md``), set by
+        #: `_route`.
         self._notes: dict[str, str] = {}
+        #: The slots of the proposer call being prepared, for ``slots.md``.
+        self._slots: tuple[str, ...] = ()
 
     async def run(self) -> Terminal:
         """Run the climb to its terminal, or return the terminal it already has. Raises
@@ -514,6 +518,8 @@ class ClimbMachine:
             }
             slices = slice_failures(routed, cells, metadata, routing.slice_by)
             self._notes = {"slices.md": render_slices(slices)} if slices else {}
+            if slices and routing.slots_from == "slices" and self._slots:
+                self._notes["slots.md"] = render_slot_aims(slices, self._slots)
         for case in routed:
             if case.route != "harness":
                 self._ledger.queue(QueueEntry(**case.model_dump(), round=round, stage=stage))
@@ -738,6 +744,7 @@ class ClimbMachine:
             held_out = {case.id for case in self._cases("held_out")}
             shown = [r for r in self._ledger.case_results() if r.case_id not in held_out]
             self._notes = {}
+            self._slots = slots
             if self._climb.failure_routing is not None:
                 away = await self._route(shown, plan.round, "propose")
                 shown = [r for r in shown if r.case_id not in away]

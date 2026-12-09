@@ -13,7 +13,7 @@ The evidence in this folder comes from very few tasks, possibly one. A change is
 ## What is in this folder
 
 - `arms/<slot>/tree/`: one copy of the harness surface for each arm slot. The slots are: $slots. The files you may change are: $include. Read every one of them before deciding anything; comments in the files say what each part controls.
-- `feedback/`: for each scored run so far, the criteria that were not passed and the judge's reason for each. Read only.
+- `feedback/`: for each scored run so far, the criteria that were not passed and the judge's reason for each. Read only. When the climb groups its misses, `feedback/slices.md` says where they fall, and `feedback/slots.md`, when present, names the slice each slot is to aim at.
 - `traces/`: for each run so far, a trimmed trace as JSON lines: the system text and tool descriptions the agent ran under, each model call with its tokens and cost, each tool call with its arguments and the size and start of its result, and how the run ended. Long text is cut. Read only.
 - `ledger/ledger.jsonl` and `ledger/cases.jsonl`: every earlier attempt and every scored run, in full. Read only.
 

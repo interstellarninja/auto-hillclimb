@@ -42,6 +42,7 @@ __all__ = [
     "failed",
     "failed_criteria",
     "render_slices",
+    "render_slot_aims",
     "rollout_records",
     "route_failures",
     "slice_failures",
@@ -303,4 +304,27 @@ def render_slices(slices: Sequence[FailureSlice]) -> str:
             f"- {s.key} = {s.value}: {len(s.failed)} of {s.cases} cases failed "
             f"({s.share:.0%} of the misses): {', '.join(s.failed)}{levers}"
         )
+    return "\n".join(lines) + "\n"
+
+
+def render_slot_aims(slices: Sequence[FailureSlice], slots: Sequence[str]) -> str:
+    """``feedback/slots.md``: slot ``a1`` aims at the largest slice, ``a2`` the next, and so
+    on; a slot past the last slice is free."""
+    lines = [
+        "# One slice of the misses per slot",
+        "",
+        "Each slot aims its arm at one slice, largest first. Every arm is still scored on every "
+        "case.",
+        "",
+    ]
+    for i, slot in enumerate(slots):
+        if i < len(slices):
+            s = slices[i]
+            levers = f". Levers: {', '.join(s.levers)}" if s.levers else ""
+            lines.append(
+                f"- {slot}: {s.key} = {s.value}: {len(s.failed)} of {s.cases} cases failed "
+                f"({s.share:.0%} of the misses): {', '.join(s.failed)}{levers}"
+            )
+        else:
+            lines.append(f"- {slot}: no slice left; aim it where the evidence points")
     return "\n".join(lines) + "\n"

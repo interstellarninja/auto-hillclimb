@@ -107,6 +107,10 @@ those cases. Slices are ordered by share, largest first. A case without the key 
 slice of it; a list value puts the case in one slice per member. Slices change what the
 proposer reads, not how arms are selected.
 
+`failure_routing.slots_from: slices` aims the proposer's slots: `feedback/slots.md` gives slot
+`a1` the largest slice, `a2` the next, and so on (`core.routing.render_slot_aims`). The
+comparison stays a race: every arm runs every case.
+
 ## Levers
 
 `failure_routing.levers` maps a criterion id, `gate:<name>` or `fact:<name>=<value>` to a

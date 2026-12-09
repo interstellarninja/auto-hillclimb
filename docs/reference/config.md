@@ -152,6 +152,7 @@ Each item of the list:
 | `classifier_options` | mapping | `{}` | read by the classifier's factory |
 | `slice_by` | list of metadata keys | `[]` | group the fixable misses into `feedback/slices.md` |
 | `levers` | mapping of key to lever | `{}` | a criterion id, `gate:<name>` or `fact:<name>=<value>` to `wording`, `tool_description`, `schema`, `structure` or `config` |
+| `slots_from` | `slices` or none | `none` | `slices`: slot `a1` is briefed on the largest slice, `a2` the next, in `feedback/slots.md`; needs `slice_by` |
 
 ## carry_over
 
