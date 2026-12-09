@@ -145,7 +145,7 @@ Each item of the list:
 | `criteria` | mapping of criterion id to route | `{}` | failed criteria that route a case (`harness`, `context`, `case_defect`, `train`) |
 | `defect_min_arms` | integer, at least 2 | `2` | arms that must fail every cell the same way for `case_defect` |
 | `train_min_arms` | integer, at least 2 | `3` | arms that must fail every cell in different ways for `train` |
-| `min_cells` | integer, at least 1 | `4` | scored cells needed before `case_defect` is called |
+| `min_cells` | integer, at least 1 | `4` | scored cells needed before `case_defect` or `train` is called |
 | `fail_below` | number above 0, at most 1 | `1` | a scored cell with a reward below this failed |
 | `classifier` | string or none | `none` | a name in `auto_hillclimb.failure_classifiers` |
 | `classifier_options` | mapping | `{}` | read by the classifier's factory |

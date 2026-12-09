@@ -116,6 +116,19 @@ class TestRouteFailures:
             "arm scored above the base on it"
         )
 
+    def test_given_different_failures_on_three_arms_below_min_cells_when_routed_then_not_train(
+        self,
+    ) -> None:
+        cells = [
+            cell("base", "c2", failed=("judge",)),
+            cell("r1-a1", "c2", failed=("tool",)),
+            cell("r2-a1", "c2", failed=("judge", "tool")),
+        ]
+        routed = route_failures(cells, ROUTING)
+        assert [(r.route, r.signal, r.failed_cells, r.cells) for r in routed] == [
+            ("harness", "too_few_runs", 3, 3)
+        ]
+
     def test_given_an_arm_that_scored_above_the_base_when_routed_then_not_train(self) -> None:
         cells = [
             cell("base", "c2", failed=("judge", "tool")),

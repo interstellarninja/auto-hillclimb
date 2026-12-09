@@ -129,7 +129,13 @@ def _route(
             "same_failure_on_every_arm",
             f"{where} failed the same criteria: {', '.join(next(iter(signatures)))}",
         )
-    if every and len(signatures) > 1 and len(arms) >= routing.train_min_arms and not _moved(cells):
+    if (
+        every
+        and enough
+        and len(signatures) > 1
+        and len(arms) >= routing.train_min_arms
+        and not _moved(cells)
+    ):
         return routed(
             "train",
             "fails_on_every_arm",

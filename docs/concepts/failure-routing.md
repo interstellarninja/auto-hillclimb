@@ -35,7 +35,7 @@ flowchart TD
     D -- "yes" --> R1["that route: declared_criteria"]
     D -- "no" --> CD{"every cell failed, the same way, on at least defect_min_arms arms and min_cells cells?"}
     CD -- "yes" --> R2["case_defect: same_failure_on_every_arm"]
-    CD -- "no" --> TR{"every cell failed, in different ways, on at least train_min_arms arms, and no arm scored above the base?"}
+    CD -- "no" --> TR{"every cell failed, in different ways, on at least train_min_arms arms and min_cells cells, and no arm scored above the base?"}
     TR -- "yes" --> R3["train: fails_on_every_arm"]
     TR -- "no" --> CL{"a declared classifier names a route?"}
     CL -- "yes" --> R4["that route: classifier"]
@@ -49,14 +49,15 @@ flowchart TD
 |---|---|---|---|
 | 1 | `declared_criteria` | the declared one | every failed criterion or gate not declared `harness` is declared in `failure_routing.criteria`, all to the same route |
 | 2 | `same_failure_on_every_arm` | `case_defect` | every cell failed, with one signature, over at least `defect_min_arms` arms (default 2) and `min_cells` cells (default 4) |
-| 3 | `fails_on_every_arm` | `train` | every cell failed, with more than one signature, over at least `train_min_arms` arms (default 3), and no arm scored above the base's best on the case |
+| 3 | `fails_on_every_arm` | `train` | every cell failed, with more than one signature, over at least `train_min_arms` arms (default 3) and `min_cells` cells, and no arm scored above the base's best on the case |
 | 4 | `classifier` | the classifier's | a declared classifier named a route for a case left open by 1 to 3 |
 | 5 | `arm_progressed` | `harness` | every cell failed over at least `train_min_arms` arms and `min_cells` cells, in different ways, and an arm scored above the base |
 | 6 | `too_few_runs` | `harness` | every cell failed, and none of the above applied |
 | 7 | `passed_elsewhere` | `harness` | some cell of the case passed |
 
 A criterion declared `harness` (a summary criterion such as `task`) neither routes nor blocks
-signal 1. Signal 3 does not apply the `min_cells` floor (signal 2 does).
+signal 1. Signals 2 and 3 both need `min_cells` scored cells: one failed run per arm is not a
+pattern.
 
 **The classifier** (`failure_routing.classifier`, a name in the
 `auto_hillclimb.failure_classifiers` entry-point group) is asked only about the cases signals
