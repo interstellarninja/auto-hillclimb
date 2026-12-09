@@ -26,6 +26,10 @@ TRACES: list[dict[str, object]] = [
 ]
 
 
+#: The hash of TRACES as imported before the episode roles existed.
+HASH_BEFORE_ROLES = "29fa9ce01af29717c7f57c028127054c2e734e7173bdd1529cd5f8ee3b5f14b6"
+
+
 def write(tmp_path: Path, rows: list[dict[str, object]]) -> Path:
     path = tmp_path / "traces.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in rows), "utf-8")
@@ -86,3 +90,64 @@ class TestImportTraces:
         assert main(["import-traces", str(write(tmp_path, TRACES)), str(tmp_path / "s")]) == 0
         out = capsys.readouterr().out
         assert out.startswith("3 cases (1 trace without an outcome skipped), case set ")
+
+
+class TestEpisodeRoles:
+    """The same lines may carry the roles an episode needs: a target, an outcome kind, where
+    the line came from and a split."""
+
+    def test_given_a_derived_episode_without_an_outcome_when_imported_then_it_is_a_case(
+        self, tmp_path: Path
+    ) -> None:
+        rows: list[dict[str, object]] = [
+            {
+                "id": "e1",
+                "prompt": "Check the ratio.",
+                "target": {"verdict": "breach"},
+                "outcome_kind": "derived",
+                "metadata": {"entity": "acme"},
+            }
+        ]
+        manifest = import_traces(write(tmp_path, rows), tmp_path / "set")
+        line = (tmp_path / "set" / "cases.jsonl").read_text("utf-8").splitlines()[0]
+        assert (manifest.cases, manifest.skipped) == (1, 0)
+        assert Case.model_validate_json(line).metadata == {
+            "entity": "acme",
+            "outcome_kind": "derived",
+            "source_line": 1,
+            "target": {"verdict": "breach"},
+        }
+
+    def test_given_a_measured_line_without_an_outcome_when_imported_then_it_is_skipped(
+        self, tmp_path: Path
+    ) -> None:
+        rows: list[dict[str, object]] = [
+            {"prompt": "p", "target": {"verdict": "within"}, "outcome_kind": "measured"}
+        ]
+        assert import_traces(write(tmp_path, rows), tmp_path / "set").skipped == 1
+
+    def test_given_a_held_out_synthetic_line_when_imported_then_it_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        rows: list[dict[str, object]] = [
+            {"prompt": "p", "outcome": 1, "provenance": "synthetic", "split": "held_out"}
+        ]
+        with pytest.raises(
+            ClimbRefused, match=r"line 1: (.|\n)*a synthetic case is never held out"
+        ):
+            import_traces(write(tmp_path, rows), tmp_path / "set")
+
+    def test_given_a_split_when_imported_then_the_case_keeps_it(self, tmp_path: Path) -> None:
+        rows: list[dict[str, object]] = [
+            {"id": "h", "prompt": "p", "outcome": 1, "provenance": "override", "split": "held_out"}
+        ]
+        import_traces(write(tmp_path, rows), tmp_path / "set")
+        line = (tmp_path / "set" / "cases.jsonl").read_text("utf-8").splitlines()[0]
+        case = Case.model_validate_json(line)
+        assert (case.split, case.metadata["provenance"]) == ("held_out", "override")
+
+    def test_given_lines_without_roles_when_imported_then_the_hash_is_unchanged(
+        self, tmp_path: Path
+    ) -> None:
+        manifest = import_traces(write(tmp_path, TRACES), tmp_path / "set")
+        assert manifest.case_set_hash == HASH_BEFORE_ROLES

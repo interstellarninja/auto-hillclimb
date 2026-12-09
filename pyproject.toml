@@ -33,6 +33,7 @@ fake = "auto_hillclimb.adapters.targets.fake:create"
 hermes = "auto_hillclimb.adapters.targets.hermes:create"
 
 [project.entry-points."auto_hillclimb.benchmarks"]
+episodes = "auto_hillclimb.adapters.benchmarks.episodes:create"
 fake = "auto_hillclimb.adapters.benchmarks.fake:create"
 lab = "auto_hillclimb.adapters.benchmarks.lab.factory:create"
 terminal_bench = "auto_hillclimb.adapters.benchmarks.terminal_bench.factory:create"

@@ -1,12 +1,24 @@
 """Traces of a deployed agent, with the outcome each one had, as a frozen case set.
 
-    traces.jsonl  {"id"?, "prompt", "completion"?, "outcome", "context"?, "metadata"?}
-         │        one per line; a line with no outcome is not a case and is skipped
+    traces.jsonl  {"id"?, "prompt", "completion"?, "outcome", "context"?, "metadata"?,
+         │         "target"?, "outcome_kind"?, "provenance"?, "split"?}
+         │        one per line; a line with no outcome is not a case and is skipped, unless
+         │        its outcome is ``derived`` and it has a target
          ▼
     <out>/cases.jsonl     one `Case` per line, split ``full``; its metadata holds the outcome
                           (a number from 0 to 1; ``pass`` and true are 1, ``fail`` and false
                           0), the completion the deployed agent gave, and the source line
     <out>/manifest.json   how many cases, how many skipped, and the case set's hash
+
+The episode roles, each optional and copied into the metadata only when given (so lines
+without them keep the hash they had):
+
+    target        the fields a correct answer has (an `episodes` benchmark compares to them)
+    outcome_kind  ``measured`` (what followed, observed), ``derived`` (a label computed from
+                  the record, not observed) or ``override`` (a person's correction)
+    provenance    ``recorded``, ``synthetic`` (written to fill a gap; never held out) or
+                  ``override``
+    split         ``full`` or ``held_out``; without it a case is ``full``
 
 The hash is over the case lines, so the same traces give the same hash. A set once written is
 frozen: importing different traces into the same folder is refused. A case without an id is
@@ -19,9 +31,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
 from auto_hillclimb.core.errors import ClimbRefused
 from auto_hillclimb.core.task import Case
@@ -38,6 +50,18 @@ class _Trace(BaseModel):
     outcome: float | bool | str | None = None
     context: str | None = None
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
+    target: dict[str, JsonValue] | None = None
+    outcome_kind: Literal["measured", "derived", "override"] | None = None
+    provenance: Literal["recorded", "synthetic", "override"] | None = None
+    split: Literal["full", "held_out"] | None = None
+
+    @model_validator(mode="after")
+    def _roles(self) -> _Trace:
+        if self.provenance == "synthetic" and self.split == "held_out":
+            raise ValueError("a synthetic case is never held out")
+        if self.outcome_kind == "derived" and self.target is None:
+            raise ValueError("a derived outcome is read from a target, and there is none")
+        return self
 
 
 class TraceSetManifest(BaseModel):
@@ -72,17 +96,22 @@ def import_traces(source: Path, out: Path) -> TraceSetManifest:
             continue
         try:
             trace = _Trace.model_validate(json.loads(line))
-            if trace.outcome is None:
+            if trace.outcome is None and trace.outcome_kind != "derived":
                 skipped += 1
                 continue
-            outcome = _outcome(trace.outcome)
+            outcome = None if trace.outcome is None else _outcome(trace.outcome)
         except (ValueError, ValidationError) as exc:
             raise ClimbRefused(f"{source} line {number}: {exc}") from exc
         case_id = trace.id or "t-" + hashlib.sha256(trace.prompt.encode("utf-8")).hexdigest()[:8]
         if case_id in seen:
             raise ClimbRefused(f"{source} line {number}: the case id {case_id} is used twice")
         seen.add(case_id)
-        metadata: dict[str, Any] = {**trace.metadata, "outcome": outcome, "source_line": number}
+        metadata: dict[str, Any] = {**trace.metadata, "source_line": number}
+        if outcome is not None:
+            metadata["outcome"] = outcome
+        for role in ("target", "outcome_kind", "provenance"):
+            if (value := getattr(trace, role)) is not None:
+                metadata[role] = value
         if trace.completion is not None:
             metadata["reference_completion"] = trace.completion
         cases.append(
@@ -90,7 +119,7 @@ def import_traces(source: Path, out: Path) -> TraceSetManifest:
                 id=case_id,
                 prompt=trace.prompt,
                 context=trace.context,
-                split="full",
+                split=trace.split or "full",
                 metadata=dict(sorted(metadata.items())),
             )
         )

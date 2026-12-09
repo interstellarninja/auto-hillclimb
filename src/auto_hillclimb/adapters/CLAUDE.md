@@ -7,7 +7,7 @@ The boundary to everything that is not this package: the harness being improved,
 ## What lives here
 
 - `targets/`: one module or package per harness.
-- `benchmarks/`: one per task set.
+- `benchmarks/`: one per task set. `episodes` is the generic one: a frozen case set as `import-traces` writes it, scored by code against each episode's target (`match`) or a fact the target reports (`fact`), as criteria or hard gates.
 - `proposers/`: one per kind of proposer.
 - `classifiers/`: failure classifiers, asked where a failed case goes when no deterministic signal says.
 - `common/`: what more than one adapter needs (the Word renderer, the trace writer, option readers).
