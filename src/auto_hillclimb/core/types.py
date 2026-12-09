@@ -806,6 +806,13 @@ class Selection(Frozen):
     winner_id: str | None
     #: None: the climb did not measure it (`Climb.noise_reading` is ``none``).
     noise_floor: float | None
+    #: The arm the noise reading was measured on: always the base, whichever arm is the
+    #: round's incumbent.
+    noise_measured_on: str = BASE_ARM_ID
+    #: When the incumbent is not that arm: the round's control (a rerun of the incumbent)
+    #: against the incumbent, case by case. Reported beside the reading; selection never
+    #: reads it. None: the incumbent is the base, or the round had no scored control.
+    incumbent_noise: float | None = None
     min_effect: float = 0.0
     #: What the verifier's class added to both the noise reading and the minimum effect.
     verifier_margin: float = 0.0

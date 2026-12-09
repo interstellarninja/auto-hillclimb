@@ -67,7 +67,12 @@ difference of the means would then read zero where the runs disagree. On the sam
 $`\nu \ge |S_{\text{base}} - S_{\text{repeat}}|`$.
 
 The noise reading is taken once, at the baseline, on the base arm. Later rounds compare
-against a new incumbent with the same $`\nu`$.
+against a new incumbent with the same $`\nu`$. A round whose incumbent is not the base says so
+in its reason (`Selection.noise_measured_on`), and, when the round ran a control, gives the
+control against the incumbent case by case beside it (`Selection.incumbent_noise`): the
+incumbent's own reading from a rerun the round paid for anyway. Selection does not read it;
+using it, or re-measuring the incumbent with a repeat of its own, would change the keep rule,
+and waits until replays show which climbs it would change.
 
 With `noise_reading: none` the base is scored once, $`\nu`$ is not measured, and **no arm can
 be selected**: a lead cannot be told from noise.

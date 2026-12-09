@@ -18,9 +18,10 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 
-from auto_hillclimb.core.aggregate import Aggregate, group_scores
+from auto_hillclimb.core.aggregate import Aggregate, case_disagreement, group_scores
 from auto_hillclimb.core.thresholds import all_met, check_thresholds, hard_misses
 from auto_hillclimb.core.types import (
+    BASE_ARM_ID,
     ArmStanding,
     Attempt,
     CaseResult,
@@ -86,6 +87,39 @@ class RaceStrategy:
         )
 
     def select(
+        self, pool: Pool, attempts: Sequence[Attempt], noise_floor: float | None
+    ) -> Selection:
+        """The round's winner or none. The noise reading was measured on the base; when the
+        incumbent is another arm the selection says so, and gives the round's control against
+        the incumbent beside it (`Selection.incumbent_noise`), without reading it."""
+        selection = self._select(pool, attempts, noise_floor)
+        if pool.base_id == BASE_ARM_ID or noise_floor is None:
+            return selection
+        control = next(
+            (a for a in attempts if pool.arm(a.arm_id).kind == "control" and a.status == "scored"),
+            None,
+        )
+        reading = (
+            None
+            if control is None
+            else case_disagreement(
+                pool.attempt(pool.base_id).case_results, control.case_results, self._aggregate
+            )
+        )
+        beside = (
+            f" ({control.arm_id} against {pool.base_id}: {reading:.4f})"
+            if (control is not None and reading is not None)
+            else ""
+        )
+        return selection.model_copy(
+            update={
+                "incumbent_noise": reading,
+                "reason": f"{selection.reason}; the noise reading was measured on "
+                f"{BASE_ARM_ID}, not on {pool.base_id}{beside}",
+            }
+        )
+
+    def _select(
         self, pool: Pool, attempts: Sequence[Attempt], noise_floor: float | None
     ) -> Selection:
         base = pool.attempt(pool.base_id)

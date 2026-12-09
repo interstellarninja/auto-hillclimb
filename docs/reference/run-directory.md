@@ -84,6 +84,8 @@ the round on resume.
 | `base_id` | string | the incumbent the arms were compared with |
 | `winner_id` | string or null | the round's winner |
 | `noise_floor` | number or null | the noise reading used |
+| `noise_measured_on` | string | the arm the noise reading was measured on: `base` |
+| `incumbent_noise` | number or null | when the incumbent is not `base`: the round's control against the incumbent, case by case; reported, never read by selection |
 | `min_effect` | number | the minimum effect used |
 | `verifier_margin` | number | what the verifier's class added to both bars |
 | `standings` | list | one per arm at the full stage ([below](#statejson-standings)) |

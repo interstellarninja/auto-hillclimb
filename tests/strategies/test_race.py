@@ -352,3 +352,41 @@ class TestThresholds:
             None,
             "base already reaches every threshold, so no arm is selected for reaching them",
         )
+
+
+class TestRaceNoiseOfTheIncumbent:
+    """The noise reading is measured on the base once; a later incumbent has none of its own.
+    The selection says so, and reads the round's control against the incumbent beside it."""
+
+    def incumbent_pool(self) -> Pool:
+        return Pool(
+            base_id="r1-a1",
+            arms=(
+                arm("base", "base"),
+                arm("r1-a1"),
+                arm("r2-control", "control"),
+                arm("r2-a1"),
+            ),
+            attempts=(attempt("base", (2, 2)), attempt("r1-a1", (3, 3))),
+        )
+
+    def test_given_a_later_incumbent_when_selected_then_the_reading_says_where_it_was_measured(
+        self,
+    ) -> None:
+        selection = RaceStrategy(arms_per_round=1, resamples=200).select(
+            self.incumbent_pool(),
+            (attempt("r2-control", (3, 2)), attempt("r2-a1", (4, 4))),
+            0.0,
+        )
+        assert (selection.winner_id, selection.noise_measured_on) == ("r2-a1", "base")
+        assert selection.incumbent_noise == pytest.approx(0.125)
+        assert selection.reason == (
+            "r2-a1 leads r1-a1 by +0.2500, more than the noise reading 0.0000 and at least the "
+            "minimum effect 0.0000; the noise reading was measured on base, not on r1-a1 "
+            "(r2-control against r1-a1: 0.1250)"
+        )
+
+    def test_given_the_base_as_incumbent_when_selected_then_nothing_is_added(self) -> None:
+        selection = select(attempt("r1-control", (2, 2)), attempt("r1-a1", (3, 3)), noise=0.1)
+        assert (selection.noise_measured_on, selection.incumbent_noise) == ("base", None)
+        assert "measured on" not in selection.reason
