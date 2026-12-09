@@ -91,6 +91,7 @@ it was on their date; the pages above describe it as it is.
 - [Self-improvement session 1](notes/self-improve-1.md): case-level noise, held-out confirmation, inconclusive cells, replay, binds, quarantine, preflight
 - [Self-improvement session 2](notes/self-improve-2.md): failure routing, verifier strength, carry-over, late outcomes, traces as cases
 - [Self-improvement session 3](notes/self-improve-3.md): episodes, grouped held-out splits, thresholds and goals, slices and levers, priors
+- [Improvement topologies between climbs](notes/persistent-agents-topologies.md): findings on base drift, capture, trajectory facts and climbs on a trigger
 
 The design record written before the code is [architecture.html](architecture.html): draft 2,
 out of date in parts, kept as history.

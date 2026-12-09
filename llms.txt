@@ -55,3 +55,4 @@ Start with AGENTS.md (commands, layering, invariants) and docs/concepts/vocabula
 - [docs/notes/self-improve-1.md](docs/notes/self-improve-1.md): self-improvement session 1.
 - [docs/notes/self-improve-2.md](docs/notes/self-improve-2.md): self-improvement session 2.
 - [docs/notes/self-improve-3.md](docs/notes/self-improve-3.md): self-improvement session 3.
+- [docs/notes/persistent-agents-topologies.md](docs/notes/persistent-agents-topologies.md): improvement topologies between climbs (findings).
