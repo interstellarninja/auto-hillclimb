@@ -21,6 +21,7 @@ __all__ = [
     "SandboxError",
     "TargetError",
     "TerminalAlreadyWritten",
+    "UnpricedModel",
 ]
 
 
@@ -89,3 +90,15 @@ class SandboxError(AutoHillclimbError):
 
 class BenchmarkError(AutoHillclimbError):
     """A benchmark adapter could not fetch, read or stage its task set."""
+
+
+class UnpricedModel(KeyError):
+    """A usage row names a model the price table has no row for. A price is never guessed:
+    the engine charges the call what was reserved for it instead."""
+
+    def __init__(self, model: str, priced: Sequence[str] = ()) -> None:
+        super().__init__(f"no price for model {model!r}; priced: {sorted(priced)}")
+        self.model = model
+
+    def __str__(self) -> str:
+        return str(self.args[0])

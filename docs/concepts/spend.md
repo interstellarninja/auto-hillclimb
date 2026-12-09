@@ -109,8 +109,9 @@ not counted, and it runs again.
 A target or judge that reports tokens and no cost is priced by `PriceTableMeter`: a table of
 published prices per model, each row citing the page and the date it was read
 (`services/metering.py`). A model with no price is an error, never a guess: the cell becomes
-`inconclusive` and is charged its reservation. A target on a model the table does not price
-should report `cost_usd` itself.
+`inconclusive` and is charged its reservation; a failed run whose usage names such a model is
+`crashed` and charged its reservation, with the model named in its error. A target on a model
+the table does not price should report `cost_usd` itself.
 
 ## Estimates printed before a run
 

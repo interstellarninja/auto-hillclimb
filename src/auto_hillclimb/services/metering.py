@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from auto_hillclimb.core.errors import UnpricedModel
 from auto_hillclimb.core.types import UsageRow
 
 __all__ = ["PRICING", "PriceTableMeter", "Pricing", "call_cost", "pricing_for", "prompt_tokens"]
@@ -58,7 +59,7 @@ def pricing_for(model: str, table: Mapping[str, Pricing] = PRICING) -> Pricing:
     for key in sorted(table, key=len, reverse=True):
         if model.startswith(key) or key in model:
             return table[key]
-    raise KeyError(f"no price for model {model!r}; priced: {sorted(table)}")
+    raise UnpricedModel(model, tuple(table))
 
 
 def prompt_tokens(row: UsageRow) -> int:

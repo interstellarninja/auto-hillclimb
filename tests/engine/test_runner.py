@@ -70,6 +70,7 @@ class SlowTarget(FakeTarget):
     die_on: str | None = None
     cost_usd: float | None = None
     fail_with: Exception | None = None
+    usage_model: str | None = None
 
     async def run_case(self, variant: Variant, case: CaseInput, limits: Limits) -> RunOutcome:
         if case.case_id == self.die_on:
@@ -83,7 +84,10 @@ class SlowTarget(FakeTarget):
         await asyncio.sleep(0.01)
         self.in_flight -= 1
         outcome = await super().run_case(variant, case, limits)
-        return outcome.model_copy(update={"cost_usd": self.cost_usd})
+        usage = outcome.usage
+        if self.usage_model is not None:
+            usage = tuple(row.model_copy(update={"model": self.usage_model}) for row in usage)
+        return outcome.model_copy(update={"cost_usd": self.cost_usd, "usage": usage})
 
 
 class SpyBenchmark(FakeBenchmark):
@@ -398,6 +402,41 @@ class TestRunnerCrashCost:
         batch = await world.runner.run(await world.cells("c2"))
         result = batch.results[("base", "c2", 0)]
         assert (result.agent_cost_usd, result.cost_estimated) == (CELL_USD, True)
+
+    async def test_given_a_failed_run_on_an_unpriced_model_when_run_then_its_reservation_is_charged(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        usage = (UsageRow(model="unpriced-model", input_tokens=1_000, output_tokens=500),)
+        world.target.fail_with = TargetError("the turn failed", usage=usage)
+        batch = await world.runner.run(await world.cells("c2"))
+        result = batch.results[("base", "c2", 0)]
+        assert (result.status, result.agent_cost_usd, result.cost_estimated) == (
+            "crashed",
+            CELL_USD,
+            True,
+        )
+        assert result.error == (
+            "TargetError: the turn failed; its usage could not be priced (no price for model "
+            "'unpriced-model'), so it is charged what was reserved"
+        )
+        assert world.ledger.case_results() == [result]
+        assert world.gate.calls == [("reserve", ("base", "c2", 0)), ("settle", ("base", "c2", 0))]
+        assert world.gate.spent_usd == pytest.approx(CELL_USD)
+
+    async def test_given_a_run_on_an_unpriced_model_when_it_ends_then_it_is_inconclusive(
+        self, tmp_path: Path
+    ) -> None:
+        world = World(tmp_path)
+        world.target.usage_model = "unpriced-model"
+        batch = await world.runner.run(await world.cells("c2"))
+        result = batch.results[("base", "c2", 0)]
+        assert (result.status, result.agent_cost_usd, result.cost_estimated) == (
+            "inconclusive",
+            CELL_USD,
+            True,
+        )
+        assert world.gate.spent_usd == pytest.approx(CELL_USD)
 
     async def test_given_a_case_that_cannot_be_staged_when_run_then_it_costs_nothing(
         self, tmp_path: Path

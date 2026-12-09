@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from auto_hillclimb.core.errors import BudgetExhausted, ClimbPaused, TargetError
+from auto_hillclimb.core.errors import BudgetExhausted, ClimbPaused, TargetError, UnpricedModel
 from auto_hillclimb.core.ports import (
     BenchmarkAdapter,
     LedgerStore,
@@ -42,6 +42,10 @@ from auto_hillclimb.core.types import (
 __all__ = ["Batch", "Cell", "ProposerCall", "Runner"]
 
 _EPSILON = 1e-9
+
+
+def _unpriced(exc: UnpricedModel) -> str:
+    return f"its usage could not be priced (no price for model {exc.model!r})"
 
 
 @dataclass(frozen=True)
@@ -188,7 +192,10 @@ class Runner:
                 agent_cost = 0.0
             elif outcome is None and isinstance(exc, TargetError) and exc.usage is not None:
                 failed_usage = exc.usage
-                agent_cost = round(self._meter.cost(failed_usage), 6)
+                try:
+                    agent_cost = round(self._meter.cost(failed_usage), 6)
+                except UnpricedModel as unpriced:
+                    error += f"; {_unpriced(unpriced)}, so it is charged what was reserved"
         finally:
             # Also on a cancellation: whatever the case was staged in is given back.
             if staged is not None:
@@ -241,6 +248,7 @@ class Runner:
         return result.model_copy(update={"reward": self._reward.compute(result)})
 
     def _price(self, reported: float | None, source: RunOutcome | CaseScore) -> float:
+        """What a call cost: what it reported, else its usage priced. Raises `UnpricedModel`."""
         return round(self._meter.cost(source.usage) if reported is None else reported, 6)
 
     async def propose(
