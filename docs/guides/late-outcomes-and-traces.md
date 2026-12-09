@@ -51,6 +51,57 @@ Late outcomes do not change any decision. They are evidence for the next climb: 
 whose late outcomes disagree with its rewards points at the verifier, and the verifier class
 the next climb declares should say so ([selection](../concepts/selection.md#the-verifier-margin)).
 
+## Arm outcomes and promotion
+
+The late outcomes that matter for a harness are often about the arm, not a cell: the winner's
+change was merged, then reverted, or did worse in use. Leave out `--case` and `--trial`:
+
+```bash
+uv run auto-hillclimb outcome runs/fake-climb --arm r2-a1 --reward 0 --reverted \
+    --source "release review" --at 2026-12-21T09:00:00Z
+uv run auto-hillclimb promotion runs/fake-climb      # blocked: exit 5
+uv run auto-hillclimb outcome runs/fake-climb --arm r2-a1 --reward 1 --clears \
+    --source "owner" --at 2026-12-22T09:00:00Z --note "reverted for an unrelated outage"
+uv run auto-hillclimb promotion runs/fake-climb      # clear: exit 0
+```
+
+```python runnable
+from auto_hillclimb.api.cli import main
+
+assert main(["run", "examples/fake_climb.yaml"]) == 0
+arm = ["outcome", "runs/fake-climb", "--arm", "r2-a1"]
+assert (
+    main(
+        [
+            *arm,
+            "--reward",
+            "0",
+            "--reverted",
+            "--source",
+            "release review",
+            "--at",
+            "2026-12-21T09:00:00Z",
+        ]
+    )
+    == 0
+)
+assert main(["promotion", "runs/fake-climb"]) == 5
+assert (
+    main([*arm, "--reward", "1", "--clears", "--source", "owner", "--at", "2026-12-22T09:00:00Z"])
+    == 0
+)
+assert main(["promotion", "runs/fake-climb"]) == 0
+```
+
+- The lineage is the winner and every arm it descends from; name earlier climbs' run
+  directories after the first to add their winners (the climbs this one's base came from).
+- A reverted arm blocks, and so does a late reward below the winner's held-out score (else its
+  full-stage score) by more than the noise reading.
+- A later `--clears` outcome on any arm of the lineage clears every block before it. Only a
+  person should record one.
+- Outcomes never change a recorded verdict: selection reads the frozen run, promotion reads
+  what happened after it.
+
 ## Import a deployed agent's traces
 
 ```bash

@@ -248,13 +248,15 @@ not.
 
 ## outcomes.jsonl
 
-`LateOutcome`: what became of a recorded cell after the climb.
+`LateOutcome`: what became of a recorded cell, or of an arm, after the climb.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `arm_id` | string | the cell's arm |
-| `case_id` | string | the cell's case |
-| `trial` | integer | the cell's trial |
+| `arm_id` | string | the cell's arm, or the arm |
+| `case_id` | string or null | the cell's case; null for an arm-level outcome |
+| `trial` | integer or null | the cell's trial; null for an arm-level outcome |
+| `reverted` | boolean | arm-level: its change was taken back out |
+| `clears` | boolean | arm-level: a person clears the lineage's earlier blocks |
 | `reward` | number, 0 to 1 | the late reward |
 | `source` | string | who or what reported it |
 | `at` | ISO 8601 string | when it was known |

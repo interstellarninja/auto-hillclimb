@@ -738,21 +738,43 @@ class CaseResult(Frozen):
 
 
 class LateOutcome(Frozen):
-    """What became of one recorded cell after the climb (a deployment's result, a person's
-    review). One line of ``outcomes.jsonl``; the cell's own row is never rewritten."""
+    """What became of one recorded cell, or of one arm, after the climb (a deployment's
+    result, a person's review, a merge or a revert). One line of ``outcomes.jsonl``; the
+    cell's own row is never rewritten, and no recorded verdict reads it.
+
+    With ``case_id`` and ``trial`` it is about a cell; with neither, about the arm as a whole
+    (the change was merged, reverted, or did worse in use)."""
 
     arm_id: str = Field(min_length=1)
-    case_id: str = Field(min_length=1)
-    trial: int = Field(ge=0)
+    case_id: str | None = Field(default=None, min_length=1)
+    trial: int | None = Field(default=None, ge=0)
     reward: float = Field(ge=0.0, le=1.0)
+    #: The arm's change was taken back out after it was promoted. Arm-level only.
+    reverted: bool = False
+    #: A person read the arm's earlier outcomes and clears its lineage for promotion again.
+    #: Arm-level only.
+    clears: bool = False
     #: Who or what reported it.
     source: str = Field(min_length=1)
     #: When it was known, as ISO 8601.
     at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T")
     note: str = ""
 
+    @model_validator(mode="after")
+    def _level(self) -> LateOutcome:
+        if (self.case_id is None) != (self.trial is None):
+            raise ValueError("a cell's outcome names its case and trial; an arm's names neither")
+        if self.case_id is not None and (self.reverted or self.clears):
+            raise ValueError("reverted and clears are about an arm, not a cell")
+        return self
+
+    @property
+    def arm_level(self) -> bool:
+        return self.case_id is None
+
     @property
     def key(self) -> CellKey:
+        assert self.case_id is not None and self.trial is not None, "an arm-level outcome"
         return (self.arm_id, self.case_id, self.trial)
 
 

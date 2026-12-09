@@ -13,6 +13,7 @@ One concern per module, each behind a port from `core`.
 - `report.py`: the scoreboard, generated from the run directory alone.
 - `priors.py`: what the climbs under one folder tried, kept and lost (`priors`), read only; a climb hands it to its proposer as reference material.
 - `traces.py`: traces with outcomes (or a climb's rollout records) as a frozen case set (`import-traces`).
+- `promotion.py`: the promotion check (`promotion`): the arm-level late outcomes of a winner's lineage, clear or blocked, read only.
 - `capture.py`: chosen cells of a recorded climb as trace lines for `import-traces` (`capture`), read only.
 
 ## Does not own

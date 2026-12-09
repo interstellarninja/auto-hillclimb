@@ -292,10 +292,14 @@ def render_report(
             [
                 [
                     o.arm_id,
-                    o.case_id,
-                    str(o.trial),
-                    _number(by_key[o.key].reward if o.key in by_key else None),
-                    f"{o.reward:.4f}",
+                    o.case_id or "(arm)",
+                    "" if o.trial is None else str(o.trial),
+                    ""
+                    if o.arm_level
+                    else _number(by_key[o.key].reward if o.key in by_key else None),
+                    f"{o.reward:.4f}"
+                    + (" reverted" if o.reverted else "")
+                    + (" clears" if o.clears else ""),
                     o.source,
                     o.at,
                     o.note,

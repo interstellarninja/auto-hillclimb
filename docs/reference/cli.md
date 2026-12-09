@@ -86,22 +86,38 @@ What the climbs under a folder tried, kept and lost, as Markdown, with no infere
 ## auto-hillclimb outcome
 
 ```
-auto-hillclimb outcome <run_dir> --arm A --case C --trial T --reward R --source S [--at ISO] [--note TEXT]
+auto-hillclimb outcome <run_dir> --arm A [--case C --trial T] --reward R --source S [--at ISO] [--note TEXT] [--reverted] [--clears]
 ```
 
-Attach what became of a recorded cell after the climb, in `outcomes.jsonl`. Refused on a climb
-with no terminal and on a cell the climb never ran
-([late outcomes](../guides/late-outcomes-and-traces.md)).
+Attach what became of a recorded cell, or of an arm as a whole (no `--case` and `--trial`),
+after the climb, in `outcomes.jsonl`. Refused on a climb with no terminal and on a cell or arm
+the climb never ran ([late outcomes](../guides/late-outcomes-and-traces.md)). No recorded
+verdict reads it.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--arm` | required | the cell's arm id |
-| `--case` | required | the cell's case id |
-| `--trial` | required | the cell's trial |
+| `--arm` | required | the arm id |
+| `--case` | none: the arm | the cell's case id |
+| `--trial` | none: the arm | the cell's trial |
 | `--reward` | required | the late reward, 0 to 1 |
 | `--source` | required | who or what reported it |
 | `--at` | now, in UTC | when it was known, ISO 8601 |
 | `--note` | empty | free text |
+| `--reverted` | off | arm only: its change was taken back out after promotion |
+| `--clears` | off | arm only: a person clears the lineage's earlier blocks |
+
+## auto-hillclimb promotion
+
+```
+auto-hillclimb promotion <run_dir> [<earlier_run_dir> ...]
+```
+
+Whether the climb's winner may be promoted, from the arm-level late outcomes of its lineage:
+the winner and its ancestors in this climb, and the winners of the earlier climbs named. It is
+blocked by a reverted arm, or by a late reward below the winner's held-out score (else its
+full-stage score) by more than the noise reading, until a later outcome that clears it.
+Exits 0 when clear or when there is no winner, 5 when blocked. No flags; nothing is written
+([late outcomes](../guides/late-outcomes-and-traces.md#arm-outcomes-and-promotion)).
 
 ## auto-hillclimb import-traces
 

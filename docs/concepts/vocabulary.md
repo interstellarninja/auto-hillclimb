@@ -208,8 +208,12 @@ control, no held-out set). A [path](paths.md) is a named family of runs through 
 - **carry-over** (`CarryOver`) — After a winner is kept, base and winner run again on other
   models; each model gets a verdict (`CarryVerdict`). See
   [carry-over](../guides/carry-over.md).
-- **late outcome** (`LateOutcome`) — What became of a recorded cell after the climb, kept
-  beside its reward in `outcomes.jsonl`.
+- **late outcome** (`LateOutcome`) — What became of a recorded cell, or of an arm as a whole
+  (merged, reverted, worse in use), after the climb, kept in `outcomes.jsonl`. No recorded
+  verdict reads it.
+- **promotion check** (`promotion`) — Whether a climb's winner may be promoted, read from the
+  arm-level late outcomes of its lineage; a reverted arm or a late reward below the bar beyond
+  the noise blocks it until a person clears it.
 - **episode** — A case built from a system's own records, with field roles (`target`,
   `outcome_kind`, `provenance`), scored by code. See
   [building a case set](../guides/case-set-from-records.md).

@@ -163,12 +163,15 @@ class FileLedger:
         return self._read(self.root / "outcomes.jsonl", LateOutcome)
 
     def add_outcome(self, outcome: LateOutcome) -> None:
-        """Attach a late outcome to a cell of a finished climb. The cell's row is not touched;
-        a cell the climb never ran, or a climb still running, is refused."""
+        """Attach a late outcome to a cell, or to an arm, of a finished climb. No row is
+        touched; a cell or arm the climb never ran, or a climb still running, is refused."""
         state = self.load_state()
         if state.terminal is None:
             raise LedgerConflict(f"climb {state.climb_id} has not ended: no outcome is late yet")
-        if outcome.key not in {r.key for r in self.case_results()}:
+        if outcome.arm_level:
+            if outcome.arm_id not in {r.arm_id for r in self.rows()}:
+                raise LedgerConflict(f"climb {state.climb_id} has no arm {outcome.arm_id}")
+        elif outcome.key not in {r.key for r in self.case_results()}:
             raise LedgerConflict(
                 f"climb {state.climb_id} has no cell {outcome.arm_id} "
                 f"{outcome.case_id}#{outcome.trial}"

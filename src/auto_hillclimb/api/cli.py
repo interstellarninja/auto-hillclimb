@@ -21,9 +21,13 @@ auto-hillclimb route <run_dir>                       how a climb's failed cases 
                                                      proposer call and at the end; no inference
 auto-hillclimb priors <runs_root> [--out FILE]       what the climbs under a folder tried,
                                                      kept and lost; no inference
-auto-hillclimb outcome <run_dir> --arm A --case C --trial T --reward R --source S [--at ISO]
-                                                     attach what became of a cell after the
-                                                     climb; the cell's own row is unchanged
+auto-hillclimb outcome <run_dir> --arm A [--case C --trial T] --reward R --source S [--at ISO]
+        [--reverted] [--clears]                      attach what became of a cell, or of an
+                                                     arm (no --case), after the climb; no row
+                                                     is changed
+auto-hillclimb promotion <run_dir> [<earlier_run_dir> ...]
+                                                     what became of the winner's lineage: clear
+                                                     or blocked (exit 5); no inference
 auto-hillclimb import-traces <traces.jsonl> <out_dir>  deployed-agent traces with outcomes as a
                                                      frozen case set, with its hash
 auto-hillclimb capture <run_dir> <out.jsonl> [--cell ARM:CASE:TRIAL ...]
@@ -67,6 +71,7 @@ from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.capture import capture_lines, write_capture
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.priors import read_priors, render_priors
+from auto_hillclimb.services.promotion import promotion_check, render_promotion
 from auto_hillclimb.services.report import compare_runs, report_run
 from auto_hillclimb.services.traces import import_traces
 
@@ -225,12 +230,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     late = commands.add_parser("outcome", help="attach a late outcome to a recorded cell")
     late.add_argument("run_dir", type=Path)
     late.add_argument("--arm", required=True)
-    late.add_argument("--case", required=True)
-    late.add_argument("--trial", type=int, required=True)
+    late.add_argument("--case", default=None, help="the cell's case; leave out for the arm")
+    late.add_argument("--trial", type=int, default=None)
     late.add_argument("--reward", type=float, required=True)
     late.add_argument("--source", required=True)
     late.add_argument("--at", default=None, help="ISO 8601; default now, in UTC")
     late.add_argument("--note", default="")
+    late.add_argument(
+        "--reverted", action="store_true", help="the arm's change was taken back out (arm only)"
+    )
+    late.add_argument(
+        "--clears",
+        action="store_true",
+        help="a person clears the arm's lineage for promotion again (arm only)",
+    )
+    promotion = commands.add_parser(
+        "promotion", help="whether a climb's winner may be promoted, from its late outcomes"
+    )
+    promotion.add_argument("run_dir", type=Path)
+    promotion.add_argument("earlier", type=Path, nargs="*", metavar="EARLIER_RUN_DIR")
     traces = commands.add_parser(
         "import-traces", help="turn traces with outcomes into a frozen case set"
     )
@@ -304,9 +322,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                     source=args.source,
                     at=args.at or datetime.now(UTC).isoformat(),
                     note=args.note,
+                    reverted=args.reverted,
+                    clears=args.clears,
                 )
             )
             return 0
+        if args.command == "promotion":
+            verdict = promotion_check(args.run_dir, args.earlier)
+            sys.stdout.write(render_promotion(verdict))
+            return 5 if verdict.blocked and verdict.winner is not None else 0
         if args.command == "import-traces":
             made = import_traces(args.source, args.out_dir)
             sys.stdout.write(
