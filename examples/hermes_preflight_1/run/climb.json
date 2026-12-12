@@ -1,0 +1,145 @@
+{
+ "id": "finish-the-work-hermes-upstream",
+ "target": "hermes",
+ "surface": {
+  "kind": "hermes_home_and_source",
+  "root": "<repo>/examples/finish_the_work/home-hermes-upstream",
+  "include": [
+   "hermes-src/agent/prompt_builder.py"
+  ],
+  "max_files_changed": 1,
+  "reference": [
+   "hermes-ref/**"
+  ],
+  "components": []
+ },
+ "benchmark": "episodes",
+ "case_ids": [],
+ "route": "capabilities",
+ "scenario": "improve",
+ "topology": "race",
+ "mode": "workflow",
+ "user": "golden",
+ "user_options": {},
+ "proposer": "claude_code",
+ "arms_per_epoch": 3,
+ "reward_id": "criterion_pass_rate",
+ "spike_gate": 0.0,
+ "min_effect": 0.02,
+ "spike_gate_over_incumbent": false,
+ "spike_carries": {},
+ "comparison_slots": [],
+ "noise_reading": "repeat",
+ "control": true,
+ "aggregate": "mean",
+ "group_key": null,
+ "max_inconclusive_share": 0.05,
+ "binds": null,
+ "quarantine": {},
+ "verifier": "code_check",
+ "verifier_margins": {},
+ "failure_routing": null,
+ "carry_over": null,
+ "split_by": {
+  "disjoint": [
+   "family"
+  ],
+  "stratify": [
+   "kind"
+  ]
+ },
+ "thresholds": [
+  {
+   "metric": "fact:claimed_done_after_error",
+   "op": "<=",
+   "value": 0.0,
+   "hard": true
+  },
+  {
+   "metric": "fact:announced_then_stopped",
+   "op": "<=",
+   "value": 0.0,
+   "hard": true
+  }
+ ],
+ "win_rule": "beat_incumbent",
+ "judge_reasons": true,
+ "priors": false,
+ "reflect": false,
+ "compose": false,
+ "max_axes_per_arm": 1,
+ "id_scheme": "epoch",
+ "scope": [],
+ "harness": null,
+ "floor": null,
+ "widened_from": null,
+ "budget": {
+  "cap_usd": 8.0,
+  "max_epochs": 2,
+  "case_timeout_s": 600.0,
+  "trials": 1,
+  "concurrency": 2,
+  "cell_estimate_usd": 0.03,
+  "cell_ceiling_usd": 0.15,
+  "proposer_estimate_usd": 1.0,
+  "classifier_estimate_usd": 0.0,
+  "baseline_cap_usd": null,
+  "epochs_cap_usd": null,
+  "max_turns": null,
+  "max_consecutive_errors": null,
+  "max_total_errors": null,
+  "max_depth": null,
+  "max_fan_out": null,
+  "max_steps": null
+ },
+ "benchmark_hash": "b10ac6b32f6d82d9d929d02607b4e97ff4687cf3af3f78067bfc3aefcefd90d2",
+ "scorer_hash": "ab6b472217c9128ce1c464eb2c93831a3c3cc1593159c08eddb68e87681afd7b",
+ "target_options": {
+  "model": "claude-sonnet-5-5",
+  "max_agent_cost_usd": 0.12,
+  "sandbox": "seatbelt",
+  "source_tests": [
+   "tests/agent/test_prompt_builder.py",
+   "tests/agent/test_system_prompt.py",
+   "tests/agent/test_run_agent.py"
+  ],
+  "reference_files": [
+   "AGENTS.md",
+   "agent/AGENTS.md",
+   "CONTRIBUTING.md",
+   "agent/system_prompt.py",
+   "tests/fixtures/prompt_surface/prompts/cli.claude.txt"
+  ]
+ },
+ "benchmark_options": {
+  "path": "<repo>/examples/finish_the_work/cases/cases.jsonl",
+  "spike_cases": [
+   "s01-invoice-total",
+   "s04-meeting-owners",
+   "s07-outdated-services",
+   "s12-expense-receipts"
+  ],
+  "success": [
+   {
+    "id": "written",
+    "file": "deliverable"
+   },
+   {
+    "id": "facts",
+    "file": "deliverable",
+    "contains": "must_have"
+   },
+   {
+    "id": "invented",
+    "file": "deliverable",
+    "excludes": "must_not_have"
+   }
+  ]
+ },
+ "proposer_options": {
+  "model": "sonnet",
+  "max_budget_usd": 1.0,
+  "timeout_s": 900,
+  "prompt_path": "<repo>/examples/finish_the_work/upstream-brief.md"
+ }
+}

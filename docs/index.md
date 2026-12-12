@@ -19,7 +19,8 @@ change.
   guide, then [ports](reference/ports.md) and [entry points](reference/entry-points.md).
 - **A reader asking what it found**: [pre-flight 1](notes/preflight-1.md), from hermes's,
   pi's and openclaw's public issues to a draft pull request on hermes, and the
-  [finish-the-work example](../examples/finish_the_work/README.md) it ran.
+  [finish-the-work example](../examples/finish_the_work/README.md) it ran, and the
+  [record of its winning climb](../examples/hermes_preflight_1/README.md) to report and replay.
 - **A contributor to the loop**: [AGENTS.md](../AGENTS.md), then the
   [state machine](concepts/state-machine.md), [selection](concepts/selection.md) and
   [replaying a climb](guides/replay.md).

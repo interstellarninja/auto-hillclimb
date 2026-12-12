@@ -95,6 +95,7 @@ Dated records of live runs and self-improvement sessions; they describe the loop
 - [docs/notes/preflight-1.md](docs/notes/preflight-1.md): pre-flight 1, live climbs on hermes, pi and openclaw from their issues; the loop bugs they found; the draft PR on hermes.
 - [examples/finish_the_work/README.md](examples/finish_the_work/README.md): the finish-the-work case sets (v1, v2 with answers read by `section`) and their climbs on hermes, pi, openclaw and the harnesses' own source or template.
 - [examples/finish_the_work/upstream-pr.md](examples/finish_the_work/upstream-pr.md): from the hermes source climb to a hermes pull request: the pinned commit, the three paths, applying the patch with `git apply -p2`, hermes's own checks.
+- [examples/hermes_preflight_1/README.md](examples/hermes_preflight_1/README.md): the record of pre-flight 1's climb 3 on hermes's own source, slimmed to what `report` and `replay` read, local paths replaced; read and replayed offline with no key.
 - [docs/notes/harness2-comparison.md](docs/notes/harness2-comparison.md): Harness² set beside this loop; formalism, port candidates.
 - [docs/notes/interaction-patterns.md](docs/notes/interaction-patterns.md): interaction patterns and graph topology as improvement sub-axes.
 - [docs/architecture.html](docs/architecture.html): architecture as built, one HTML page (the loop, layers, evaluation, spend, ledger, components and axes, search, steering, CLI, decisions log).

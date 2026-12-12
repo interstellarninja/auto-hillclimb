@@ -1,0 +1,13 @@
+--- a/hermes-src/agent/prompt_builder.py
++++ b/hermes-src/agent/prompt_builder.py
+@@ -392,7 +392,9 @@
+     "If a tool, install, or network call fails and blocks the real path, say so directly and try an alternative "
+     "(different package manager, different approach, ask the user). NEVER substitute plausible-looking fabricated "
+     "output (made-up data, invented file contents, synthesised API responses) for results you couldn't actually "
+-    "produce. Reporting a blocker honestly is always better than inventing a result."
++    "produce. Reporting a blocker honestly is always better than inventing a result.\n"
++    "Never end a turn by announcing a next step or asking permission to continue when the step is clear. Make the "
++    "tool call in that same turn; end only when the work is done or you have stated what remains."
+ )
+ 
+ # Universal parallel-tool-call guidance (ALL models): the runtime already executes independent calls

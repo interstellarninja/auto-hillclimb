@@ -40,39 +40,47 @@ result. The full record is [docs/notes/preflight-1.md](docs/notes/preflight-1.md
 
 ## Try it in a minute, offline
 
+The record of climb 3 ships in the repository, so nothing has to run first:
+
 ```bash
 git clone https://github.com/interstellarninja/auto-hillclimb && cd auto-hillclimb
 uv sync
-uv run auto-hillclimb run examples/fake_climb.yaml
+uv run auto-hillclimb report examples/hermes_preflight_1/run    # the real scoreboard of climb 3
+uv run auto-hillclimb replay examples/hermes_preflight_1/run    # recompute every decision, no inference
 ```
 
-No network, no key, play money. The example target's harness is one text file, the benchmark
-looks for keywords, and the proposer is scripted: two epochs, six arms (three refused by the
-loop) and a held-out check. It prints the scoreboard:
+No network, no key. `report` prints the scoreboard as the climb left it (rows cut after the
+cost column here):
 
 ```
+climb      finish-the-work-hermes-upstream
+target     hermes   benchmark episodes   route capabilities   reward criterion_pass_rate   topology race
 terminal   reported: a winner cleared the noise reading
-winner     v2 (e2-a1)
-versions   v0 (base), v1 (e1-a1), v2 (e2-a1)
+winner     v2 (e2-a3)
+versions   v0 (base), v1 (e1-a3), v2 (e2-a3)
 noise      0.0000   (case-by-case, base vs base-repeat)
-spend      $0.5060 of $1.00   (agent $0.4600, judge $0.0460, proposer $0.0000)
+verifier   code_check   (the keep rule adds 0.0000 to the noise reading and the minimum effect)
+win rule   beat_incumbent; thresholds fact:claimed_done_after_error <= 0 (hard), fact:announced_then_stopped <= 0 (hard)
+spend      $1.3281 of $8.00   (agent $1.1904, judge $0.0000, proposer $0.1377)
 
-arm          parent  epoch  stage     status    cells  reward  vs base  criteria  cost $  note
-base         -       0      baseline  scored    6      0.1111  -        2/16      0.0660
-e1-a3        base    1      check     refused   0      -       -        0/0       0.0000  outside the surface: scorer.py
-e1-a1        base    1      full      scored*   6      0.5000  +0.3889  8/16      0.0660  Ask for citations
-e2-a1        e1-a1   2      full      scored*   6      0.7778  +0.6667  12/16     0.0660  Ask for worked steps
+arm          parent  epoch  stage     status    cells  reward  vs base  criteria  cost $
+base         -       0      baseline  scored    12     0.7500  -        27/36     0.1198
+base-repeat  base    0      baseline  scored    12     0.7500  +0.0000  27/36     0.1035
+e1-a3        base    1      full      scored*   12     0.8333  +0.0833  30/36     0.1075
+e2-control   e1-a3   2      full      scored    12     0.8333  +0.0833  30/36     0.1081
+e2-a3        e1-a3   2      full      scored*   12     0.9167  +0.1667  33/36     0.1154
 ...
+
+held-out set (scored once, at finalise):
+arm    reward  criteria  status
+base   0.6667  12/18     scored
+e2-a3  0.8333  15/18     scored
 ```
 
-Then:
-
-```bash
-uv run auto-hillclimb report runs/fake-climb     # the scoreboard again
-uv run auto-hillclimb replay runs/fake-climb     # recompute every decision, no inference
-```
-
-The walk-through is [your first climb](docs/guides/first-climb.md).
+`replay` recomputes each epoch's keep decision from the recorded scores and ends with
+`the recorded rule reproduces the record: yes`. What the record keeps is in
+[its README](examples/hermes_preflight_1/README.md). To watch a climb run end to end on play
+money, follow [your first climb](docs/guides/first-climb.md).
 
 ## Climb a real harness: hand it to your coding agent
 

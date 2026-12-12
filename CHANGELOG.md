@@ -38,6 +38,9 @@ from a clone.
 - Replay, priors, failure routing with queues (`triage`), verifier-strength margins.
 - Held-out confirmation, thresholds and goals, slices and levers: run on live records (private
   harness).
+- The record of pre-flight 1's climb 3 on hermes (`examples/hermes_preflight_1/run/`), slimmed
+  to what `report` and `replay` read and with local paths replaced: the README's offline
+  section reads and replays it with no key.
 
 ### Proved offline
 

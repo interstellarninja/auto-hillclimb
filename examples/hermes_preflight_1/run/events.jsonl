@@ -1,0 +1,24 @@
+{"at": "2026-12-12T10:15:31.119255+00:00", "event": "declare", "climb": "finish-the-work-hermes-upstream"}
+{"at": "2026-12-12T10:15:31.121707+00:00", "event": "baseline"}
+{"at": "2026-12-12T10:17:39.371484+00:00", "event": "noise", "noise_reading": 0.0}
+{"at": "2026-12-12T10:17:39.371647+00:00", "event": "propose", "epoch": 1, "parent": "base"}
+{"at": "2026-12-12T10:18:08.441769+00:00", "event": "check", "epoch": 1, "arms": 3}
+{"at": "2026-12-12T10:18:08.442649+00:00", "event": "build", "epoch": 1, "arms": 4}
+{"at": "2026-12-12T10:20:05.679641+00:00", "event": "spike", "epoch": 1, "arms": 4}
+{"at": "2026-12-12T10:21:31.810114+00:00", "event": "full", "epoch": 1, "arms": 4}
+{"at": "2026-12-12T10:24:25.127408+00:00", "event": "select", "epoch": 1}
+{"at": "2026-12-12T10:24:25.142577+00:00", "event": "record", "epoch": 1, "winner": "e1-a3"}
+{"at": "2026-12-12T10:24:25.143956+00:00", "event": "promote", "epoch": 1, "arm": "e1-a3", "from": "base"}
+{"at": "2026-12-12T10:24:25.144199+00:00", "event": "propose", "epoch": 2, "parent": "e1-a3"}
+{"at": "2026-12-12T10:24:52.199945+00:00", "event": "check", "epoch": 2, "arms": 3}
+{"at": "2026-12-12T10:24:52.200736+00:00", "event": "build", "epoch": 2, "arms": 4}
+{"at": "2026-12-12T10:27:33.832211+00:00", "event": "spike", "epoch": 2, "arms": 4}
+{"at": "2026-12-12T10:29:08.276414+00:00", "event": "full", "epoch": 2, "arms": 4}
+{"at": "2026-12-12T10:32:03.215616+00:00", "event": "select", "epoch": 2}
+{"at": "2026-12-12T10:32:03.231236+00:00", "event": "record", "epoch": 2, "winner": "e2-a3"}
+{"at": "2026-12-12T10:32:03.233883+00:00", "event": "promote", "epoch": 2, "arm": "e2-a3", "from": "e1-a3"}
+{"at": "2026-12-12T10:32:03.233991+00:00", "event": "finalise"}
+{"at": "2026-12-12T10:33:08.203606+00:00", "event": "terminal", "kind": "reported", "reason": "a winner cleared the noise reading", "winner_id": "e2-a3", "leader_id": null}
+{"at": "2026-12-12T10:39:17.930442+00:00", "event": "asked", "batch": "release", "asks": 1}
+{"at": "2026-12-12T10:39:24.396363+00:00", "event": "decided", "ask": "release.e2-a3.babdad02", "answer": "approve", "by": "person"}
+{"at": "2026-12-12T10:39:24.570401+00:00", "event": "release_patch", "arm": "e2-a3", "patch_sha256": "b6531e0ed4e50f47bcfa1c9de0217270e38cab608b4b36cce6d9b1c40f56b6ac"}
