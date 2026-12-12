@@ -2,21 +2,81 @@
 
 ![auto-hillclimb: climb your own hill](docs/assets/repo-hero.png)
 
-An auto hill-climb loop for agent harnesses: it makes "did this change help?" a capped,
-recorded answer that clears the noise or says it did not.
+**A recursive self-improvement loop for agent harnesses. Climb your own hill.**
 
-An agent harness is everything around a model that makes it an agent: its instructions, tool
-descriptions, settings and code. A proposer writes candidate changes; the loop checks each
-against a declared surface, scores it beside an unchanged control on a frozen benchmark, and
-keeps it only if it clears the noise of two identical runs, and then a held-out set when the
-benchmark has one, under a hard spend cap. A winner no held-out set confirmed is never
-released. It does not promise a better harness. It makes the attempt honest.
+Point it at an agent harness with a spend cap. A proposer writes candidate changes, the loop
+scores each one beside an unchanged control on a frozen case set, and a change is kept only if
+it beats the noise and then holds up on cases kept out of the search. Only a person releases.
 
-Before 1.0, names and config keys may change.
+It does not promise a better harness. It makes the attempt honest.
 
-## Hand it to your coding agent
+<!-- LAUNCH VIDEO: add the link to the launch post here once it is live. Do not invent a URL. -->
 
-Open a clone in Claude Code, Codex or hermes and paste:
+## A climb on hermes
+
+Pre-flight 1 pointed the loop at hermes's own source, on 18 small file tasks built around one
+failure: ending a turn on a promise instead of finishing the work.
+
+| Climb | Spend | Outcome |
+| --- | --- | --- |
+| 1 | $1.29 | no winner (a gate misfired; fixed) |
+| 2 (a larger case set) | $5.32 | no winner (a gate misfired; fixed) |
+| 3 | $1.33 of an $8.00 cap | winner `v2`, confirmed on held-out |
+
+Climb 3, in two epochs:
+
+| | base | winner |
+| --- | --- | --- |
+| search cases | 0.75 | 0.92 |
+| held-out cases | 0.67 | 0.83 |
+
+The whole change is two instruction lines, and hermes's own tests pass. It is open as the draft
+pull request
+[NousResearch/hermes-agent#168647](https://github.com/NousResearch/hermes-agent/pull/168647).
+
+Climbs 1 and 2 kept nothing, and each found a bug in the loop's own checks, fixed with a test
+before climb 3. A loop that always finds a win is measuring noise. And 18 tasks is a small set. Read this as a demonstration of the loop, not a benchmark
+result. The full record is [docs/notes/preflight-1.md](docs/notes/preflight-1.md).
+
+## Try it in a minute, offline
+
+```bash
+git clone https://github.com/interstellarninja/auto-hillclimb && cd auto-hillclimb
+uv sync
+uv run auto-hillclimb run examples/fake_climb.yaml
+```
+
+No network, no key, play money. The example target's harness is one text file, the benchmark
+looks for keywords, and the proposer is scripted: two epochs, six arms (three refused by the
+loop) and a held-out check. It prints the scoreboard:
+
+```
+terminal   reported: a winner cleared the noise reading
+winner     v2 (e2-a1)
+versions   v0 (base), v1 (e1-a1), v2 (e2-a1)
+noise      0.0000   (case-by-case, base vs base-repeat)
+spend      $0.5060 of $1.00   (agent $0.4600, judge $0.0460, proposer $0.0000)
+
+arm          parent  epoch  stage     status    cells  reward  vs base  criteria  cost $  note
+base         -       0      baseline  scored    6      0.1111  -        2/16      0.0660
+e1-a3        base    1      check     refused   0      -       -        0/0       0.0000  outside the surface: scorer.py
+e1-a1        base    1      full      scored*   6      0.5000  +0.3889  8/16      0.0660  Ask for citations
+e2-a1        e1-a1   2      full      scored*   6      0.7778  +0.6667  12/16     0.0660  Ask for worked steps
+...
+```
+
+Then:
+
+```bash
+uv run auto-hillclimb report runs/fake-climb     # the scoreboard again
+uv run auto-hillclimb replay runs/fake-climb     # recompute every decision, no inference
+```
+
+The walk-through is [your first climb](docs/guides/first-climb.md).
+
+## Climb a real harness: hand it to your coding agent
+
+Your coding agent is the operator. Open a clone in Claude Code, Codex or hermes and paste:
 
 ```text
 Improve <target> on <tasks>. Follow docs/guides/quickstart-hermes.md: rehearse offline first,
@@ -45,41 +105,36 @@ review runs with `uv run auto-hillclimb run climb.yaml`.
 
 [AGENTS.md](AGENTS.md) holds the invariants an agent must keep if it changes the loop itself.
 
-## Or run it yourself, offline
+## How the loop works
 
-```bash
-git clone https://github.com/interstellarninja/auto-hillclimb && cd auto-hillclimb
-uv sync
-uv run auto-hillclimb run examples/fake_climb.yaml
-```
+An agent harness is everything around a model that makes it an agent: its instructions, tool
+descriptions, settings and code.
 
-A fake target whose harness is one text file, a fake benchmark that looks for keywords, and a
-fake proposer: two epochs, six arms (three refused by the loop), a held-out check, no network,
-play money. It prints the scoreboard:
+1. **Declare.** A climb names a target, a benchmark, a proposer, the surface an arm may edit,
+   and a spend cap. The case set is frozen and hashed before anything runs.
+2. **Baseline.** The unchanged harness is scored twice. The gap between two identical runs is
+   the noise.
+3. **Propose and check.** Each epoch the proposer writes arms. An arm is one candidate change;
+   one that leaves the declared surface is refused before it costs anything.
+4. **Run.** Every arm is scored beside an unchanged control.
+5. **Promote.** An arm is kept only if it beats the noise: that is the bar.
+6. **Confirm.** The winner must hold up on held-out cases the search never saw.
+7. **Release.** Only a person releases. A winner no held-out set confirmed is never released.
 
-```
-terminal   reported: a winner cleared the noise reading
-winner     v2 (e2-a1)
-versions   v0 (base), v1 (e1-a1), v2 (e2-a1)
-noise      0.0000   (case-by-case, base vs base-repeat)
-spend      $0.5060 of $1.00   (agent $0.4600, judge $0.0460, proposer $0.0000)
+The full machine is in [state machine](docs/concepts/state-machine.md), and every word above
+is defined in [vocabulary](docs/concepts/vocabulary.md).
 
-arm          parent  epoch  stage     status    cells  reward  vs base  criteria  cost $  note
-base         -       0      baseline  scored    6      0.1111  -        2/16      0.0660
-e1-a3        base    1      check     refused   0      -       -        0/0       0.0000  outside the surface: scorer.py
-e1-a1        base    1      full      scored*   6      0.5000  +0.3889  8/16      0.0660  Ask for citations
-e2-a1        e1-a1   2      full      scored*   6      0.7778  +0.6667  12/16     0.0660  Ask for worked steps
-...
-```
+## What plugs in
 
-Then:
+| | Ships with | Bring your own |
+| --- | --- | --- |
+| **Targets** (the harness) | `hermes`, `openclaw`, `pi`, `rlm` | four methods and an entry point |
+| **Benchmarks** (the hill) | `lab` (knowledge work), `terminal_bench`, `episodes` (cases built from your own records) | [a case set from your records](docs/guides/case-set-from-records.md) |
+| **Proposers** | `claude_code`, `replay`, `operator` | an adapter found by name |
+| **Search strategies** | race, line, archive, frontier | |
+| **Routes** | capabilities, red, blue | |
 
-```bash
-uv run auto-hillclimb report runs/fake-climb     # the scoreboard again
-uv run auto-hillclimb replay runs/fake-climb     # recompute every decision, no inference
-```
-
-The walk-through is [your first climb](docs/guides/first-climb.md).
+Not every combination has been run live. [Status](#status) says which have.
 
 ## How it differs
 
@@ -98,53 +153,23 @@ is no package on PyPI yet. The core needs only `pydantic` and `pyyaml`; the LAB 
 is an extra (`uv sync --extra anthropic`). The hermes, pi and openclaw targets run their agent
 under the macOS sandbox; on Linux `sandbox: auto` runs it unconfined ([security](SECURITY.md)).
 
-## Concepts
-
-- A **climb** is one declared run: a target, a benchmark, a proposer, a surface and a cap
-  ([vocabulary](docs/concepts/vocabulary.md), [state machine](docs/concepts/state-machine.md)).
-- An **arm** is one candidate change, refused if it leaves the surface
-  ([action space](docs/concepts/action-space.md)).
-- The **noise reading** and the **held-out set** are the bars a winner must clear
-  ([selection](docs/concepts/selection.md), [frozen evaluation](docs/concepts/frozen-evaluation.md)).
-- The **spend cap** is held at one choke point, across resumes ([spend](docs/concepts/spend.md)).
-- **Steering** says who answers at propose, select and release; the **mode** says how the
-  target is exercised in each cell: one task (`workflow`) or a conversation with a simulated
-  user (`interactive`) ([steering and run modes](docs/concepts/steering.md#run-modes)).
+Before 1.0, names and config keys may change.
 
 ## Status
 
 Each part carries one of five statuses: run live, run on live records, proved offline,
 declared only, planned. In short:
 
-- **Run live**: the workflow climb on the `hermes` target with `lab` and `terminal_bench`, the
-  `claude_code` and `replay` proposers, frozen hashes; in [pre-flight 1](docs/notes/preflight-1.md),
-  the `pi` and `openclaw` targets in mode `workflow`, the `episodes` benchmark's file tasks, the
-  hard gates on the trajectory facts, and a climb on hermes's own source through to a draft
-  upstream pull request; the race, case-level noise and the held-out split run live (private
-  harness).
-- **Run on live records**: replay, priors, failure routing.
-- **Proved offline**: interactive and auto steering (scripted, and the model owner and driver
-  with a fake model client), `widen`, the other topologies, the red and blue routes, the
-  operator commands and skills, the operator proposing (`proposer: operator`,
-  marked and held to held-out), `claude_code` composing, reflecting and writing attacks (against
-  a stand-in), issues as cases (`import-issues`); run mode `interactive` with a golden user or
-  an AI user (the fake target; hermes, pi and openclaw against stand-ins, each real program
-  probed with a fake key); run mode `auto` (the fake target's loop with every nested call
-  metered; hermes, pi and openclaw each running its own loop as one metered cell) and the `rlm`
-  target (a recursive language model); the `tool_text` axis on hermes; LAB `readable_copies`. Red against real targets is built and never run; the
-  ratchet by hand is proved offline by parts.
-- **Declared only**: `Climb.scenario`; the `subagent` and `hook` axes.
-- **Planned**: the model owner and driver run live, a first red run against a real target, a
-  failure classifier that calls a model, the ratchet as one command.
+- **Run live**: the workflow climb on `hermes` with `lab` and `terminal_bench`; the
+  `claude_code` and `replay` proposers; the `pi` and `openclaw` targets in mode `workflow`; the
+  `episodes` benchmark's file tasks; the race, case-level noise and the held-out split; and a
+  climb on hermes's own source through to a draft upstream pull request.
+- **Proved offline**: interactive and auto steering, the other search strategies, the red and
+  blue routes, the operator commands and skills, and the `rlm` target.
+- **Declared only or planned**: the `subagent` and `hook` axes, a first red run against a real
+  target, the ratchet as one command.
 
 The full table, with evidence for each row, is [docs/status.md](docs/status.md).
-
-## Results
-
-Pre-flight 1: a climb on hermes's own source found a change confirmed on held-out, opened as
-the draft pull request
-[NousResearch/hermes-agent#168647](https://github.com/NousResearch/hermes-agent/pull/168647);
-full record in [docs/notes/preflight-1.md](docs/notes/preflight-1.md).
 
 ## Documentation
 
