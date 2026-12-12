@@ -10,7 +10,7 @@ from pathlib import Path
 
 from auto_hillclimb.adapters.users.agent import GOAL_MET
 from auto_hillclimb.adapters.users.agent import create as agent_users
-from auto_hillclimb.api.compose import compose, load_climb
+from auto_hillclimb.api.compose import compose, compose_benchmark, load_climb
 from auto_hillclimb.core.types import Climb, Terminal, UsageRow
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.steering.workflow import run_workflow
@@ -100,7 +100,7 @@ class TestInteractiveModeHermesExample:
         self,
     ) -> None:
         loaded = load_climb(EXAMPLES / "interactive_mode_hermes" / "climb.yaml")
-        benchmark = compose(loaded).adapters()["benchmark"]
+        benchmark = compose_benchmark(loaded)
         search = len(benchmark.cases("full"))
         held_out = [c.id for c in benchmark.cases("held_out")]
         assert (search, held_out) == (3, ["which-project", "missing-settings"])

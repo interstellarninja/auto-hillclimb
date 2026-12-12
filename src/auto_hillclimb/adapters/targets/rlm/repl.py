@@ -51,6 +51,10 @@ def repl_profile(case: Path, program: Path) -> str:
     interpreter's install and the system's own libraries only (metadata anywhere, which path
     lookups need). Paths must be resolved: the kernel compares real paths."""
     install = program.parent.parent
+    # A macOS framework build (python.org's, and CI's) starts by re-running itself as the app
+    # inside its install; that one program may run too.
+    app = install / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
+    programs = " ".join(f"(literal {_quoted(path)})" for path in (program, *[app][: app.is_file()]))
     reads = " ".join(f"(subpath {_quoted(path)})" for path in (case, install, *_SYSTEM_READS))
     return (
         "\n".join(
@@ -64,7 +68,7 @@ def repl_profile(case: Path, program: Path) -> str:
                 f"(allow file-read* {reads} (literal {_quoted(CHILD_PATH.resolve())}))",
                 '(allow file-read* (literal "/"))',
                 "(deny process-exec)",
-                f"(allow process-exec (literal {_quoted(program)}))",
+                f"(allow process-exec {programs})",
                 "(deny process-fork)",
                 "(deny network*)",
             ]

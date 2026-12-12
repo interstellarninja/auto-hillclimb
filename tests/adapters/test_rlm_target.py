@@ -19,7 +19,12 @@ from auto_hillclimb.adapters.common.process import alive, seatbelt_available
 from auto_hillclimb.adapters.common.trace import trace_file
 from auto_hillclimb.adapters.targets.rlm import RlmTarget, code_blocks, create, final_answer
 from auto_hillclimb.adapters.targets.rlm.client import AnthropicModel
-from auto_hillclimb.adapters.targets.rlm.repl import REPL_ROOT_PREFIX, Repl, confined_argv
+from auto_hillclimb.adapters.targets.rlm.repl import (
+    REPL_ROOT_PREFIX,
+    Repl,
+    confined_argv,
+    repl_profile,
+)
 from auto_hillclimb.core.errors import ClimbRefused, TargetError
 from auto_hillclimb.core.loop import NestedReply
 from auto_hillclimb.core.types import (
@@ -412,3 +417,26 @@ class TestDeclared:
         )
         with pytest.raises(TargetError, match=r"config\.yaml"):
             await world.target(Scripted([])).build(world.home, arm, world.tmp / "v")
+
+
+class TestTheReplProfileOnAFrameworkPython:
+    def test_given_a_framework_install_when_profiled_then_its_app_may_run_too(
+        self, tmp_path: Path
+    ) -> None:
+        install = tmp_path / "Python.framework" / "Versions" / "3.12"
+        program = install / "bin" / "python3.12"
+        app = install / "Resources" / "Python.app" / "Contents" / "MacOS" / "Python"
+        for path in (program, app):
+            path.parent.mkdir(parents=True)
+            path.write_text("")
+        profile = repl_profile(tmp_path / "case", program)
+        assert f'(allow process-exec (literal "{program}") (literal "{app}"))' in profile
+
+    def test_given_a_plain_install_when_profiled_then_only_the_interpreter_may_run(
+        self, tmp_path: Path
+    ) -> None:
+        program = tmp_path / "py" / "bin" / "python3.12"
+        program.parent.mkdir(parents=True)
+        program.write_text("")
+        profile = repl_profile(tmp_path / "case", program)
+        assert f'(allow process-exec (literal "{program}"))' in profile

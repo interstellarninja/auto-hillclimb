@@ -1,5 +1,7 @@
 # auto-hillclimb
 
+![auto-hillclimb: climb your own hill](docs/assets/repo-hero.png)
+
 An auto hill-climb loop for agent harnesses: it makes "did this change help?" a capped,
 recorded answer that clears the noise or says it did not.
 
