@@ -1,11 +1,15 @@
 """The factory the composition root calls for ``target: hermes``.
 
-    target: hermes     target_options: {model: ..., max_agent_cost_usd: ..., sandbox: auto,
+    target: hermes     target_options: {model: ..., provider: anthropic,
+                                        max_agent_cost_usd: ..., sandbox: auto,
                                         source_tests: [tests/...], reference_files: [...],
                                         source_tests_timeout_s: 900, runs_in: host}
 
 ``runs_in: container`` is for a benchmark that stages each case in a container: the agent
 runs inside it, never on this machine, and may then use hermes's ``terminal`` toolset.
+
+In a climb whose ``mode`` is ``interactive`` (on this machine only) a variant may also enable
+hermes's ``clarify`` toolset, and each case is a conversation with the climb's simulated user.
 
 ``source_tests`` are the hermes test files run against every arm that changes hermes source
 (a surface entry under ``hermes-src/``); ``reference_files`` are hermes files copied into the
@@ -19,12 +23,19 @@ AUTO_HILLCLIMB_HERMES_TEST_PYTHON name them.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from auto_hillclimb.adapters.common.options import number_option, refuse_unknown
+from auto_hillclimb.adapters.common.options import (
+    choice_option,
+    number_option,
+    refuse_unknown,
+    text_option,
+    tool_path,
+)
+from auto_hillclimb.adapters.common.process import sandbox_option
+from auto_hillclimb.adapters.common.providers import check_model, provider_option
 from auto_hillclimb.adapters.targets.hermes.adapter import HermesTarget
 from auto_hillclimb.adapters.targets.hermes.source import SOURCE_DIR
 from auto_hillclimb.adapters.targets.hermes.surface import SURFACE_FILES
@@ -50,18 +61,15 @@ _HOME_FILES: Final = frozenset(SURFACE_FILES)
 def hermes_paths(environ: Mapping[str, str] | None = None) -> tuple[Path, Path]:
     """The hermes environment's interpreter and the export of hermes's source. Neither is in
     a declaration: where a program is installed is a fact about the machine, not the climb."""
-    source = os.environ if environ is None else environ
-    cache = Path.home() / ".cache" / "auto-hillclimb"
-    python = source.get(HERMES_PYTHON_ENV) or str(cache / "hermes-env" / "bin" / "python")
-    export = source.get(HERMES_EXPORT_ENV) or str(cache / "hermes-src")
-    return Path(python).expanduser(), Path(export).expanduser()
+    return (
+        tool_path(environ, HERMES_PYTHON_ENV, ("hermes-env", "bin", "python")),
+        tool_path(environ, HERMES_EXPORT_ENV, ("hermes-src",)),
+    )
 
 
 def hermes_test_python(environ: Mapping[str, str] | None = None) -> Path:
     """The interpreter of the environment hermes's own tests run in (it has pytest)."""
-    source = os.environ if environ is None else environ
-    default = Path.home() / ".cache" / "auto-hillclimb" / "hermes-test-env" / "bin" / "python"
-    return Path(source.get(HERMES_TEST_PYTHON_ENV) or str(default)).expanduser()
+    return tool_path(environ, HERMES_TEST_PYTHON_ENV, ("hermes-test-env", "bin", "python"))
 
 
 def _paths(value: object, what: str) -> tuple[str, ...]:
@@ -78,6 +86,7 @@ def create(climb: Climb, meter: Meter) -> HermesTarget:
         options,
         (
             "model",
+            "provider",
             "max_agent_cost_usd",
             "sandbox",
             "source_tests",
@@ -85,7 +94,8 @@ def create(climb: Climb, meter: Meter) -> HermesTarget:
             "source_tests_timeout_s",
             "runs_in",
         ),
-        "target_options for hermes",
+        "target_options",
+        "hermes",
     )
     stray = sorted(
         pattern
@@ -105,15 +115,19 @@ def create(climb: Climb, meter: Meter) -> HermesTarget:
             "the surface holds hermes source files, so target_options.source_tests must name "
             "the hermes test files every source arm has to keep passing"
         )
-    model = options.get("model")
-    if not isinstance(model, str) or not model:
-        raise ClimbRefused("target_options.model names the model the hermes target runs on")
-    sandbox = options.get("sandbox", "auto")
-    if sandbox not in ("auto", "seatbelt", "none"):
-        raise ClimbRefused("target_options.sandbox is auto, seatbelt or none")
-    runs_in = options.get("runs_in", "host")
-    if runs_in not in ("host", "container"):
-        raise ClimbRefused("target_options.runs_in is host or container")
+    model = text_option(
+        options, "model", "target_options.model names the model the hermes target runs on"
+    )
+    provider = provider_option(options)
+    check_model(provider, model, meter)
+    sandbox = sandbox_option(options)
+    runs_in = choice_option(
+        options,
+        "runs_in",
+        ("host", "container"),
+        "host",
+        "target_options.runs_in is host or container",
+    )
     in_container = runs_in == "container"
     python, export = hermes_paths()
     if in_container and not export.is_dir():
@@ -141,9 +155,10 @@ def create(climb: Climb, meter: Meter) -> HermesTarget:
         climb.surface,
         meter,
         model=model,
+        provider=provider,
         python=python,
         source=export if export.is_dir() else None,
-        sandbox=sandbox,  # type: ignore[arg-type]
+        sandbox=sandbox,
         max_agent_cost_usd=number_option(
             options.get("max_agent_cost_usd"), "target_options.max_agent_cost_usd"
         ),
@@ -152,4 +167,5 @@ def create(climb: Climb, meter: Meter) -> HermesTarget:
         reference_files=reference_files,
         source_tests_timeout_s=900.0 if timeout is None else timeout,
         container=in_container,
+        run_mode=climb.mode,
     )

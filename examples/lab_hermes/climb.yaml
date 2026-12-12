@@ -2,7 +2,7 @@
 # inference: this spends real money, under the caps below.
 #
 # A first look, declared cheaply: the base arm is scored once (so the noise is not measured
-# and no arm can be selected) and the round has one arm and no control. Two scored cells.
+# and no arm can be selected) and the epoch has one arm and no control. Two scored cells.
 #
 #   see src/auto_hillclimb/adapters/targets/hermes/CLAUDE.md for the one-time install
 #   export ANTHROPIC_API_KEY=...            (the agent and the judge; never written anywhere)
@@ -17,7 +17,7 @@ route: capabilities
 scenario: improve
 topology: race
 reward_id: criterion_pass_rate
-arms_per_round: 1
+arms_per_epoch: 1
 min_effect: 0.02
 noise_reading: none
 control: false
@@ -30,7 +30,7 @@ surface:
 
 budget:
   cap_usd: 2.50
-  max_rounds: 1
+  max_epochs: 1
   case_timeout_s: 1500
   trials: 1
   concurrency: 1

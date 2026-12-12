@@ -20,9 +20,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from statistics import mean
-from typing import Literal
 
-from auto_hillclimb.core.types import AttemptStatus, CaseResult
+from auto_hillclimb.core.types import Aggregate, AttemptStatus, CaseResult
 
 __all__ = [
     "Aggregate",
@@ -33,8 +32,6 @@ __all__ = [
     "group_scores",
     "single_run",
 ]
-
-Aggregate = Literal["mean", "pass_hat_k"]
 
 
 def _by_case(results: Iterable[CaseResult]) -> dict[str, list[float]]:

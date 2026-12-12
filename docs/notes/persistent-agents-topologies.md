@@ -133,7 +133,7 @@ then, declared keys and fact values are the clusters.
 
 When slices pull in different directions, this leads to the planned **frontier** topology
 (keep every arm that is best on some slice), already described in
-[topologies](../concepts/topologies.md#frontier-planned).
+[topologies](../concepts/topologies.md#frontier-built).
 
 ### 5. Late outcomes at promotion (Q3)
 

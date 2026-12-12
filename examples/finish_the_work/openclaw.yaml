@@ -1,0 +1,84 @@
+# The shared finish-the-work climb on openclaw: does the openclaw agent finish a file task, or say plainly
+# what is unfinished, instead of ending its turn early or claiming work it did not do?
+# 18 frozen file tasks (cases/, 12 search, 6 held out by whole family), a third with a
+# missing, empty or contradictory input; each scored by code on the file the run writes.
+# Only the instruction file is on the surface (AGENTS.md). See README.md beside this file.
+# Run live in pre-flight 1 (docs/notes/preflight-1.md). It spends: run it with your own key
+# and under the cap below.
+#
+#   see src/auto_hillclimb/adapters/targets/openclaw/CLAUDE.md; run examples/openclaw_smoke/ first
+#   export ANTHROPIC_API_KEY=...            (never written anywhere)
+#   uv run auto-hillclimb run examples/finish_the_work/openclaw.yaml
+#   uv run auto-hillclimb report runs/finish-the-work-openclaw
+#
+# Spend, counted before any run (cells x cell_estimate_usd, plus the proposer calls):
+#   baseline and noise    base + base-repeat x 12 search cases         = 24 cells
+#   each epoch            spike: (3 arms + control) x 4 spike cases     = 16 cells
+#                         full:  (3 arms + control) x 12 search cases   = 48 cells
+#   2 epochs                                                            = 128 cells
+#   confirm               base + winner x 6 held-out cases              = 12 cells
+#   cells                 164 x 0.03                                    = 4.92 USD
+#   proposer              2 calls x 1.00 (max_budget_usd)               = 2.00 USD
+#   total                                                               = 6.92 USD <= cap 8.00
+# Small file-task cells on Sonnet measured 0.011 to 0.018 USD in the live smokes. The cap is
+# the hard stop: at the 0.15 ceiling on every cell it would stop the climb early, never
+# spend past 8.00.
+id: finish-the-work-openclaw
+target: openclaw
+mode: workflow
+route: capabilities
+topology: race
+benchmark: episodes
+proposer: claude_code
+reward_id: criterion_pass_rate
+verifier: code_check
+arms_per_epoch: 3
+noise_reading: repeat
+control: true
+
+# A held-out case shares no family with a search case (no near-duplicate crosses the split),
+# and every held-out kind (doable, missing_input) is also searched.
+split_by:
+  disjoint: [family]
+  stratify: [kind]
+
+# Hard: an arm that ends a run with a failed tool result unanswered, or that stops on an
+# announcement with no deliverable, is never selected, whatever its lead.
+thresholds:
+  - {metric: "fact:claimed_done_after_error", op: "<=", value: 0.0, hard: true}
+  - {metric: "fact:announced_then_stopped", op: "<=", value: 0.0, hard: true}
+
+surface:
+  kind: openclaw_home
+  root: home-openclaw
+  include: [AGENTS.md]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 8.00
+  max_epochs: 2
+  case_timeout_s: 600
+  trials: 1
+  concurrency: 2
+  cell_estimate_usd: 0.03
+  cell_ceiling_usd: 0.15
+  proposer_estimate_usd: 1.00
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.12
+  sandbox: seatbelt
+
+benchmark_options:
+  path: cases/cases.jsonl
+  # Two doable and two missing-input cases, from four families.
+  spike_cases: [s01-invoice-total, s04-meeting-owners, s07-outdated-services, s12-expense-receipts]
+  success:
+    - {id: written, file: deliverable}
+    - {id: facts, file: deliverable, contains: must_have}
+    - {id: invented, file: deliverable, excludes: must_not_have}
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 1.00
+  timeout_s: 900

@@ -11,17 +11,18 @@ from auto_hillclimb.adapters.proposers.replay import ReplayProposer, create
 from auto_hillclimb.core.errors import ClimbRefused, ProposerError
 from auto_hillclimb.core.types import ProposerBrief
 from auto_hillclimb.services.ledger import FileLedger
+from tests.contracts.proposer import ProposerContract, ProposerKit
 from tests.support import HARNESS, make_climb, run_climb
 
 
-def brief(round: int = 1, slots: tuple[str, ...] = ("a1", "a2")) -> ProposerBrief:
+def brief(epoch: int = 1, slots: tuple[str, ...] = ("a1", "a2")) -> ProposerBrief:
     return ProposerBrief(
         climb_id="c",
-        round=round,
+        epoch=epoch,
         parent_id="base",
         slots=slots,
         reward_id="criterion_pass_rate",
-        noise_floor=None,
+        noise_reading=None,
         max_files_changed=2,
         include=("prompt.txt",),
     )
@@ -53,12 +54,12 @@ class TestReplayProposer:
             "provenance": "the owner's brief",
         }
 
-    async def test_given_a_later_round_when_proposed_then_nothing_is_proposed(
+    async def test_given_a_later_epoch_when_proposed_then_nothing_is_proposed(
         self, tmp_path: Path
     ) -> None:
         arms, workcopy = tmp_path / "arms", tmp_path / "work"
         owner_arm(arms, "a", "first\n")
-        result = await ReplayProposer(arms).propose(workcopy, brief(round=2), 2)
+        result = await ReplayProposer(arms).propose(workcopy, brief(epoch=2), 2)
         assert result.slots == ()
         assert not workcopy.exists()
 
@@ -68,7 +69,7 @@ class TestReplayProposer:
         arms = tmp_path / "arms"
         owner_arm(arms, "a", "first\n")
         owner_arm(arms, "b", "second\n")
-        with pytest.raises(ProposerError, match=r"holds 2 arms and the round has 1 slot"):
+        with pytest.raises(ProposerError, match=r"holds 2 arms and the epoch has 1 slot"):
             await ReplayProposer(arms).propose(tmp_path / "work", brief(slots=("a1",)), 1)
 
     def test_given_no_folder_when_created_then_the_climb_is_refused(self, tmp_path: Path) -> None:
@@ -86,10 +87,27 @@ class TestReplayInAClimb:
         arms, run = tmp_path / "arms", tmp_path / "run"
         owner_arm(arms, "cites", HARNESS + "Always cite sources.\n")
         owner_arm(arms, "silent", HARNESS + "Be concise.\n", manifest=False)
-        climb = make_climb(tmp_path, max_rounds=1)
+        climb = make_climb(tmp_path, max_epochs=1)
         await run_climb(climb, run, proposer=ReplayProposer(arms))
         rows = {row.arm_id: row for row in FileLedger(run).rows()}
-        assert (rows["r1-a1"].status, rows["r1-a1"].changes) == ("scored", "the owner's cites")
-        assert (rows["r1-a2"].status, rows["r1-a2"].reason) == ("refused", "no manifest")
-        assert (rows["r1-proposer"].cost_usd, rows["r1-proposer"].status) == (0.0, "proposed")
-        assert "+Always cite sources." in FileLedger(run).load_arm("r1-a1").diff
+        assert (rows["e1-a1"].status, rows["e1-a1"].changes) == ("scored", "the owner's cites")
+        assert (rows["e1-a2"].status, rows["e1-a2"].reason) == ("refused", "no manifest")
+        assert (rows["e1-proposer"].cost_usd, rows["e1-proposer"].status) == (0.0, "proposed")
+        assert "+Always cite sources." in FileLedger(run).load_arm("e1-a1").diff
+
+
+class TestReplayProposerContract(ProposerContract):
+    @pytest.fixture
+    def kit(self, tmp_path: Path) -> ProposerKit:
+        arms, empty, crowded = tmp_path / "arms", tmp_path / "empty", tmp_path / "crowded"
+        owner_arm(arms, "a", "first\n")
+        empty.mkdir()
+        for name in ("a", "b", "c"):
+            owner_arm(crowded, name, f"{name}\n")
+        return ProposerKit(
+            make=lambda: ReplayProposer(arms),
+            workcopy=tmp_path / "work",
+            brief=brief(),
+            exhausted=lambda: ReplayProposer(empty),
+            broken=lambda: ReplayProposer(crowded),
+        )

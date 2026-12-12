@@ -1,0 +1,6 @@
+id: fake-goal
+goal: "Raise the fake benchmark's pass rate, then ask to promote the best prompt."
+budget_usd: 2.50
+max_steps: 6
+templates:
+  prompt: fake_climb.yaml

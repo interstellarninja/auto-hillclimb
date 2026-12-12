@@ -4,6 +4,7 @@ import pytest
 
 from auto_hillclimb.core.types import UsageRow
 from auto_hillclimb.services.metering import (
+    OPENAI_LONG_OVER,
     PRICING,
     PriceTableMeter,
     Pricing,
@@ -72,3 +73,77 @@ class TestPriceTableMeter:
     def test_given_an_unpriced_model_when_costed_then_it_is_an_error(self) -> None:
         with pytest.raises(KeyError):
             PriceTableMeter().cost([UsageRow(model="fake-model", input_tokens=1)])
+
+
+class TestOpenaiPrices:
+    def test_given_a_gpt_row_when_read_then_it_holds_the_pages_short_columns(self) -> None:
+        price = pricing_for("gpt-6.2-sol")
+        assert (
+            price.input_per_mtok,
+            price.cache_read_per_mtok,
+            price.cache_write_per_mtok,
+            price.output_per_mtok,
+        ) == (2.00, 0.10, 2.50, 10.00)
+        assert price.long_over == OPENAI_LONG_OVER == 272_000
+
+    def test_given_a_prompt_past_272k_when_priced_then_the_long_columns_apply(self) -> None:
+        price = pricing_for("gpt-6.2-sol")
+        assert price.for_prompt(272_000) is price
+        assert price.for_prompt(272_001) == Pricing(4.00, 15.00, 0.20, 5.00)
+
+    def test_given_every_long_rate_when_compared_then_it_is_the_pages_rule(self) -> None:
+        for model, price in PRICING.items():
+            if not model.startswith("gpt-") or price.long_rate is None:
+                continue
+            long = price.long_rate
+            assert (
+                long.input_per_mtok,
+                long.output_per_mtok,
+                long.cache_read_per_mtok,
+                long.cache_write_per_mtok,
+            ) == pytest.approx(
+                (
+                    price.input_per_mtok * 2,
+                    price.output_per_mtok * 1.5,
+                    price.cache_read_per_mtok * 2,
+                    price.cache_write_per_mtok * 2,
+                )
+            ), model
+
+    def test_given_a_row_without_cached_or_write_prices_when_read_then_both_are_fresh_input(
+        self,
+    ) -> None:
+        assert pricing_for("gpt-5.5-pro") == Pricing(
+            30.00,
+            180.00,
+            30.00,
+            30.00,
+            long_over=272_000,
+            long_rate=Pricing(60.00, 270.00, 60.00, 60.00),
+        )
+        assert pricing_for("gpt-5.4-mini") == Pricing(0.75, 4.50, 0.075, 0.75)
+
+    def test_given_a_pro_or_mini_id_when_priced_then_it_gets_its_own_row_not_its_namesakes(
+        self,
+    ) -> None:
+        assert pricing_for("gpt-5.4-pro").output_per_mtok == 180.00
+        assert pricing_for("gpt-5.4-mini").output_per_mtok == 4.50
+        assert pricing_for("gpt-5.4").output_per_mtok == 15.00
+
+    def test_given_a_gpt_model_the_page_does_not_list_when_priced_then_it_is_an_error(
+        self,
+    ) -> None:
+        for model in ("gpt-5", "gpt-4o", "o3"):
+            with pytest.raises(KeyError, match=f"no price for model '{model}'"):
+                pricing_for(model)
+
+    def test_given_a_long_gpt_call_when_costed_then_cached_tokens_count_toward_the_length(
+        self,
+    ) -> None:
+        row = UsageRow(
+            model="gpt-6.1-terra",
+            input_tokens=100_000,
+            cached_input_tokens=200_000,
+            output_tokens=10_000,
+        )
+        assert call_cost(row) == pytest.approx(0.2 + 0.02 + 0.075)

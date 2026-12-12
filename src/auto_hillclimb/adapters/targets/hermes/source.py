@@ -22,21 +22,16 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import sys
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from auto_hillclimb.adapters.targets.hermes.process import (
-    SANDBOX_EXEC,
-    run_child,
-    seatbelt_profile,
-)
+from auto_hillclimb.adapters.common.deliverables import make_root
+from auto_hillclimb.adapters.common.process import confine, program_roots, run_child
 from auto_hillclimb.core.errors import ArmRefused, TargetError
 
 __all__ = [
@@ -200,30 +195,20 @@ async def run_source_tests(
     missing = sorted(rel for rel in files if not _inside(clone, rel).is_file())
     if missing:
         raise ArmRefused(f"hermes test files that are not there: {', '.join(missing)}")
-    root = Path(tempfile.mkdtemp(prefix=f"{root_prefix}{os.getpid()}-", dir=temp_parent))
-    root.chmod(0o700)
+    root = make_root(temp_parent, root_prefix, outside=())
     lines: list[str] = []
     try:
         (root / "home").mkdir()
         (root / "tmp").mkdir()
         argv = [str(python), "-m", "pytest", *files, "-q", "-p", "no:cacheprovider"]
         if confined:
-            resolved = Path(os.path.abspath(python))
-            readable = [
-                clone.resolve(),
-                resolved.parent.parent,
-                Path(os.path.realpath(resolved)).parent.parent,
-            ]
-            profile = root / "profile.sb"
-            profile.write_text(
-                seatbelt_profile(
-                    writable=[root.resolve()],
-                    readable=[path for path in readable if path.exists()],
-                    network="loopback",
-                ),
-                "utf-8",
+            argv = confine(
+                argv,
+                root,
+                writable=[root.resolve()],
+                readable=[clone.resolve(), *program_roots(python)],
+                network="loopback",
             )
-            argv = [SANDBOX_EXEC, "-f", str(profile), *argv]
         done = await run_child(
             argv,
             cwd=clone,

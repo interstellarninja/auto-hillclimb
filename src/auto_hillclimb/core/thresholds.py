@@ -12,11 +12,35 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
+from auto_hillclimb.core.routes import floor_fell
 from auto_hillclimb.core.types import Attempt, CaseResult, Climb, Threshold, ThresholdResult
 
-__all__ = ["all_met", "check_thresholds", "hard_misses", "held_out_verdict", "measure", "misses"]
+__all__ = [
+    "CONFIRMED",
+    "UNCONFIRMED",
+    "all_met",
+    "check_thresholds",
+    "hard_misses",
+    "held_out_verdict",
+    "measure",
+    "misses",
+    "winner_reason",
+]
 
 _EPSILON = 1e-9
+
+#: The terminal reason of a winner the held-out set confirmed, or of one kept before the
+#: held-out check had its own reason.
+CONFIRMED = "a winner cleared the noise reading"
+#: The terminal reason of a winner no held-out case could confirm: the climb declares none, or
+#: its ``case_ids`` keep none of them. Such a winner is never released.
+UNCONFIRMED = "a winner cleared the noise reading; unconfirmed: no held-out cases"
+
+
+def winner_reason(held_out: bool) -> str:
+    """The terminal reason of a climb that ended with a winner: ``held_out``, whether the
+    climb scored any held-out case."""
+    return CONFIRMED if held_out else UNCONFIRMED
 
 
 def measure(metric: str, cells: Iterable[CaseResult]) -> float | None:
@@ -78,11 +102,11 @@ def misses(results: Sequence[ThresholdResult]) -> str:
 
 
 def held_out_verdict(winner_id: str, base: Attempt, won: Attempt, climb: Climb) -> str:
-    """Why the held-out set does not confirm ``winner_id``; empty when it does. Unless the goal
-    is only to reach the thresholds, the winner must beat the base there; unless it is only to
+    """Why the held-out set does not confirm ``winner_id``; empty when it does. Unless the win
+    rule is only to reach the thresholds, the winner must beat the base there; unless it is only to
     beat the base, its held-out cells must reach every threshold. A hard threshold is read
-    there whatever the goal."""
-    if climb.goal != "reach_thresholds" and not (
+    there whatever the win rule."""
+    if climb.win_rule != "reach_thresholds" and not (
         base.status == "scored"
         and won.status == "scored"
         and base.mean_reward is not None
@@ -98,8 +122,14 @@ def held_out_verdict(winner_id: str, base: Attempt, won: Attempt, climb: Climb) 
             f"{winner_id} cleared the noise reading and did not beat the base on the held-out "
             f"set ({scores}), so it is not the winner"
         )
+    fell = floor_fell(won.case_results, base.case_results, climb.route, climb.aggregate)
+    if fell:
+        return (
+            f"{winner_id} cleared the noise reading and fell below the base on the held-out "
+            f"floor: {', '.join(fell)}, so it is not the winner"
+        )
     results = check_thresholds(climb.thresholds, won.case_results)
-    missed = hard_misses(results) if climb.goal == "beat_base" else misses(results)
+    missed = hard_misses(results) if climb.win_rule == "beat_incumbent" else misses(results)
     if missed:
         return (
             f"{winner_id} cleared the noise reading and its held-out cells miss a threshold: "

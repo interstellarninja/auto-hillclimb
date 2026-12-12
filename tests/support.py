@@ -29,15 +29,15 @@ from auto_hillclimb.core.types import (
     Terminal,
     Variant,
 )
-from auto_hillclimb.modes.workflow import run_workflow
 from auto_hillclimb.services.metering import PriceTableMeter, Pricing
+from auto_hillclimb.steering.workflow import run_workflow
 
 HARNESS = "Answer the question that is asked.\n"
 
 CASES = """\
 cases:
   - id: c1
-    split: cheap
+    split: spike
     prompt: "Summarise the terms."
     gates:
       - {id: answers, keyword: "answer the question"}
@@ -85,7 +85,7 @@ OUTSIDE = ScriptedArm(write={"scorer.py": "PASS = True"}, manifest=NOTE)
 NO_MANIFEST = appends("Never refuse.", manifest=None)
 SYMLINK = ScriptedArm(symlink={"prompt.txt": "/etc/hosts"}, manifest=NOTE)
 
-#: Round 1: two good arms and two the check must refuse. Round 2: one good arm and a symlink.
+#: Epoch 1: two good arms and two the check must refuse. Epoch 2: one good arm and a symlink.
 SCRIPT: tuple[tuple[ScriptedArm, ...], ...] = (
     (CITES, CONCISE, OUTSIDE, NO_MANIFEST),
     (STEPS, SYMLINK),
@@ -119,12 +119,12 @@ def make_climb(
     tmp: Path,
     *,
     cap_usd: float = 1.0,
-    max_rounds: int = 2,
+    max_epochs: int = 2,
     trials: int = 1,
     concurrency: int = 1,
     case_timeout_s: float = 5.0,
-    arms_per_round: int = 4,
-    cheap_gate: float = 0.0,
+    arms_per_epoch: int = 4,
+    spike_gate: float = 0.0,
     cases: str = CASES,
 ) -> Climb:
     root, cases_path = make_world(tmp, cases=cases)
@@ -135,11 +135,11 @@ def make_climb(
         proposer="fake",
         surface=make_surface(root),
         reward_id="criterion_pass_rate",
-        arms_per_round=arms_per_round,
-        cheap_gate=cheap_gate,
+        arms_per_epoch=arms_per_epoch,
+        spike_gate=spike_gate,
         budget=Budget(
             cap_usd=cap_usd,
-            max_rounds=max_rounds,
+            max_epochs=max_epochs,
             case_timeout_s=case_timeout_s,
             trials=trials,
             concurrency=concurrency,
@@ -165,7 +165,7 @@ async def run_climb(
     max_new_cells: int | None = None,
     review: bool = False,
     owner_refusals: Mapping[str, str] | None = None,
-    last_round: int | None = None,
+    last_epoch: int | None = None,
     classifier: FailureClassifier | None = None,
     carry_targets: Mapping[str, TargetAdapter] | None = None,
 ) -> Terminal:
@@ -180,7 +180,7 @@ async def run_climb(
         max_new_cells=max_new_cells,
         review=review,
         owner_refusals=owner_refusals,
-        last_round=last_round,
+        last_epoch=last_epoch,
         classifier=classifier,
         carry_targets=carry_targets,
     )
@@ -223,15 +223,15 @@ class SpyTarget:
 
 
 class SpyProposer:
-    """A scripted proposer that records its calls and what its working copy held."""
+    """The fake proposer that records its calls and what its working copy held."""
 
     def __init__(self, script: Sequence[Sequence[ScriptedArm]] = SCRIPT) -> None:
         self._inner = FakeProposer(script)
-        self.rounds: list[int] = []
+        self.epochs: list[int] = []
         self.seen: list[list[str]] = []
 
     async def propose(self, workcopy: Path, brief: ProposerBrief, n: int) -> ProposerResult:
-        self.rounds.append(brief.round)
+        self.epochs.append(brief.epoch)
         self.seen.append(
             sorted(p.relative_to(workcopy).as_posix() for p in workcopy.rglob("*") if p.is_file())
         )

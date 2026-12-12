@@ -1,0 +1,62 @@
+# Mode auto on fakes: the target runs its own recursive loop, and every model call in it is a
+# nested call metered at the choke point. No network, no spend; the dollars are play money.
+#   uv run auto-hillclimb run examples/auto_mode/climb.yaml --runs-dir /tmp/runs
+#   uv run auto-hillclimb report /tmp/runs/auto-mode
+# The harness's "fan out:" and "depth:" lines shape the fake's loop. The budget caps the
+# depth at 2, so the base's loop (depth 3) is stopped at its first deep call and answers
+# nothing; the hard threshold refuses any arm whose loop a cap stopped.
+id: auto-mode
+target: fake
+mode: auto
+benchmark: fake
+proposer: fake
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_epoch: 2
+
+surface:
+  kind: prompt
+  root: harness
+  include: ["prompt.txt"]
+  max_files_changed: 1
+
+thresholds:
+  - {metric: "fact:stopped_at_cap", op: "<=", value: 0, hard: true}
+
+budget:
+  cap_usd: 1.00
+  max_epochs: 1
+  case_timeout_s: 5
+  trials: 1
+  concurrency: 4
+  cell_estimate_usd: 0.011
+  # Declared, so a loop's room does not shrink to what earlier cells happened to cost: without
+  # it a cell's ceiling is its reservation, the largest cost measured so far.
+  cell_ceiling_usd: 0.02
+  max_depth: 2
+  max_fan_out: 4
+  max_steps: 10
+
+benchmark_options:
+  path: cases.yaml
+
+proposer_options:
+  epochs:
+    - - manifest: {changes: "Keep each part one call deep", provenance: "scripted example"}
+        write:
+          prompt.txt: |
+            Answer the question that is asked.
+            Cite sources.
+            Show your steps.
+            fan out: 3
+            depth: 2
+      - manifest: {changes: "One part instead of three", provenance: "scripted example"}
+        write:
+          prompt.txt: |
+            Answer the question that is asked.
+            Cite sources.
+            Show your steps.
+            fan out: 1
+            depth: 3

@@ -1,0 +1,42 @@
+# Calibration of the pi target: the unchanged agent on one LAB task, scored twice, to read
+# what a cell costs, how long it takes and how far two identical runs land apart. The
+# proposer is the scripted one with an empty script, so the epoch proposes nothing.
+# NOT RUN YET: it spends, and needs the owner's go-ahead.
+#
+#   see src/auto_hillclimb/adapters/targets/pi/CLAUDE.md for the one-time install
+#   export ANTHROPIC_API_KEY=...            (the agent and the judge; never written anywhere)
+#   uv run --extra anthropic auto-hillclimb run examples/pi/calibrate.yaml
+#   uv run auto-hillclimb report runs/pi-calibrate
+id: pi-calibrate
+target: pi
+benchmark: lab
+proposer: fake
+reward_id: criterion_pass_rate
+arms_per_epoch: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: pi_agent_folder
+  root: home
+  include: [APPEND_SYSTEM.md, SYSTEM.md, settings.json]
+
+budget:
+  cap_usd: 2.00
+  max_epochs: 1
+  case_timeout_s: 1500
+  trials: 2
+  concurrency: 1
+  cell_estimate_usd: 0.90
+  cell_ceiling_usd: 1.00      # one cell, agent plus judge
+
+target_options:
+  model: claude-sonnet-5-5
+  # Leaves room under the cell ceiling for the judge (about 0.20 on this task).
+  max_agent_cost_usd: 0.75
+  sandbox: seatbelt
+
+benchmark_options:
+  tag: v1.4.0
+  tasks:
+    - banking-finance/compare-compliance-certificate-against-financial-covenants

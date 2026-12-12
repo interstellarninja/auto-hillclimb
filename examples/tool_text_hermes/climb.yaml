@@ -1,0 +1,53 @@
+# The hermes target with its tool text open: arms rewrite the descriptions of hermes's file
+# tools and their arguments' help (`tool_text.yaml`), and nothing else. Live inference: this
+# spends real money, under the caps below. Declared and probed at no spend, not run live.
+#
+# `home/tool_text.yaml` is hermes's own text for these toolsets on this provider, written by
+# the probe; check it (and the machine) first, with no key and no spend:
+#
+#   uv run python examples/tool_text_hermes/probe_tool_text.py
+#   export ANTHROPIC_API_KEY=...            (the agent and the judge; never written anywhere)
+#   uv run --extra anthropic auto-hillclimb run examples/tool_text_hermes/climb.yaml
+id: tool-text-hermes
+target: hermes
+benchmark: lab
+proposer: claude_code
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_epoch: 1
+min_effect: 0.02
+noise_reading: none
+control: false
+
+surface:
+  kind: hermes_home
+  root: home
+  include: [tool_text.yaml]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 2.50
+  max_epochs: 1
+  case_timeout_s: 1500
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 1.00
+  cell_ceiling_usd: 1.00      # one cell, agent plus judge
+  proposer_estimate_usd: 0.50
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.75
+  sandbox: auto
+
+benchmark_options:
+  tag: v1.4.0
+  tasks:
+    - banking-finance/compare-compliance-certificate-against-financial-covenants
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 0.50
+  timeout_s: 900

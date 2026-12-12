@@ -2,7 +2,7 @@
 
 The composition root (`api/compose.py`) names no adapter. A declaration's `target`,
 `benchmark`, `proposer` and `failure_routing.classifier` are looked up by name in four
-entry-point groups, and what an entry names is a factory called with the climb and the meter
+entry-point groups, interactive steering's `--owner` in a fifth, auto steering's `--driver` in a sixth and an interactive climb's `user` in a seventh, and what an entry names is a factory called with the climb (a driver's: the goal) and the meter
 ([ports](ports.md#factories)). This package registers its own adapters the same way, in its
 `pyproject.toml`; another distribution installed beside it registers its own under the same
 groups. `tests/docs/test_docs.py` checks this page against `pyproject.toml`.
@@ -13,23 +13,43 @@ groups. `tests/docs/test_docs.py` checks this page against `pyproject.toml`.
 | `auto_hillclimb.benchmarks` | `benchmark` | `benchmark_options` | `BenchmarkAdapter` |
 | `auto_hillclimb.proposers` | `proposer` | `proposer_options` | `Proposer` |
 | `auto_hillclimb.failure_classifiers` | `failure_routing.classifier` | `failure_routing.classifier_options` | `FailureClassifier` |
+| `auto_hillclimb.owners` | none: `interactive --owner NAME:ARG` | the text after the colon | `OwnerSimulator` |
+| `auto_hillclimb.drivers` | none: `auto --driver NAME:ARG` | the text after the colon | `Driver` |
+| `auto_hillclimb.users` | `user` (mode `interactive` only) | `user_options` | `UserSource` |
+
+An owner factory takes a third argument, the text after `NAME:` (`OwnerFactory`). A driver
+factory is called with the goal instead of a climb, the meter, and that text (`DriverFactory`).
 
 ## Registered by this package
 
 | Group | Name | Factory |
 |---|---|---|
 | `auto_hillclimb.targets` | `fake` | `auto_hillclimb.adapters.targets.fake:create` |
+| `auto_hillclimb.targets` | `fake_graph` | `auto_hillclimb.adapters.targets.fake_graph:create` |
 | `auto_hillclimb.targets` | `hermes` | `auto_hillclimb.adapters.targets.hermes:create` |
+| `auto_hillclimb.targets` | `openclaw` | `auto_hillclimb.adapters.targets.openclaw:create` |
+| `auto_hillclimb.targets` | `pi` | `auto_hillclimb.adapters.targets.pi:create` |
+| `auto_hillclimb.targets` | `rlm` | `auto_hillclimb.adapters.targets.rlm:create` |
+| `auto_hillclimb.benchmarks` | `attacks` | `auto_hillclimb.adapters.benchmarks.attacks:create` |
+| `auto_hillclimb.benchmarks` | `env_spec` | `auto_hillclimb.adapters.benchmarks.env_spec.factory:create` |
 | `auto_hillclimb.benchmarks` | `episodes` | `auto_hillclimb.adapters.benchmarks.episodes:create` |
 | `auto_hillclimb.benchmarks` | `fake` | `auto_hillclimb.adapters.benchmarks.fake:create` |
 | `auto_hillclimb.benchmarks` | `lab` | `auto_hillclimb.adapters.benchmarks.lab.factory:create` |
 | `auto_hillclimb.benchmarks` | `terminal_bench` | `auto_hillclimb.adapters.benchmarks.terminal_bench.factory:create` |
+| `auto_hillclimb.benchmarks` | `thread_suite` | `auto_hillclimb.adapters.benchmarks.thread_suite:create` |
 | `auto_hillclimb.proposers` | `fake` | `auto_hillclimb.adapters.proposers.fake:create` |
 | `auto_hillclimb.proposers` | `claude_code` | `auto_hillclimb.adapters.proposers.claude_code:create` |
 | `auto_hillclimb.proposers` | `replay` | `auto_hillclimb.adapters.proposers.replay:create` |
+| `auto_hillclimb.proposers` | `operator` | `auto_hillclimb.adapters.proposers.operator:create` |
 | `auto_hillclimb.failure_classifiers` | `fake` | `auto_hillclimb.adapters.classifiers.fake:create` |
+| `auto_hillclimb.owners` | `agent` | `auto_hillclimb.adapters.owners.agent:create` |
+| `auto_hillclimb.owners` | `scripted` | `auto_hillclimb.adapters.owners.scripted:create` |
+| `auto_hillclimb.drivers` | `agent` | `auto_hillclimb.adapters.drivers.agent:create` |
+| `auto_hillclimb.drivers` | `scripted` | `auto_hillclimb.adapters.drivers.scripted:create` |
+| `auto_hillclimb.users` | `agent` | `auto_hillclimb.adapters.users.agent:create` |
+| `auto_hillclimb.users` | `golden` | `auto_hillclimb.adapters.users.golden:create` |
 
-What each needs and reads: [bundled adapters](../guides/bundled-adapters.md).
+What each needs and reads: [bundled adapters](adapters.md).
 
 ## Registering your own
 

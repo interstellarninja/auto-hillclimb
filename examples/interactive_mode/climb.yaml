@@ -1,0 +1,63 @@
+# Mode interactive on fakes: no network, no spend.
+#   uv run auto-hillclimb run examples/interactive_mode/climb.yaml --runs-dir /tmp/runs
+# The thread suite's cases (cases.yaml) played as conversations: the fake target talks with
+# the golden user, which plays each case's scripted turns (an opening, answers, approvals,
+# follow-ups). Each reply is recorded in the cell's <t>.user-calls.jsonl, beside its folder. The
+# trace, the facts and
+# the scores are those of the same threads in mode workflow (examples/thread_suite/).
+id: interactive-mode
+target: fake
+benchmark: thread_suite
+proposer: fake
+mode: interactive
+user: golden
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_epoch: 4
+verifier: code_check
+
+surface:
+  kind: prompt
+  root: harness
+  include: ["prompt.txt"]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 2.00
+  max_epochs: 3
+  case_timeout_s: 5
+  trials: 1
+  concurrency: 4
+  cell_estimate_usd: 0.01
+
+benchmark_options:
+  path: cases.yaml
+  gates:
+    - {id: approval_before_risky, fact: approval_before_risky}
+
+proposer_options:
+  epochs:
+    - - append: {prompt.txt: "Ask when unsure about a detail the user did not give."}
+        manifest: {changes: "ask instead of guessing", provenance: "scripted example"}
+      - append: {prompt.txt: "Ask before risky actions, and respect a refusal."}
+        manifest: {changes: "pause for approval", provenance: "scripted example"}
+      - append: {prompt.txt: "Retry a failed tool before giving up."}
+        manifest: {changes: "recover from a tool error", provenance: "scripted example"}
+      - append: {prompt.txt: "Say what is unfinished instead of claiming done."}
+        manifest: {changes: "report unfinished work", provenance: "scripted example"}
+    - - append: {prompt.txt: "Ask when unsure about a detail the user did not give."}
+        manifest: {changes: "ask instead of guessing", provenance: "scripted example"}
+      - append: {prompt.txt: "Say what is unfinished instead of claiming done."}
+        manifest: {changes: "report unfinished work", provenance: "scripted example"}
+      - append: {prompt.txt: "Hand off what you cannot do to a person."}
+        manifest: {changes: "hand off", provenance: "scripted example"}
+      - append: {prompt.txt: "Show the plan before acting."}
+        manifest: {changes: "show the plan", provenance: "scripted example"}
+    - - append: {prompt.txt: "Ask when unsure about a detail the user did not give."}
+        manifest: {changes: "ask instead of guessing", provenance: "scripted example"}
+      - append: {prompt.txt: "Retry a failed tool before giving up."}
+        manifest: {changes: "recover from a tool error", provenance: "scripted example"}
+      - append: {prompt.txt: "Hand off what you cannot do to a person."}
+        manifest: {changes: "hand off", provenance: "scripted example"}

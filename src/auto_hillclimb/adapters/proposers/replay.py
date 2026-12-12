@@ -3,9 +3,9 @@
     <arms_path>/<name>/tree/...        the surface files this arm changes or adds, whole
     <arms_path>/<name>/manifest.json   {"changes": "...", "provenance": "..."}
 
-Round 1 lays each arm, in name order, over one slot of the working copy. Nothing is trusted
+Epoch 1 lays each arm, in name order, over one slot of the working copy. Nothing is trusted
 because the owner wrote it: the engine diffs and checks these arms as it does any other, and
-the target runs its own check of each. A later round proposes nothing. No model is called.
+the target runs its own check of each. A later epoch proposes nothing. No model is called.
 """
 
 from __future__ import annotations
@@ -31,12 +31,12 @@ class ReplayProposer:
         )
 
     async def propose(self, workcopy: Path, brief: ProposerBrief, n: int) -> ProposerResult:
-        if brief.round != 1:
+        if brief.epoch != 1:
             return ProposerResult(cost_usd=0.0)
         arms = self.arms()
         if len(arms) > n:
             raise ProposerError(
-                f"{self._arms_path} holds {len(arms)} arms and the round has {n} slot(s)"
+                f"{self._arms_path} holds {len(arms)} arms and the epoch has {n} slot(s)"
             )
         filled: list[str] = []
         for slot, arm in zip(brief.slots[:n], arms, strict=False):
@@ -56,7 +56,7 @@ class ReplayProposer:
 def create(climb: Climb, meter: Meter) -> ReplayProposer:
     """``proposer: replay``, with ``proposer_options: {arms_path: <folder>}``."""
     options = climb.proposer_options
-    refuse_unknown(options, ("arms_path",), "proposer_options for replay")
+    refuse_unknown(options, ("arms_path",), "proposer_options", "replay")
     arms_path = options.get("arms_path")
     if not isinstance(arms_path, str) or not Path(arms_path).is_dir():
         raise ClimbRefused(f"proposer_options.arms_path is not a folder: {arms_path}")

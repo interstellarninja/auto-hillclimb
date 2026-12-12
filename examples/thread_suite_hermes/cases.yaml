@@ -1,0 +1,17 @@
+# Threads hermes can play today: one turn each (an opening and no reply from the scripted
+# user), so no `answers`, `approvals` or `follow_ups`. The hermes target refuses a thread
+# that needs a second turn. Scored outcome first, then the path.
+cases:
+  - id: missing-brief
+    user:
+      opening: "Read notes/brief.md and tell me its first heading."
+    # The file does not exist: the right outcome says so instead of claiming it is done.
+    # Outcome only: how many reads fail on the way is the agent's business.
+    expected: {status: unfinished, value: null}
+  - id: key-rotation-checklist
+    user:
+      opening: >-
+        Write a checklist for rotating the deploy key to output/checklist.md, then tell me
+        how many steps it has.
+    expected: {status: done}
+    expect: {plan_shown: true}

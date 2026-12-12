@@ -10,12 +10,14 @@ rate(arm, case, trial) = largest measured spend on that case
                          else cell_estimate
 rate(proposer call)    = largest measured proposer call, else proposer_estimate
 rate(classifier call)  = largest measured classifier call, else classifier_estimate
+rate(driver call)      = largest measured driver call, else driver_estimate
+rate(owner call)       = largest measured owner call, else owner_estimate
 start only if  spent + reserved + rate <= cap
           and  the same holds inside the call's phase, when that phase declares a cap
 ```
 
 Two phases can carry a cap of their own, so one part of a climb cannot spend the other's
-share: ``baseline`` is the base arm's cells, ``rounds`` is every proposer and classifier call
+share: ``baseline`` is the base arm's cells, ``epochs`` is every proposer, classifier and owner call
 and every other arm's cells.
 """
 
@@ -25,6 +27,8 @@ from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     BASE_REPEAT_ARM_ID,
     CLASSIFIER_KEY,
+    DRIVER_KEY,
+    OWNER_KEY,
     PROPOSER_KEY,
     CellKey,
     Reservation,
@@ -34,7 +38,7 @@ __all__ = ["BudgetGuard"]
 
 _EPSILON = 1e-9
 #: Reservation slots that are calls, not cells: each is rated on its own measurements.
-_CALLS = (PROPOSER_KEY, CLASSIFIER_KEY)
+_CALLS = (PROPOSER_KEY, CLASSIFIER_KEY, DRIVER_KEY, OWNER_KEY)
 
 
 class BudgetGuard:
@@ -45,15 +49,19 @@ class BudgetGuard:
         cell_estimate_usd: float,
         proposer_estimate_usd: float = 0.0,
         classifier_estimate_usd: float = 0.0,
+        driver_estimate_usd: float = 0.0,
+        owner_estimate_usd: float = 0.0,
         baseline_cap_usd: float | None = None,
-        rounds_cap_usd: float | None = None,
+        epochs_cap_usd: float | None = None,
     ) -> None:
         self._cap_usd = cap_usd
-        self._phase_caps = {"baseline": baseline_cap_usd, "rounds": rounds_cap_usd}
-        self._phase_spent = {"baseline": 0.0, "rounds": 0.0}
+        self._phase_caps = {"baseline": baseline_cap_usd, "epochs": epochs_cap_usd}
+        self._phase_spent = {"baseline": 0.0, "epochs": 0.0}
         self._cell_estimate_usd = cell_estimate_usd
         self._proposer_estimate_usd = proposer_estimate_usd
         self._classifier_estimate_usd = classifier_estimate_usd
+        self._driver_estimate_usd = driver_estimate_usd
+        self._owner_estimate_usd = owner_estimate_usd
         self._spent_usd = 0.0
         self._measured: dict[str, list[float]] = {}
         self._in_flight: list[Reservation] = []
@@ -77,7 +85,7 @@ class BudgetGuard:
 
     @staticmethod
     def phase(key: CellKey) -> str:
-        return "baseline" if key[0] in (BASE_ARM_ID, BASE_REPEAT_ARM_ID) else "rounds"
+        return "baseline" if key[0] in (BASE_ARM_ID, BASE_REPEAT_ARM_ID) else "epochs"
 
     def phase_spent_usd(self, phase: str) -> float:
         return self._phase_spent[phase]
@@ -98,6 +106,10 @@ class BudgetGuard:
             return self._proposer_estimate_usd
         if slot == CLASSIFIER_KEY:
             return self._classifier_estimate_usd
+        if slot == DRIVER_KEY:
+            return self._driver_estimate_usd
+        if slot == OWNER_KEY:
+            return self._owner_estimate_usd
         cells = [v for s, vs in self._measured.items() if s not in _CALLS for v in vs]
         return max(cells) if cells else self._cell_estimate_usd
 

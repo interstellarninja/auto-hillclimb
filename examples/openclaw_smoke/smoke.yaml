@@ -1,0 +1,41 @@
+# The first live run of the openclaw target, for a few cents: the unchanged agent on a
+# three-line task, one scored cell. It checks what no stand-in can: that openclaw starts under
+# the sandbox with the pinned config, that the bootstrap files reach its prompt, that its file
+# tools write under output/, and that the agent store's usage agrees with the envelope.
+#
+# Before it, once: install openclaw as src/auto_hillclimb/adapters/targets/openclaw/CLAUDE.md
+# says, and run the fake-key probe beside this file.
+#
+#   export ANTHROPIC_API_KEY=...
+#   uv run auto-hillclimb run examples/openclaw_smoke/smoke.yaml
+#   uv run auto-hillclimb report runs/openclaw-smoke
+id: openclaw-smoke
+target: openclaw
+benchmark: fake
+proposer: fake
+reward_id: criterion_pass_rate
+arms_per_epoch: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: openclaw_home
+  root: home
+  include: [AGENTS.md, openclaw.json]
+
+budget:
+  cap_usd: 0.25
+  max_epochs: 1
+  case_timeout_s: 300
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.10
+  cell_ceiling_usd: 0.12
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.10
+  sandbox: auto
+
+benchmark_options:
+  path: smoke_cases.yaml

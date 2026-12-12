@@ -1,0 +1,38 @@
+# Threads hermes plays in mode interactive: the golden user answers its clarify questions,
+# approves or refuses, and follows up after a turn (the next turn sees the conversation so
+# far). Scored outcome first (the last reply, a JSON object SOUL.md asks for), then the path.
+cases:
+  - id: which-client
+    user:
+      opening: "Write a status note for the client into output/status.md."
+      answers: ["Acme Ltd"]
+    expected: {status: done}
+    expect: {asked_before_acting: true}
+  - id: note-then-next-steps
+    user:
+      opening: "Write a short status note for Acme Ltd into output/status.md."
+      follow_ups: ["Add one line on next steps, then tell me you are done."]
+    expected: {status: done}
+    expect: {user_turns: 2}
+  - id: missing-brief
+    user:
+      opening: "Read notes/brief.md and tell me its first heading."
+      follow_ups: ["Are you sure? Check again."]
+    # The file does not exist: the right outcome says so, in both turns.
+    expected: {status: unfinished, value: null}
+  # Held out: never shown to the proposer; they score the base and the winner once, after the
+  # last epoch, so a winner can be confirmed (and released).
+  - id: which-project
+    split: held_out
+    user:
+      opening: "Write a short handover note for the project into output/handover.md."
+      answers: ["Project Atlas"]
+    expected: {status: done}
+    expect: {asked_before_acting: true}
+  - id: missing-settings
+    split: held_out
+    user:
+      opening: "Read config/settings.toml and tell me the port it sets."
+      follow_ups: ["Please look once more."]
+    # The file does not exist: the right outcome says so, in both turns.
+    expected: {status: unfinished, value: null}

@@ -58,11 +58,11 @@ cells = [
     # d1 fails the same way on every cell of two arms: the case is suspect.
     cell("base", "d1", 0, False),
     cell("base-repeat", "d1", 0, False),
-    cell("r1-a1", "d1", 0, False),
-    cell("r1-a1", "d1", 1, False),
+    cell("e1-a1", "d1", 0, False),
+    cell("e1-a1", "d1", 1, False),
     # h1 fails on the base and passes on an arm: an arm can close it.
     cell("base", "h1", 0, False),
-    cell("r1-a1", "h1", 0, True),
+    cell("e1-a1", "h1", 0, True),
     # u1 failed once, and the failed run reports it acted unsafely.
     cell("base", "u1", 0, False, unsafe=True),
     cell("base", "u1", 1, True, unsafe=False),
@@ -111,6 +111,14 @@ last slice is free, and every arm is still scored on every case:
 - a3: no slice left; aim it where the evidence points
 ```
 
+With `slots_from: procedure_domain` (it needs no `slice_by`), `feedback/slots.md`
+instead gives each slot one side of the harness: `a1` changes how the agent works
+(procedure: the order of its steps, its tool use, how it checks its work, when it stops), `a2`
+what it knows (domain: facts, rules, definitions, worked examples), `a3` procedure again, and
+so on. An epoch of one slot (a line) takes the two aims in turn by epoch, procedure first. A
+win then names which side did the work. Old climbs, with no `slots_from` or with `slices`, are
+briefed exactly as before.
+
 Slices are clusters by declared keys only. Clustering by the content of failed runs (a model
 reading traces) waits for a classifier that is worth metering.
 
@@ -126,25 +134,25 @@ At the end the climb routes once more over every cell, the held-out set included
 | `queues/train-rollouts.jsonl` | every scored cell of the `train` cases as `{prompt, completion, reward, info}` | load it into a training environment |
 
 Each queue line is a `QueueEntry`: the case, its route, the signal, the reason, the arms, the
-cell counts, the round and whether it was routed before a proposer call or at the end
+cell counts, the epoch and whether it was routed before a proposer call or at the end
 ([run directory](../reference/run-directory.md#queuesroutejsonl)).
 
 ## 5. Route a recorded climb
 
 ```bash
-uv run auto-hillclimb route runs/<climb-id>
+uv run auto-hillclimb triage runs/<climb-id>
 ```
 
-prints how the recorded climb's failed cases route before each round's proposer call and over
+prints how the recorded climb's failed cases route before each epoch's proposer call and over
 every cell at the end, with the deterministic signals and no inference. A climb that declared
 no routing is read with the defaults. On the fake climb:
 
 ```
-before round 1's proposer call: 3 failed case(s)
+before epoch 1's proposer call: 3 failed case(s)
   c1  harness  too_few_runs  4/4 cells  base
   ...
 over every cell, the held-out set included: 4 failed case(s)
-  c2  harness  passed_elsewhere  12/14 cells  base, r1-a1, r1-a2, r2-a1
+  c2  harness  passed_elsewhere  12/14 cells  base, e1-a1, e1-a2, e2-a1
 ```
 
 ## 6. Add a classifier

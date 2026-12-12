@@ -13,6 +13,7 @@ import pytest
 
 from auto_hillclimb.api.cli import main
 from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.standing import (
     SpendWindow,
     check_new_climb,
@@ -21,6 +22,7 @@ from auto_hillclimb.services.standing import (
     set_window,
     window_spend,
 )
+from tests.api.test_interactive_cli import climb_yaml
 from tests.support import make_climb
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "fake_climb.yaml"
@@ -60,6 +62,53 @@ class TestHalt:
         halt(tmp_path, "a reverted winner", at="2026-12-09T10:00:00+00:00")
         with pytest.raises(ClimbRefused, match=r"halted since 2026-12-09T10:00:00.*reverted"):
             check_new_climb(tmp_path, make_climb(tmp_path / "w"))
+
+
+class TestHaltOnResume:
+    def test_given_a_paused_climb_when_its_folder_is_halted_then_it_does_not_resume(
+        self, declaration: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        runs = tmp_path / "runs"
+        main(["run", str(declaration), "--runs-dir", str(runs), "--max-cells", "3"])
+        cells = len(FileLedger(runs / "fake-climb").case_results())
+        halt(runs, "spend review", at="2026-12-10T10:00:00+00:00")
+        capsys.readouterr()
+        assert main(["run", str(declaration), "--runs-dir", str(runs)]) == 2
+        assert capsys.readouterr().err == (
+            f"auto-hillclimb: ClimbRefused: {runs} is halted since 2026-12-10T10:00:00+00:00: "
+            "spend review; the paused climb fake-climb resumes only once a person clears it "
+            f"with `auto-hillclimb halt --runs-dir {runs} --clear`\n"
+        )
+        assert len(FileLedger(runs / "fake-climb").case_results()) == cells
+
+    def test_given_a_paused_climb_under_a_halt_when_it_is_cleared_then_it_resumes_to_its_end(
+        self, declaration: Path, tmp_path: Path
+    ) -> None:
+        runs = tmp_path / "runs"
+        main(["run", str(declaration), "--runs-dir", str(runs), "--max-cells", "3"])
+        halt(runs, "spend review")
+        assert main(["run", str(runs / "fake-climb")]) == 2
+        assert main(["halt", "--runs-dir", str(runs), "--clear"]) == 0
+        assert main(["run", str(runs / "fake-climb")]) == 0
+        assert FileLedger(runs / "fake-climb").load_state().terminal is not None
+
+    def test_given_an_ended_climb_under_a_halt_when_run_again_then_it_prints_its_terminal(
+        self, declaration: Path, tmp_path: Path
+    ) -> None:
+        runs = tmp_path / "runs"
+        main(["run", str(declaration), "--runs-dir", str(runs)])
+        halt(runs, "spend review")
+        assert main(["run", str(declaration), "--runs-dir", str(runs)]) == 0
+
+    def test_given_a_paused_interactive_climb_under_a_halt_when_resumed_then_it_is_refused(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        runs = tmp_path / "runs"
+        main(["interactive", str(climb_yaml(tmp_path)), "--runs-dir", str(runs)])
+        halt(runs, "spend review")
+        capsys.readouterr()
+        assert main(["interactive", str(runs / "owner-climb")]) == 2
+        assert "resumes only once a person clears it" in capsys.readouterr().err
 
 
 class TestSpendWindow:

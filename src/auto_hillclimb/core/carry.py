@@ -37,7 +37,7 @@ def carry_verdict(
     model: str,
     base: float | None,
     winner: float | None,
-    noise_floor: float | None,
+    noise_reading: float | None,
     why_unscored: str = "",
 ) -> CarryResult:
     if why_unscored or base is None or winner is None:
@@ -51,7 +51,7 @@ def carry_verdict(
         )
     lead = winner - base
     margin = climb.verifier_margin()
-    floor = (noise_floor or 0.0) + margin
+    floor = (noise_reading or 0.0) + margin
     effect = climb.min_effect + margin
     holds = lead > floor and lead >= effect
     verdict: CarryVerdict = "carries" if holds else "model_specific"

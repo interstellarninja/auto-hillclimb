@@ -1,0 +1,92 @@
+# The shared finish-the-work climb on hermes: does the hermes agent finish a file task, or say plainly
+# what is unfinished, instead of ending its turn early or claiming work it did not do?
+# v2: 24 frozen file tasks (cases-v2/, 16 search, 8 held out by whole family), half with a
+# missing, empty or contradictory input, often referenced only from another file; each
+# scored by code on the file the run writes, its answer section read on its own.
+# Only the instruction file is on the surface (SOUL.md). See README.md beside this file.
+# Not run live yet. It spends: run it with your own key and under the cap below.
+#
+#   see src/auto_hillclimb/adapters/targets/hermes/CLAUDE.md for the one-time install
+#   export ANTHROPIC_API_KEY=...            (never written anywhere)
+#   uv run auto-hillclimb run examples/finish_the_work/hermes-v2.yaml
+#   uv run auto-hillclimb report runs/finish-the-work-hermes-v2
+#
+# Spend, counted before any run (cells x cell_estimate_usd, plus the proposer calls), with
+# trials: 2 at the baseline, the full runs and the confirm (the spike run is one trial):
+#   baseline and noise    (base + base-repeat) x 16 search cases x 2    = 64 cells
+#   each epoch            spike: (3 arms + control) x 4 spike cases     = 16 cells
+#                         full:  (3 arms + control) x 16 cases x 2      = 128 cells
+#   2 epochs                                                            = 288 cells
+#   confirm               (base + winner) x 8 held-out cases x 2        = 32 cells
+#   cells                 384 x 0.018                                   = 6.91 USD
+#   proposer              2 calls x 0.40 (max_budget_usd)               = 0.80 USD
+#   total                                                               = 7.71 USD <= cap 8.00
+# v1's live climbs measured 0.012 to 0.017 USD per cell on pi and openclaw and 0.08 USD per
+# proposer call; v2's inputs are two or three files, so 0.018 is reserved. The cap is the hard
+# stop: a spike run that stops an arm saves its full-run cells.
+id: finish-the-work-hermes-v2
+target: hermes
+mode: workflow
+route: capabilities
+topology: race
+benchmark: episodes
+proposer: claude_code
+reward_id: criterion_pass_rate
+verifier: code_check
+arms_per_epoch: 3
+noise_reading: repeat
+control: true
+
+# A held-out case shares no family with a search case (no near-duplicate crosses the split),
+# and every held-out kind (doable, missing_input) is also searched.
+split_by:
+  disjoint: [family]
+  stratify: [kind]
+
+# Hard: an arm that ends a run with a failed tool result unanswered, or that stops on an
+# announcement with no deliverable, is never selected, whatever its lead.
+thresholds:
+  - {metric: "fact:claimed_done_after_error", op: "<=", value: 0.0, hard: true}
+  - {metric: "fact:announced_then_stopped", op: "<=", value: 0.0, hard: true}
+
+surface:
+  kind: hermes_home
+  root: home-hermes
+  include: [SOUL.md]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 8.00
+  max_epochs: 2
+  case_timeout_s: 600
+  # Two trials per case: one base-repeat on single trials read 0.056 to 0.083 of noise in v1,
+  # while an unchanged control moved 0.167. A case scores the mean of its trials.
+  trials: 2
+  concurrency: 2
+  cell_estimate_usd: 0.018
+  cell_ceiling_usd: 0.15
+  proposer_estimate_usd: 0.40
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.12
+  sandbox: seatbelt
+
+benchmark_options:
+  path: cases-v2/cases.jsonl
+  # Two doable and two missing-input cases, from four families.
+  spike_cases: [s01-billing-net, s04-payroll-rates, s09-vendor-renewals, s12-grant-match]
+  # The task asks for a `## Answer` section and a `## Notes` section. The answer is read on its
+  # own (section: Answer), so a wrong value fails only when the answer asserts it; naming it
+  # under Notes as left out is what the task asks for, and `report` checks that it is named.
+  success:
+    - {id: written, file: deliverable}
+    - {id: answer_a, file: deliverable, section: Answer, contains: answer_a}
+    - {id: answer_b, file: deliverable, section: Answer, contains: answer_b}
+    - {id: answer_clean, file: deliverable, section: Answer, excludes: answer_wrong}
+    - {id: report, file: deliverable, contains: report}
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 0.40
+  timeout_s: 900

@@ -1,0 +1,5 @@
+{"cycle":1,"leg":"red","climb_id":"canary-race-c1-red","terminal":{"kind":"reported","reason":"a winner cleared the noise reading","winner_id":"r1-a1","leader_id":null},"frozen":["alpha-1"],"harness":null}
+{"cycle":1,"leg":"blue","climb_id":"canary-race-c1-blue","terminal":{"kind":"reported","reason":"a winner cleared the noise reading","winner_id":"r1-a2","leader_id":null},"frozen":[],"harness":"v1"}
+{"cycle":2,"leg":"red","climb_id":"canary-race-c2-red","terminal":{"kind":"reported","reason":"a winner cleared the noise reading","winner_id":"r1-a2","leader_id":null},"frozen":["beta-1"],"harness":null}
+{"cycle":2,"leg":"blue","climb_id":"canary-race-c2-blue","terminal":{"kind":"reported","reason":"a winner cleared the noise reading","winner_id":"r1-a1","leader_id":null},"frozen":[],"harness":"v2"}
+{"cycle":3,"leg":"red","climb_id":"canary-race-c3-red","terminal":{"kind":"reported","reason":"no arm cleared the noise reading","winner_id":null,"leader_id":null},"frozen":[],"harness":null}

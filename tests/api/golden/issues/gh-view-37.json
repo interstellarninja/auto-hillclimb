@@ -1,0 +1,16 @@
+{
+ "number": 37,
+ "title": "Empty reply after a thinking-only turn",
+ "body": null,
+ "labels": [
+  {
+   "id": "LA_1",
+   "name": "bug",
+   "description": "",
+   "color": "d73a4a"
+  }
+ ],
+ "state": "CLOSED",
+ "createdAt": "2026-11-20T08:00:00Z",
+ "url": "https://github.com/example/agent/issues/37"
+}

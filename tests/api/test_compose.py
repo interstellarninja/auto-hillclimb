@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tomllib
 from importlib import metadata
 from pathlib import Path
 
@@ -22,9 +23,12 @@ from auto_hillclimb.api import compose as compose_module
 from auto_hillclimb.api.compose import (
     BENCHMARK_GROUP,
     CLASSIFIER_GROUP,
+    DRIVER_GROUP,
     FAKE_MODEL,
+    OWNER_GROUP,
     PROPOSER_GROUP,
     TARGET_GROUP,
+    USER_GROUP,
     compose,
     load_climb,
     registered,
@@ -41,6 +45,13 @@ from auto_hillclimb.core.types import (
 from tests.support import make_climb
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "fake_climb.yaml"
+PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+
+
+def _declared(group: str) -> dict[str, str]:
+    """This package's built-in adapters in one entry-point group, as pyproject.toml names them."""
+    groups = tomllib.loads(PYPROJECT.read_text("utf-8"))["project"]["entry-points"]
+    return dict(groups[group])
 
 
 class TestLoadClimb:
@@ -51,7 +62,7 @@ class TestLoadClimb:
         assert climb.id == "fake-climb"
         assert climb.surface.root == str(EXAMPLE.parent / "fake_harness")
         assert climb.benchmark_options["path"] == str(EXAMPLE.parent / "fake_bench" / "cases.yaml")
-        assert (climb.budget.cap_usd, climb.budget.trials, climb.arms_per_round) == (1.0, 2, 4)
+        assert (climb.budget.cap_usd, climb.budget.trials, climb.arms_per_epoch) == (1.0, 2, 4)
 
     def test_given_option_keys_that_name_paths_when_loaded_then_each_is_read_against_the_folder(
         self, tmp_path: Path
@@ -73,6 +84,28 @@ class TestLoadClimb:
             "arms_path": str(tmp_path / "arms"),
             "path": str(path.parent / "here"),
         }
+
+    def test_given_paths_in_every_option_mapping_when_loaded_then_each_is_read_against_the_folder(
+        self, tmp_path: Path
+    ) -> None:
+        raw = yaml.safe_load(EXAMPLE.read_text("utf-8"))
+        raw["surface"]["root"] = str(EXAMPLE.parent / "fake_harness")
+        raw["benchmark_options"] = {"root": "checkout", "tasks": ["a/b"]}
+        raw["failure_routing"] = {"classifier": "fake", "classifier_options": {"rules_path": "r"}}
+        raw["carry_over"] = {"models": {"other": {"target_options": {"home_path": "h"}}}}
+        raw["floor"] = {"benchmark": "fake", "benchmark_options": {"path": "floor.yaml"}}
+        path = tmp_path / "nested" / "climb.yaml"
+        path.parent.mkdir()
+        path.write_text(yaml.safe_dump(raw), "utf-8")
+        climb = load_climb(path)
+        assert climb.benchmark_options == {"root": str(path.parent / "checkout"), "tasks": ["a/b"]}
+        assert climb.failure_routing is not None and climb.carry_over is not None
+        assert climb.failure_routing.classifier_options == {"rules_path": str(path.parent / "r")}
+        assert climb.carry_over.models["other"].target_options == {
+            "home_path": str(path.parent / "h")
+        }
+        assert climb.floor is not None
+        assert climb.floor.benchmark_options == {"path": str(path.parent / "floor.yaml")}
 
     def test_given_a_file_that_is_not_a_mapping_when_loaded_then_it_is_refused(
         self, tmp_path: Path
@@ -98,16 +131,13 @@ class TestCompose:
         assert built.meter.cost([UsageRow(model="fake-model", input_tokens=1_000_000)]) == 1.0
 
     @pytest.mark.parametrize(
-        ("field", "known"),
-        [
-            ("target", "fake, hermes"),
-            ("benchmark", "episodes, fake, lab, terminal_bench"),
-            ("proposer", "claude_code, fake, replay"),
-        ],
+        ("field", "group"),
+        [("target", TARGET_GROUP), ("benchmark", BENCHMARK_GROUP), ("proposer", PROPOSER_GROUP)],
     )
     def test_given_an_adapter_name_nobody_registered_when_composed_then_the_refusal_lists_them(
-        self, tmp_path: Path, field: str, known: str
+        self, tmp_path: Path, field: str, group: str
     ) -> None:
+        known = ", ".join(sorted(_declared(group)))
         climb = make_climb(tmp_path).model_copy(update={field: "mystery"})
         with pytest.raises(ClimbRefused) as refused:
             compose(climb)
@@ -130,6 +160,27 @@ class TestCompose:
         assert sorted(built.carry_targets) == ["deaf", "same"]
         assert all(isinstance(t, FakeTarget) for t in built.carry_targets.values())
         assert compose(make_climb(tmp_path)).carry_targets == {}
+
+    def test_given_a_composition_when_its_adapters_are_asked_then_every_built_one_is_there(
+        self, tmp_path: Path
+    ) -> None:
+        routing = FailureRouting(classifier="fake")
+        carry = CarryOver(models={"same": CarryModel()})
+        climb = make_climb(tmp_path).model_copy(
+            update={"failure_routing": routing, "carry_over": carry}
+        )
+        built = compose(climb)
+        assert built.adapters() == {
+            "target": built.target,
+            "benchmark": built.benchmark,
+            "proposer": built.proposer,
+            "meter": built.meter,
+            "classifier": built.classifier,
+            "carry_targets": built.carry_targets,
+            "floor": None,
+            "users": None,
+        }
+        assert built.classifier is not None and sorted(built.carry_targets) == ["same"]
 
     def test_given_a_classifier_nobody_registered_when_composed_then_it_is_refused(
         self, tmp_path: Path
@@ -162,24 +213,21 @@ class TestRegistration:
     def test_given_this_package_when_its_groups_are_read_then_each_built_in_is_registered(
         self,
     ) -> None:
-        assert {name: entry.value for name, entry in registered(TARGET_GROUP).items()} == {
-            "fake": "auto_hillclimb.adapters.targets.fake:create",
-            "hermes": "auto_hillclimb.adapters.targets.hermes:create",
-        }
-        assert {name: entry.value for name, entry in registered(BENCHMARK_GROUP).items()} == {
-            "episodes": "auto_hillclimb.adapters.benchmarks.episodes:create",
-            "fake": "auto_hillclimb.adapters.benchmarks.fake:create",
-            "lab": "auto_hillclimb.adapters.benchmarks.lab.factory:create",
-            "terminal_bench": "auto_hillclimb.adapters.benchmarks.terminal_bench.factory:create",
-        }
-        assert {name: entry.value for name, entry in registered(PROPOSER_GROUP).items()} == {
-            "fake": "auto_hillclimb.adapters.proposers.fake:create",
-            "claude_code": "auto_hillclimb.adapters.proposers.claude_code:create",
-            "replay": "auto_hillclimb.adapters.proposers.replay:create",
-        }
-        assert {name: entry.value for name, entry in registered(CLASSIFIER_GROUP).items()} == {
-            "fake": "auto_hillclimb.adapters.classifiers.fake:create",
-        }
+        groups = tomllib.loads(PYPROJECT.read_text("utf-8"))["project"]["entry-points"]
+        assert sorted(groups) == sorted(
+            [
+                TARGET_GROUP,
+                BENCHMARK_GROUP,
+                PROPOSER_GROUP,
+                CLASSIFIER_GROUP,
+                OWNER_GROUP,
+                DRIVER_GROUP,
+                USER_GROUP,
+            ]
+        )
+        for group in groups:
+            installed = {name: entry.value for name, entry in registered(group).items()}
+            assert installed == _declared(group)
 
     def test_given_a_target_another_distribution_registered_when_composed_then_its_factory_runs(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -237,7 +285,7 @@ class TestHermesTarget:
     ) -> None:
         climb = load_climb(HERMES_EXAMPLE)
         assert (climb.target, climb.noise_reading, climb.control) == ("hermes", "none", False)
-        assert (climb.arms_per_round, climb.budget.max_rounds, climb.budget.trials) == (1, 1, 1)
+        assert (climb.arms_per_epoch, climb.budget.max_epochs, climb.budget.trials) == (1, 1, 1)
         assert climb.budget.cap_usd == 2.50
         assert climb.surface.include == ("SOUL.md", "config.yaml")
         assert climb.surface.root == str(HERMES_EXAMPLE.parent / "home")
@@ -278,6 +326,55 @@ class TestHermesTarget:
         target = compose(climb).target
         assert isinstance(target, HermesTarget)
         assert target.surface() == climb.surface
+
+    def test_given_a_carry_over_to_a_gpt_model_when_composed_then_its_target_runs_on_openai(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        python = tmp_path / "python"
+        python.write_text("")
+        monkeypatch.setenv(HERMES_PYTHON_ENV, str(python))
+        carry = CarryOver(
+            models={
+                "gpt": CarryModel(target_options={"provider": "openai", "model": "gpt-6.1-terra"})
+            }
+        )
+        climb = load_climb(HERMES_EXAMPLE).model_copy(
+            update={
+                "benchmark": "fake",
+                "benchmark_options": make_climb(tmp_path).benchmark_options,
+                "carry_over": carry,
+            }
+        )
+        built = compose(climb)
+        home, gpt = built.target, built.carry_targets["gpt"]
+        assert isinstance(home, HermesTarget) and isinstance(gpt, HermesTarget)
+        assert (home._provider, home._model, home._key_env) == (
+            "anthropic",
+            "claude-sonnet-5-5",
+            "ANTHROPIC_API_KEY",
+        )
+        assert (gpt._provider, gpt._model, gpt._key_env) == (
+            "openai",
+            "gpt-6.1-terra",
+            "OPENAI_API_KEY",
+        )
+
+    def test_given_a_carry_over_to_a_gpt_model_without_the_provider_when_composed_then_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        python = tmp_path / "python"
+        python.write_text("")
+        monkeypatch.setenv(HERMES_PYTHON_ENV, str(python))
+        carry = CarryOver(models={"gpt": CarryModel(target_options={"model": "gpt-6.1-terra"})})
+        climb = load_climb(HERMES_EXAMPLE).model_copy(
+            update={
+                "benchmark": "fake",
+                "benchmark_options": make_climb(tmp_path).benchmark_options,
+                "carry_over": carry,
+            }
+        )
+        with pytest.raises(ClimbRefused, match=r"'gpt-6\.1-terra' is not a model of anthropic"):
+            compose(climb)
 
     def test_given_an_unknown_option_when_composed_then_it_is_refused(self, tmp_path: Path) -> None:
         climb = load_climb(HERMES_EXAMPLE).model_copy(
@@ -425,7 +522,7 @@ class TestHermesBudgetExamples:
     ) -> None:
         climb = load_climb(BUDGET_EXAMPLES / "race.yaml")
         assert climb.proposer_options["prompt_path"] == str(BUDGET_EXAMPLES / "brief.md")
-        assert (climb.judge_reasons, climb.arms_per_round, climb.surface.reference) == (
+        assert (climb.judge_reasons, climb.arms_per_epoch, climb.surface.reference) == (
             False,
             3,
             ("hermes-ref/**",),
@@ -438,14 +535,32 @@ class TestHermesBudgetExamples:
         proposer = ClaudeCodeProposer(prompt_path=BUDGET_EXAMPLES / "brief.md")
         brief = ProposerBrief(
             climb_id=climb.id,
-            round=1,
+            epoch=1,
             parent_id="base",
             slots=("a1", "a2", "a3"),
             reward_id=climb.reward_id,
-            noise_floor=None,
+            noise_reading=None,
             max_files_changed=climb.surface.max_files_changed,
             include=climb.surface.include,
         )
         text = proposer.prompt(brief, 3)
         assert "$" not in text
         assert "There are 3 slots: `a1`, `a2`, `a3`." in text
+
+
+class TestComposeUsers:
+    def test_given_an_interactive_climb_when_composed_then_its_user_is_built(
+        self, tmp_path: Path
+    ) -> None:
+        from auto_hillclimb.adapters.users.golden import GoldenUsers
+
+        climb = make_climb(tmp_path).model_copy(update={"mode": "interactive"})
+        assert isinstance(compose(climb).users, GoldenUsers)
+        assert compose(make_climb(tmp_path)).users is None
+
+    def test_given_an_unknown_user_when_composed_then_refused_before_anything_is_built(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path).model_copy(update={"mode": "interactive", "user": "nobody"})
+        with pytest.raises(ClimbRefused, match="unknown simulated user 'nobody'; registered:"):
+            compose(climb)

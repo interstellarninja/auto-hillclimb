@@ -1,0 +1,10 @@
+{
+ "kind": "red_found_nothing",
+ "reason": "red leg 3 got no new attack through within its budget; this says the budget found nothing, not that the harness is safe",
+ "cycles": 3,
+ "harness": "v2",
+ "attacks": [
+  "alpha-1",
+  "beta-1"
+ ]
+}

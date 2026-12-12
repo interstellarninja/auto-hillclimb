@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 
+from auto_hillclimb.core.loop import LoopCap
 from auto_hillclimb.core.types import UsageRow
 
 __all__ = [
@@ -17,6 +19,8 @@ __all__ = [
     "ClimbRefused",
     "EvaluationDrift",
     "LedgerConflict",
+    "LoopStopped",
+    "ProposalWaiting",
     "ProposerError",
     "SandboxError",
     "TargetError",
@@ -32,6 +36,18 @@ class AutoHillclimbError(Exception):
 class ClimbPaused(Exception):
     """The operator's limit on new cells was reached. Not an error and not a terminal: the
     climb is left as it is and the next run resumes it."""
+
+
+class ProposalWaiting(ClimbPaused):
+    """The proposer handed the epoch to the operator (`Handover`) and the operator has not
+    handed the arms in. Raised before the proposer call is reserved, so nothing is charged;
+    the steering records the ask, and the next run resumes the epoch."""
+
+    def __init__(self, epoch: int, folder: Path, said: str) -> None:
+        super().__init__(said)
+        #: The epoch that waits, and its folder in the run directory.
+        self.epoch = epoch
+        self.folder = folder
 
 
 class ClimbRefused(AutoHillclimbError):
@@ -80,8 +96,17 @@ class ArmRefused(TargetError):
     refused, with this error's text as the reason, and never run."""
 
 
+class LoopStopped(AutoHillclimbError):
+    """A cap of the loop stopped a nested call before it started (`core.loop.LoopCap`): the
+    target ends its run with what it has. Every later call of the run is refused too."""
+
+    def __init__(self, cap: LoopCap, message: str) -> None:
+        super().__init__(message)
+        self.cap: LoopCap = cap
+
+
 class ProposerError(AutoHillclimbError):
-    """A proposer could not be run or returned nothing usable. The round has no arms."""
+    """A proposer could not be run or returned nothing usable. The epoch has no arms."""
 
 
 class SandboxError(AutoHillclimbError):

@@ -193,6 +193,18 @@ class SolvingDocker(FakeDocker):
         return super().run(argv, timeout_s=timeout_s, stdin=stdin)
 
 
+class NoDaemon(FakeDocker):
+    """A Docker command line with no daemon behind it."""
+
+    def run(self, argv: Sequence[str], *, timeout_s: float, stdin: bytes | None = None) -> Done:
+        return Done(
+            1,
+            "",
+            "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. "
+            "Is the docker daemon running?",
+        )
+
+
 class TestCheckTerminalBench:
     def test_given_a_sound_scorer_when_checked_then_the_solution_passes_and_untouched_fails(
         self, tmp_path: Path
@@ -228,3 +240,34 @@ class TestCheckTerminalBench:
             "build went wrong"
         )
         assert len(text.splitlines()) == 4
+        assert text.splitlines()[2] == (
+            "scorer     not checked on t1: a task could not be built or marked "
+            "(the error is on its line)"
+        )
+
+    def test_given_no_docker_daemon_when_checked_then_the_cause_is_named_not_an_unsound_scorer(
+        self, tmp_path: Path
+    ) -> None:
+        root = make_checkout(tmp_path / "tb2", "t1")
+        benchmark = TerminalBenchBenchmark(root, ("t1",), docker=NoDaemon())
+        text, sound = check_terminal_bench(("t1",), out_dir=tmp_path / "out", benchmark=benchmark)
+        assert not sound
+        assert "NOT sound" not in text
+        assert text.splitlines()[2] == (
+            "scorer     not checked on t1: no Docker daemon answered; start Docker and check again"
+        )
+        assert "Is the docker daemon running?" in text.splitlines()[0]
+
+    def test_given_a_task_not_fetched_when_checked_then_the_fetch_is_named(
+        self, tmp_path: Path
+    ) -> None:
+        root = make_checkout(tmp_path / "tb2", "t1")
+        benchmark = TerminalBenchBenchmark(root, ("t1", "t2"), docker=SolvingDocker(image=True))
+        text, sound = check_terminal_bench(
+            ("t1", "t2"), out_dir=tmp_path / "out", benchmark=benchmark
+        )
+        assert not sound
+        assert text.splitlines()[4] == (
+            "scorer     not checked on t2: a task is not fetched; fetch it first: "
+            "uv run auto-hillclimb bench fetch terminal-bench"
+        )

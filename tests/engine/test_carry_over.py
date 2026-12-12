@@ -20,7 +20,7 @@ DEAF = tuple(FakeFault(kind="omit", case=case, keyword="cite") for case in ("c1"
 
 
 def carried_climb(tmp_path: Path, **models: CarryModel) -> Climb:
-    climb = make_climb(tmp_path, max_rounds=1)
+    climb = make_climb(tmp_path, max_epochs=1)
     return climb.model_copy(update={"carry_over": CarryOver(models=models)})
 
 
@@ -35,7 +35,7 @@ class TestCarryOver:
             "deaf": FakeTarget(climb.surface, DEAF),
         }
         terminal = await run_climb(climb, run, script=[[CITES]], carry_targets=targets)
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e1-a1")
         state = FileLedger(run).load_state()
         assert [
             (r.model, r.verdict, round(r.base_reward or 0, 4), round(r.winner_reward or 0, 4))
@@ -46,9 +46,9 @@ class TestCarryOver:
         ]
         assert rows == [
             ("base@same", "carry_over", "scored"),
-            ("r1-a1@same", "carry_over", "scored"),
+            ("e1-a1@same", "carry_over", "scored"),
             ("base@deaf", "carry_over", "scored"),
-            ("r1-a1@deaf", "carry_over", "scored"),
+            ("e1-a1@deaf", "carry_over", "scored"),
         ]
         text = report_run(run)
         assert "carry-over: model_specific (the winner's lead does not hold on deaf)" in text
@@ -81,7 +81,7 @@ class TestCarryOver:
         )
         targets = {"same": FakeTarget(climb.surface)}
         terminal = await run_climb(climb, run, script=[[CITES]], carry_targets=targets)
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e1-a1")
         (result,) = FileLedger(run).load_state().carry_over
         assert result.verdict == "not_measured"
         assert result.reason.startswith("the spend cap")

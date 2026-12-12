@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from auto_hillclimb.adapters.common.trace import trace_file
 from auto_hillclimb.adapters.targets.hermes import CONFIG_FILE, SOUL_FILE, HermesTarget
 from auto_hillclimb.adapters.targets.hermes.container import (
     DRIVER_IN,
@@ -120,6 +121,7 @@ if MODE in ("ok", "leak", "stray"):
     emit(type="calls", calls=calls)
     where = "/somewhere/else" if MODE == "stray" else "__SOURCE__"
     emit(type="modules", files={"run_agent": where + "/run_agent.py"})
+    emit(type="deliverables", files=["output/answer.txt"] if MODE == "ok" else [])
 elif MODE == "hang":
     call(1, 1000, 100)
     time.sleep(600)
@@ -190,7 +192,7 @@ class World:
             case_id="t1",
             prompt="Make the file /app/done.txt.",
             workdir=str(self.workdir),
-            environment=Environment(
+            container=Environment(
                 container="ahc-tb2-1-t1-ff", workdir="/app", agent_timeout_s=agent_timeout_s
             ),
         )
@@ -206,7 +208,7 @@ class World:
         return [json.loads(line) for line in self.log.read_text("utf-8").splitlines()]
 
     def trace(self) -> list[dict[str, Any]]:
-        lines = (self.workdir / "trace.jsonl").read_text("utf-8").splitlines()
+        lines = trace_file(self.workdir).read_text("utf-8").splitlines()
         return [json.loads(line) for line in lines]
 
     def outcome(self) -> dict[str, Any]:
@@ -290,12 +292,16 @@ class TestRunInContainer:
                 ),
                 UsageRow(model=MODEL, input_tokens=200, output_tokens=50, cached_input_tokens=5000),
             ),
-            trace_path=str(world.workdir / "trace.jsonl"),
+            trace_path=str(trace_file(world.workdir)),
             facts={
                 "steps": 1,
                 "repeated_tool_calls": 1,
+                "tool_errors": 0,
                 "tool_errors_unrecovered": 0,
+                "errors_dropped": 0,
                 "claimed_done_after_error": False,
+                "repeated_tool_results": 1,
+                "announced_then_stopped": False,
                 "iterations": 2,
                 "max_turns": 200,
                 "budget_reached": False,
@@ -305,6 +311,7 @@ class TestRunInContainer:
                 "first_write": None,
                 "tool_calls": 2,
                 "agent_timed_out": False,
+                "deliverable_written": True,
                 "model_calls": 2,
             },
         )
@@ -323,7 +330,7 @@ class TestRunInContainer:
         self, world: World
     ) -> None:
         await world.run_case("leak")
-        text = (world.workdir / "trace.jsonl").read_text("utf-8")
+        text = trace_file(world.workdir).read_text("utf-8")
         assert KEY not in text
         assert "and the key is [redacted]" in text
         assert "tok-abcdefgh-12345" not in text
@@ -331,7 +338,7 @@ class TestRunInContainer:
     async def test_given_a_source_arm_when_run_then_its_clone_is_what_is_copied_in(
         self, world: World
     ) -> None:
-        clone = world.tmp / "run" / "hermes-sources" / "r1-a1"
+        clone = world.tmp / "run" / "hermes-sources" / "e1-a1"
         (clone / "agent").mkdir(parents=True)
         (clone / "run_agent.py").write_text("# pristine\n", "utf-8")
         (clone / "agent" / "loop.py").write_text("# the arm's change\n", "utf-8")
@@ -361,9 +368,13 @@ class TestRunInContainer:
         assert outcome.facts == {
             "steps": 0,
             "repeated_tool_calls": 0,
+            "tool_errors": 0,
             "tool_errors_unrecovered": 0,
+            "errors_dropped": 0,
             "claimed_done_after_error": False,
+            "announced_then_stopped": False,
             "agent_timed_out": True,
+            "deliverable_written": False,
             "model_calls": 1,
         }
         assert outcome.usage == (UsageRow(model=MODEL, input_tokens=1000, output_tokens=100),)
@@ -395,11 +406,20 @@ class TestRunInContainer:
 
 
 class TestWhereItRuns:
+    def test_given_a_container_target_when_asked_then_it_says_the_container_holds_each_run(
+        self, world: World
+    ) -> None:
+        assert world.target("ok").confinement() == (
+            "container: each case runs hermes inside the container the benchmark staged for "
+            "it, never on this machine; the container mounts no folder of this machine and the "
+            "provider key reaches the one driver process by name"
+        )
+
     async def test_given_a_container_target_when_a_case_has_no_container_then_it_is_refused(
         self, world: World
     ) -> None:
         target = world.target("ok")
-        plain = world.case().model_copy(update={"environment": None})
+        plain = world.case().model_copy(update={"container": None})
         with pytest.raises(TargetError, match="the case was staged without one"):
             await target.run_case(await world.variant(target), plain, Limits(timeout_s=60.0))
         assert not world.log.exists()

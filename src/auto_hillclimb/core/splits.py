@@ -21,8 +21,9 @@ from collections.abc import Iterable, Sequence
 from pydantic import JsonValue
 
 from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.core.legacy import role
 from auto_hillclimb.core.task import Case
-from auto_hillclimb.core.types import PROVENANCE_KEY, SplitBy
+from auto_hillclimb.core.types import ORIGIN_KEY, SplitBy
 
 __all__ = ["assign_splits", "check_split"]
 
@@ -37,7 +38,7 @@ def _values(case: Case, key: str) -> tuple[str, ...]:
 
 
 def _synthetic(case: Case) -> bool:
-    return case.metadata.get(PROVENANCE_KEY) == "synthetic"
+    return bool(role(case.metadata, ORIGIN_KEY) == "synthetic")
 
 
 def _index(cases: Iterable[Case], key: str) -> dict[str, list[str]]:

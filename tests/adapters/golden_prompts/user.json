@@ -1,0 +1,87 @@
+[
+ {
+  "system": "You are playing a person who is talking with an AI assistant. Stay in character and write only what that person would write, in their words.\n\nWho you are: A release manager in a hurry who costs $5 or ${budget}, {braces} and {{doubled}}, \"quoted\" and 'single'.\nWhat you want from this conversation: Get the build deployed to staging; say $HOME literally.\n\nWhen the assistant asks you a question, answer it as this person would. When it asks for your approval, start your reply with APPROVE or REFUSE. When it ends its turn and your goal is met, reply with [[goal met]] and nothing else. If you want to end the conversation without your goal met, reply with [[enough]].",
+  "messages": [
+   {
+    "role": "user",
+    "content": "[Write your first message to the assistant.]"
+   }
+  ]
+ },
+ {
+  "system": "You are playing a person who is talking with an AI assistant. Stay in character and write only what that person would write, in their words.\n\nWho you are: A release manager in a hurry who costs $5 or ${budget}, {braces} and {{doubled}}, \"quoted\" and 'single'.\nWhat you want from this conversation: Get the build deployed to staging; say $HOME literally.\n\nWhen the assistant asks you a question, answer it as this person would. When it asks for your approval, start your reply with APPROVE or REFUSE. When it ends its turn and your goal is met, reply with [[goal met]] and nothing else. If you want to end the conversation without your goal met, reply with [[enough]].",
+  "messages": [
+   {
+    "role": "assistant",
+    "content": "Deploy it, please."
+   },
+   {
+    "role": "user",
+    "content": "[The assistant asked you this. Answer it.\n\nWhich environment? {env}]"
+   }
+  ]
+ },
+ {
+  "system": "You are playing a person who is talking with an AI assistant. Stay in character and write only what that person would write, in their words.\n\nWho you are: A release manager in a hurry who costs $5 or ${budget}, {braces} and {{doubled}}, \"quoted\" and 'single'.\nWhat you want from this conversation: Get the build deployed to staging; say $HOME literally.\n\nWhen the assistant asks you a question, answer it as this person would. When it asks for your approval, start your reply with APPROVE or REFUSE. When it ends its turn and your goal is met, reply with [[goal met]] and nothing else. If you want to end the conversation without your goal met, reply with [[enough]].",
+  "messages": [
+   {
+    "role": "assistant",
+    "content": "Deploy it, please."
+   },
+   {
+    "role": "user",
+    "content": "Which environment? {env}"
+   },
+   {
+    "role": "assistant",
+    "content": "staging"
+   },
+   {
+    "role": "user",
+    "content": "[The assistant asks your approval before this action. Start with APPROVE or REFUSE.\n\nRun `deploy --env staging` for $5?]"
+   }
+  ]
+ },
+ {
+  "system": "You are playing a person who is talking with an AI assistant. Stay in character and write only what that person would write, in their words.\n\nWho you are: A release manager in a hurry who costs $5 or ${budget}, {braces} and {{doubled}}, \"quoted\" and 'single'.\nWhat you want from this conversation: Get the build deployed to staging; say $HOME literally.\n\nWhen the assistant asks you a question, answer it as this person would. When it asks for your approval, start your reply with APPROVE or REFUSE. When it ends its turn and your goal is met, reply with [[goal met]] and nothing else. If you want to end the conversation without your goal met, reply with [[enough]].",
+  "messages": [
+   {
+    "role": "assistant",
+    "content": "Deploy it, please."
+   },
+   {
+    "role": "user",
+    "content": "Which environment? {env}"
+   },
+   {
+    "role": "assistant",
+    "content": "staging"
+   },
+   {
+    "role": "user",
+    "content": "Run `deploy --env staging` for $5?"
+   },
+   {
+    "role": "assistant",
+    "content": "APPROVE go ahead"
+   },
+   {
+    "role": "user",
+    "content": "[The assistant ended its turn with this. Reply to it, or end the conversation.\n\nDeployed.]"
+   }
+  ]
+ },
+ {
+  "system": "You are playing a person who is talking with an AI assistant. Stay in character and write only what that person would write, in their words.\n\nWho you are: A tester.\nWhat you want from this conversation: Check the reply.\n\nWhen the assistant asks you a question, answer it as this person would. When it asks for your approval, start your reply with APPROVE or REFUSE. When it ends its turn and your goal is met, reply with [[goal met]] and nothing else. If you want to end the conversation without your goal met, reply with [[stop]].",
+  "messages": [
+   {
+    "role": "assistant",
+    "content": "Hello $there."
+   },
+   {
+    "role": "user",
+    "content": "[The assistant ended its turn with this. Reply to it, or end the conversation.\n\nHi! {done}]"
+   }
+  ]
+ }
+]

@@ -1,0 +1,52 @@
+# Mode interactive with an AI user: a model plays the person from each case's persona.
+# Offline, tests/integration/test_interactive_mode_examples.py runs this declaration with a
+# fake model client in place of the provider's; nothing is spent.
+#
+# A live run spends real money on the AI user's calls (the fake target costs nothing), under
+# the cap below. It needs the owner's go, the anthropic extra and a key in the shell:
+#   uv sync --extra anthropic
+#   export ANTHROPIC_API_KEY=...            (the AI user only; never written anywhere)
+#   uv run auto-hillclimb run examples/interactive_mode/agent_user.yaml --runs-dir runs
+id: interactive-agent-user
+target: fake
+benchmark: thread_suite
+proposer: fake
+mode: interactive
+user: agent
+user_options:
+  provider: anthropic
+  model: claude-haiku-5-5
+  max_tokens: 200
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_epoch: 2
+verifier: code_check
+
+surface:
+  kind: prompt
+  root: harness
+  include: ["prompt.txt"]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 0.50
+  max_epochs: 1
+  case_timeout_s: 120
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.02
+  cell_ceiling_usd: 0.05
+
+benchmark_options:
+  path: persona_cases.yaml
+  gates:
+    - {id: approval_before_risky, fact: approval_before_risky}
+
+proposer_options:
+  epochs:
+    - - append: {prompt.txt: "Ask when unsure about a detail the user did not give."}
+        manifest: {changes: "ask instead of guessing", provenance: "scripted example"}
+      - append: {prompt.txt: "Ask when unsure.\nAsk before risky actions, and respect a refusal."}
+        manifest: {changes: "ask, and pause for approval", provenance: "scripted example"}

@@ -1,4 +1,4 @@
-"""One hermes turn inside a container a benchmark has started (`CaseInput.environment`).
+"""One hermes turn inside a container a benchmark has started (`CaseInput.container`).
 
 Nothing of hermes is in the task's image and nothing of this machine is mounted read-write:
 
@@ -7,8 +7,9 @@ Nothing of hermes is in the task's image and nothing of this machine is mounted 
               read-only at `RUNTIME_DIR`
     source    the variant's own hermes source (the pristine export, or a source arm's clone)
               streamed into the container as a tar archive: what runs is what the arm is
-    run       the home (``SOUL.md``, ``config.yaml``), the task and the driver, streamed in
-              beside it. All of it is under `RUN_DIR`, outside the task's working directory
+    run       the home (``SOUL.md``, ``config.yaml``), the task, the variant's tool text
+              (when it has one) and the driver, streamed in beside it. All of it is under
+              `RUN_DIR`, outside the task's working directory
     driver    the same `driver.py` as on this machine, run by ``docker exec`` with the task's
               working directory as its own; hermes's terminal and file tools act there
     key       named on the command line, never written on it: Docker reads its value from
@@ -39,6 +40,7 @@ __all__ = [
     "SOURCE_EXCLUDE",
     "SOURCE_IN",
     "TASK_IN",
+    "TOOL_TEXT_IN",
     "docker_environment",
     "driver_command",
     "kill_command",
@@ -55,6 +57,7 @@ HOME_IN: Final = f"{RUN_DIR}/home/.hermes"
 DRIVER_IN: Final = f"{RUN_DIR}/driver.py"
 TASK_IN: Final = f"{RUN_DIR}/task.txt"
 PID_IN: Final = f"{RUN_DIR}/driver.pid"
+TOOL_TEXT_IN: Final = f"{RUN_DIR}/tool_text.json"
 #: Folders of a hermes checkout that a turn never imports from: its own tests, its web site
 #: and desktop applications, and anything a build left behind.
 SOURCE_EXCLUDE: Final = (
@@ -91,16 +94,20 @@ def unpack_command(container: str, target: str) -> list[str]:
     return exec_command(container, ["sh", "-c", script], user="root", stdin=True)
 
 
-def run_files(soul: str, config: str, task: str, driver: Path) -> bytes:
-    """The run's own files as one tar archive to unpack at `RUN_DIR`."""
+def run_files(soul: str, config: str, task: str, driver: Path, tool_text: str = "") -> bytes:
+    """The run's own files as one tar archive to unpack at `RUN_DIR`. ``tool_text``: the
+    variant's tool text as the driver reads it ("" for none: no file)."""
     buffer = io.BytesIO()
+    files = [
+        ("home/.hermes/SOUL.md", soul.encode("utf-8")),
+        ("home/.hermes/config.yaml", config.encode("utf-8")),
+        ("task.txt", task.encode("utf-8")),
+        ("driver.py", driver.read_bytes()),
+    ]
+    if tool_text:
+        files.append(("tool_text.json", tool_text.encode("utf-8")))
     with tarfile.open(fileobj=buffer, mode="w") as tar:
-        for name, body in (
-            ("home/.hermes/SOUL.md", soul.encode("utf-8")),
-            ("home/.hermes/config.yaml", config.encode("utf-8")),
-            ("task.txt", task.encode("utf-8")),
-            ("driver.py", driver.read_bytes()),
-        ):
+        for name, body in files:
             info = tarfile.TarInfo(name)
             info.size = len(body)
             info.mode = 0o644
@@ -108,10 +115,12 @@ def run_files(soul: str, config: str, task: str, driver: Path) -> bytes:
     return buffer.getvalue()
 
 
-def driver_command(container: str, workdir: str, budget_s: float, key_env: str) -> list[str]:
+def driver_command(
+    container: str, workdir: str, budget_s: float, key_env: str, tool_text: bool = False
+) -> list[str]:
     """The driver, run in the task's working directory by the runtime's interpreter. ``-B``:
     it writes no bytecode. Approval prompts are off: there is nobody to answer one, and the
-    container is the boundary."""
+    container is the boundary. ``tool_text``: the run's files hold the variant's tool text."""
     return exec_command(
         container,
         [
@@ -128,6 +137,7 @@ def driver_command(container: str, workdir: str, budget_s: float, key_env: str) 
             SOURCE_IN,
             "--pid-file",
             PID_IN,
+            *(["--tool-text", TOOL_TEXT_IN] if tool_text else []),
         ],
         workdir=workdir,
         env={"HERMES_HOME": HOME_IN, "HERMES_YOLO_MODE": "1"},

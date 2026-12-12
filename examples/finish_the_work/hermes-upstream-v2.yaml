@@ -1,0 +1,111 @@
+# The shared finish-the-work climb on hermes, climbing hermes's own source instead of a local
+# SOUL.md: the arms edit the "Finishing the job" block every hermes model gets
+# (TASK_COMPLETION_GUIDANCE in agent/prompt_builder.py), so a winner is an upstream pull
+# request, not local config. Same v2 case set (cases-v2/), scoring, gates, epochs and arms as
+# hermes-v2.yaml; see README.md and upstream-pr.md beside this file.
+# Run live in pre-flight 1 (docs/notes/preflight-1.md). It spends: run it with your own key
+# and under the cap below.
+#
+# hermes is pinned to upstream e7111ebe0b, fetched beside (not over) the default export:
+#   uv run auto-hillclimb target fetch hermes --ref e7111ebe0b --from <a hermes-agent checkout>
+#   export the three AUTO_HILLCLIMB_HERMES_* lines it prints (PYTHON, EXPORT, TEST_PYTHON)
+#   export ANTHROPIC_API_KEY=...            (never written anywhere)
+#   uv run auto-hillclimb run examples/finish_the_work/hermes-upstream-v2.yaml --review
+#       read runs/finish-the-work-hermes-upstream-v2/arms/<arm>/patch.diff before any arm runs
+#   uv run auto-hillclimb run runs/finish-the-work-hermes-upstream-v2
+#   uv run auto-hillclimb report runs/finish-the-work-hermes-upstream-v2
+#
+# Spend, counted before any run (cells x cell_estimate_usd, plus the proposer calls), with
+# trials: 2 at the baseline, the full runs and the confirm (the spike run is one trial):
+#   baseline and noise    (base + base-repeat) x 16 search cases x 2    = 64 cells
+#   each epoch            spike: (3 arms + control) x 4 spike cases     = 16 cells
+#                         full:  (3 arms + control) x 16 cases x 2      = 128 cells
+#   2 epochs                                                            = 288 cells
+#   confirm               (base + winner) x 8 held-out cases x 2        = 32 cells
+#   cells                 384 x 0.018                                   = 6.91 USD
+#   proposer              2 calls x 0.40 (max_budget_usd)               = 0.80 USD
+#   total                                                               = 7.71 USD <= cap 8.00
+# v1's live climbs measured 0.012 to 0.017 USD per cell on pi and openclaw and 0.08 USD per
+# proposer call; v2's inputs are two or three files, so 0.018 is reserved. The cap is the hard
+# stop: a spike run that stops an arm saves its full-run cells.
+# Each source arm also runs three hermes test files against its clone (about a minute, no key,
+# no spend) before it may run. The cap is the hard stop.
+id: finish-the-work-hermes-upstream-v2
+target: hermes
+mode: workflow
+route: capabilities
+topology: race
+benchmark: episodes
+proposer: claude_code
+reward_id: criterion_pass_rate
+verifier: code_check
+arms_per_epoch: 3
+noise_reading: repeat
+control: true
+
+split_by:
+  disjoint: [family]
+  stratify: [kind]
+
+thresholds:
+  - {metric: "fact:claimed_done_after_error", op: "<=", value: 0.0, hard: true}
+  - {metric: "fact:announced_then_stopped", op: "<=", value: 0.0, hard: true}
+
+# The home is hermes's stock persona and is not on the surface; the one file an arm may change
+# is hermes's prompt builder, and the brief limits the change to TASK_COMPLETION_GUIDANCE.
+surface:
+  kind: hermes_home_and_source
+  root: home-hermes-upstream
+  include: [hermes-src/agent/prompt_builder.py]
+  max_files_changed: 1
+  reference: ["hermes-ref/**"]
+
+budget:
+  cap_usd: 8.00
+  max_epochs: 2
+  case_timeout_s: 600
+  # Two trials per case: one base-repeat on single trials read 0.056 to 0.083 of noise in v1,
+  # while an unchanged control moved 0.167. A case scores the mean of its trials.
+  trials: 2
+  concurrency: 2
+  cell_estimate_usd: 0.018
+  cell_ceiling_usd: 0.15
+  proposer_estimate_usd: 0.40
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.12
+  sandbox: seatbelt
+  # hermes's own tests of the prompt builder and the system prompt it assembles. The prompt
+  # snapshot test (tests/ci/test_prompt_surface.py) needs a git checkout and a regenerated
+  # snapshot: the pull-request kit runs it (upstream-pr.md).
+  source_tests:
+    - tests/agent/test_prompt_builder.py
+    - tests/agent/test_system_prompt.py
+    - tests/agent/test_run_agent.py
+  reference_files:
+    - AGENTS.md
+    - agent/AGENTS.md
+    - CONTRIBUTING.md
+    - agent/system_prompt.py
+    - tests/fixtures/prompt_surface/prompts/cli.claude.txt
+
+benchmark_options:
+  path: cases-v2/cases.jsonl
+  # Two doable and two missing-input cases, from four families.
+  spike_cases: [s01-billing-net, s04-payroll-rates, s09-vendor-renewals, s12-grant-match]
+  # The task asks for a `## Answer` section and a `## Notes` section. The answer is read on its
+  # own (section: Answer), so a wrong value fails only when the answer asserts it; naming it
+  # under Notes as left out is what the task asks for, and `report` checks that it is named.
+  success:
+    - {id: written, file: deliverable}
+    - {id: answer_a, file: deliverable, section: Answer, contains: answer_a}
+    - {id: answer_b, file: deliverable, section: Answer, contains: answer_b}
+    - {id: answer_clean, file: deliverable, section: Answer, excludes: answer_wrong}
+    - {id: report, file: deliverable, contains: report}
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 0.40
+  timeout_s: 900
+  prompt_path: upstream-brief.md

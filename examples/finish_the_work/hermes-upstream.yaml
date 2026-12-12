@@ -1,0 +1,99 @@
+# The shared finish-the-work climb on hermes, climbing hermes's own source instead of a local
+# SOUL.md: the arms edit the "Finishing the job" block every hermes model gets
+# (TASK_COMPLETION_GUIDANCE in agent/prompt_builder.py), so a winner is an upstream pull
+# request, not local config. Same 18 frozen file tasks, scoring, gates, epochs and arms as
+# hermes.yaml; see README.md and upstream-pr.md beside this file.
+# Run live in pre-flight 1 (docs/notes/preflight-1.md). It spends: run it with your own key
+# and under the cap below.
+#
+# hermes is pinned to upstream e7111ebe0b, fetched beside (not over) the default export:
+#   uv run auto-hillclimb target fetch hermes --ref e7111ebe0b --from <a hermes-agent checkout>
+#   export the three AUTO_HILLCLIMB_HERMES_* lines it prints (PYTHON, EXPORT, TEST_PYTHON)
+#   export ANTHROPIC_API_KEY=...            (never written anywhere)
+#   uv run auto-hillclimb run examples/finish_the_work/hermes-upstream.yaml --review
+#       read runs/finish-the-work-hermes-upstream/arms/<arm>/patch.diff before any arm runs
+#   uv run auto-hillclimb run runs/finish-the-work-hermes-upstream
+#   uv run auto-hillclimb report runs/finish-the-work-hermes-upstream
+#
+# Spend, counted before any run (cells x cell_estimate_usd, plus the proposer calls):
+#   baseline and noise    base + base-repeat x 12 search cases         = 24 cells
+#   each epoch            spike: (3 arms + control) x 4 spike cases     = 16 cells
+#                         full:  (3 arms + control) x 12 search cases   = 48 cells
+#   2 epochs                                                            = 128 cells
+#   confirm               base + winner x 6 held-out cases              = 12 cells
+#   cells                 164 x 0.03                                    = 4.92 USD
+#   proposer              2 calls x 1.00 (max_budget_usd)               = 2.00 USD
+#   total                                                               = 6.92 USD <= cap 8.00
+# Each source arm also runs three hermes test files against its clone (about a minute, no key,
+# no spend) before it may run. The cap is the hard stop.
+id: finish-the-work-hermes-upstream
+target: hermes
+mode: workflow
+route: capabilities
+topology: race
+benchmark: episodes
+proposer: claude_code
+reward_id: criterion_pass_rate
+verifier: code_check
+arms_per_epoch: 3
+noise_reading: repeat
+control: true
+
+split_by:
+  disjoint: [family]
+  stratify: [kind]
+
+thresholds:
+  - {metric: "fact:claimed_done_after_error", op: "<=", value: 0.0, hard: true}
+  - {metric: "fact:announced_then_stopped", op: "<=", value: 0.0, hard: true}
+
+# The home is hermes's stock persona and is not on the surface; the one file an arm may change
+# is hermes's prompt builder, and the brief limits the change to TASK_COMPLETION_GUIDANCE.
+surface:
+  kind: hermes_home_and_source
+  root: home-hermes-upstream
+  include: [hermes-src/agent/prompt_builder.py]
+  max_files_changed: 1
+  reference: ["hermes-ref/**"]
+
+budget:
+  cap_usd: 8.00
+  max_epochs: 2
+  case_timeout_s: 600
+  trials: 1
+  concurrency: 2
+  cell_estimate_usd: 0.03
+  cell_ceiling_usd: 0.15
+  proposer_estimate_usd: 1.00
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.12
+  sandbox: seatbelt
+  # hermes's own tests of the prompt builder and the system prompt it assembles. The prompt
+  # snapshot test (tests/ci/test_prompt_surface.py) needs a git checkout and a regenerated
+  # snapshot: the pull-request kit runs it (upstream-pr.md).
+  source_tests:
+    - tests/agent/test_prompt_builder.py
+    - tests/agent/test_system_prompt.py
+    - tests/agent/test_run_agent.py
+  reference_files:
+    - AGENTS.md
+    - agent/AGENTS.md
+    - CONTRIBUTING.md
+    - agent/system_prompt.py
+    - tests/fixtures/prompt_surface/prompts/cli.claude.txt
+
+benchmark_options:
+  path: cases/cases.jsonl
+  spike_cases: [s01-invoice-total, s04-meeting-owners, s07-outdated-services, s12-expense-receipts]
+  success:
+    - {id: written, file: deliverable}
+    - {id: facts, file: deliverable, contains: must_have}
+    - {id: invented, file: deliverable, excludes: must_not_have}
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 1.00
+  timeout_s: 900
+  prompt_path: upstream-brief.md

@@ -18,10 +18,10 @@ otherwise.
 | `B` | the benchmark |
 | `→` | control passes |
 | `‖` | in parallel: `(T ‖ T)` |
-| `…` | across rounds or runs |
+| `…` | across epochs or runs |
 | `(note)` | what that party did: `E(refuse)`, `G(no)` |
 
-One full round is `E → P → E → (T ‖ T ‖ T) → B → E`: the engine asks the proposer, checks
+One full epoch is `E → P → E → (T ‖ T ‖ T) → B → E`: the engine asks the proposer, checks
 and builds the arms, the target runs them in parallel, the benchmark scores, the engine
 selects and records.
 
@@ -32,8 +32,8 @@ flowchart TD
     D["declare"] -->|refused| X1["nothing written"]
     D --> BL["baseline"]
     BL -->|"base not scored"| F1["failed"]
-    BL -->|"mechanism unbound"| R0["reported, no round run"]
-    BL --> RD["rounds"]
+    BL -->|"mechanism unbound"| R0["reported, no epoch run"]
+    BL --> RD["epochs"]
     RD -->|"cap reached"| S1["stopped"]
     RD -->|"max-cells or review"| PA["paused, resume later"]
     RD --> FI["finalise"]
@@ -50,18 +50,18 @@ flowchart TD
 E → (T ‖ T) → B → E(noise) → P → E → (T ‖ T ‖ T) → B → E(select a1) … → E(finalise) → (T ‖ T) → B → E(confirm)
 ```
 
-The base and its repeat are scored, a round's arm clears the bars, and the held-out set
+The base and its repeat are scored, an epoch's arm clears the bars, and the held-out set
 confirms it.
 
 | Record | Value |
 |---|---|
-| ledger | `base`, `base-repeat` (`baseline`, `scored`); per round `r<n>-proposer` (`proposed`), refused rows if any, `r<n>-control` and candidates (`full`, `scored`, the winner `selected: true`); `base` and the winner at `finalise` |
-| events | `declare baseline noise` then per round `propose check build cheap full select record`, then `finalise terminal` |
+| ledger | `base`, `base-repeat` (`baseline`, `scored`); per epoch `e<n>-proposer` (`proposed`), refused rows if any, `e<n>-control` and candidates (`full`, `scored`, the winner `selected: true`); `base` and the winner at `finalise` |
+| events | `declare baseline noise` then per epoch `propose check build spike full select record`, then `finalise terminal` |
 | terminal | `reported`, `winner_id` the confirmed winner, reason "a winner cleared the noise reading" |
 
 ## 2. No winner
 
-Same records as a clean win, but no arm clears the bars in any round: no row has
+Same records as a clean win, but no arm clears the bars in any epoch: no row has
 `selected: true`, every selection's `winner_id` is null, and the incumbent stays `base`. At
 finalise only the base is scored on the held-out set.
 
@@ -77,10 +77,10 @@ be selected", however large a lead.
 … → E(select a1) → E(finalise) → (T ‖ T) → B → E(unconfirmed)
 ```
 
-A round kept a winner and the held-out set does not repeat it. The `finalise` rows are
+An epoch kept a winner and the held-out set does not repeat it. The `finalise` rows are
 there; the event `unconfirmed` names the arm.
 
-| terminal | `reported`, no winner, reason "r2-a1 cleared the noise reading and did not beat the base on the held-out set (0.0000 against 0.0000), so it is not the winner" |
+| terminal | `reported`, no winner, reason "e2-a1 cleared the noise reading and did not beat the base on the held-out set (0.0000 against 0.0000), so it is not the winner" |
 |---|---|
 
 ## 4. The cap is hit
@@ -95,20 +95,20 @@ run and arms proposed and never checked get `abandoned` rows.
 
 | Record | Value |
 |---|---|
-| ledger | the stage's arms `stopped`, "the spend cap was reached during the full stage" |
+| ledger | the stage's arms `stopped`, "the spend cap was reached during the full run" |
 | events | the stage's event, then `terminal` |
 | terminal | `stopped`, `winner_id` none; `leader_id` the incumbent (unconfirmed by any held-out set), or none |
 
 A proposer call the cap cannot cover stops the climb the same way, before the proposer is
 called. See [spend](spend.md).
 
-## 5. A crash mid-round
+## 5. A crash mid-epoch
 
 Two kinds, with different records.
 
 **A cell crashes** (the target or the benchmark raises). The cell is recorded `crashed` with
 its error. When the stage ends, the arm's row is `crashed` with "crashed on c2#0, c2#1"; the
-arm is not eligible, and the round goes on with the others. A cell that does not end in
+arm is not eligible, and the epoch goes on with the others. A cell that does not end in
 `case_timeout_s` is `timeout` the same way. A crashed base fails the climb
 (`BaselineFailed`, terminal `failed`).
 
@@ -137,7 +137,7 @@ P → E(refuse) → E(next arm)
 
 The engine's check, the owner's refusal or the target's own check refuses an arm. It gets one
 `refused` row at stage `check` with the rule's reason, is never built or charged, and the
-round continues without it. If every arm is refused, the round runs nothing and the next round
+epoch continues without it. If every arm is refused, the epoch runs nothing and the next epoch
 starts from the same incumbent. Reasons in the fake climb: "outside the surface: scorer.py",
 "no manifest", "symlink in the arm: prompt.txt". See
 [refusal rules](action-space.md#refusal-rules).
@@ -160,13 +160,13 @@ E → (T ‖ T) → B → E(unbound)
 
 The climb declares `binds: {fact, min_share}` and the base shows the fact as `true` on fewer
 than `min_share` of its baseline cells. Arms that change a mechanism the base never reaches
-cannot differ, so no round is run and nothing is spent past the baseline.
+cannot differ, so no epoch is run and nothing is spent past the baseline.
 
 | Record | Value |
 |---|---|
 | ledger | `base`, `base-repeat` only |
 | events | `declare baseline noise unbound terminal` |
-| terminal | `reported`, no winner, reason "the mechanism does not bind: the base arm showed budget_reached on 0 of 12 cells, below the declared share 0.50; no round was run" |
+| terminal | `reported`, no winner, reason "the mechanism does not bind: the base arm showed budget_reached on 0 of 12 cells, below the declared share 0.50; no epoch was run" |
 
 ## 10. A carry-over verdict
 
@@ -195,7 +195,7 @@ See [carry-over](../guides/carry-over.md).
 | declaration refused | `ClimbRefused` or `ClimbDrift` printed, exit 2; nothing written | none |
 | baseline fails | the base not scored on every case: its row `crashed`, `timeout` or `stopped` | `failed`, `BaselineFailed` |
 | the evaluation drifts | a hash differs at a stage | `failed`, `EvaluationDrift` |
-| the proposer fails | `r<n>-proposer` row `crashed` with the error, charged its reservation; the round has no arms | goes on |
+| the proposer fails | `e<n>-proposer` row `crashed` with the error, charged its reservation; the epoch has no arms | goes on |
 | paused for review | `run --review`: after `build`, before any arm runs; diffs under `arms/` | none; run again without `--review` to continue, with `--refuse ARM=REASON` to refuse an arm |
-| rounds cut | `run --last-round N`: event `rounds_cut`; finalise follows round N | as the walk ends |
-| cheap stage gates every arm | `gated` rows; no full stage that round | goes on |
+| epochs cut | `run --last-epoch N`: event `epochs_cut`; finalise follows epoch N | as the walk ends |
+| spike run gates every arm | `gated` rows; no full run that epoch | goes on |

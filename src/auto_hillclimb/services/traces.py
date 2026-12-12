@@ -1,9 +1,9 @@
 """Traces of a deployed agent, with the outcome each one had, as a frozen case set.
 
     traces.jsonl  {"id"?, "prompt", "completion"?, "outcome", "context"?, "metadata"?,
-         │         "target"?, "outcome_kind"?, "provenance"?, "split"?}
+         │         "expected"?, "outcome_kind"?, "origin"?, "split"?}
          │        one per line; a line with no outcome is not a case and is skipped, unless
-         │        its outcome is ``derived`` and it has a target. ``prompt`` and
+         │        its outcome is ``derived`` and it has an expected answer. ``prompt`` and
          │        ``completion`` may also be chat messages (``[{role, content}]``), and a
          │        rollout record's ``reward`` and ``info`` stand for ``outcome`` and
          │        ``metadata``, so `queues/train-rollouts.jsonl` imports as it is
@@ -16,14 +16,16 @@
 The episode roles, each optional and copied into the metadata only when given (so lines
 without them keep the hash they had):
 
-    target        the fields a correct answer has (an `episodes` benchmark compares to them)
+    expected      the fields a correct answer has (an `episodes` benchmark compares to them)
     outcome_kind  ``measured`` (what followed, observed), ``derived`` (a label computed from
                   the record, not observed) or ``override`` (a person's correction)
-    provenance    ``recorded``, ``synthetic`` (written to fill a gap; never held out) or
+    origin        ``recorded``, ``synthetic`` (written to fill a gap; never held out) or
                   ``override``
     split         ``full`` or ``held_out``; without it a case is ``full``
 
-The hash is over the case lines, so the same traces give the same hash. A set once written is
+The hash is over the case lines, so the same traces give the same hash. It is taken over the
+roles' first names (``target``, ``provenance``; `core.legacy.old_spelling`), so a set imported
+before they were renamed keeps its hash, and a trace line may still use them. A set once written is
 frozen: importing different traces into the same folder is refused. A case without an id is
 named from its prompt.
 """
@@ -39,9 +41,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, model_validator
 
 from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.core.legacy import CASE_METADATA, ReadsOldNames, old_spelling
 from auto_hillclimb.core.task import Case
 
-__all__ = ["TraceSetManifest", "import_traces"]
+__all__ = ["TraceLine", "TraceSetManifest", "import_traces"]
 
 
 class _Message(BaseModel):
@@ -58,7 +61,9 @@ def _text(value: str | list[_Message] | None, role: str) -> str | None:
     return "\n\n".join(m.content for m in value if m.role == role)
 
 
-class _Trace(BaseModel):
+class TraceLine(ReadsOldNames):
+    """One line of a traces file."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     id: str | None = Field(default=None, min_length=1)
@@ -71,19 +76,19 @@ class _Trace(BaseModel):
     info: dict[str, JsonValue] | None = None
     context: str | None = None
     metadata: dict[str, JsonValue] = Field(default_factory=dict)
-    target: dict[str, JsonValue] | None = None
+    expected: dict[str, JsonValue] | None = None
     outcome_kind: Literal["measured", "derived", "override"] | None = None
-    provenance: Literal["recorded", "synthetic", "override"] | None = None
+    origin: Literal["recorded", "synthetic", "override"] | None = None
     split: Literal["full", "held_out"] | None = None
 
     @model_validator(mode="after")
-    def _roles(self) -> _Trace:
+    def _roles(self) -> TraceLine:
         if not _text(self.prompt, "user"):
             raise ValueError("a trace needs a prompt")
-        if self.provenance == "synthetic" and self.split == "held_out":
+        if self.origin == "synthetic" and self.split == "held_out":
             raise ValueError("a synthetic case is never held out")
-        if self.outcome_kind == "derived" and self.target is None:
-            raise ValueError("a derived outcome is read from a target, and there is none")
+        if self.outcome_kind == "derived" and self.expected is None:
+            raise ValueError("a derived outcome is read from an expected answer, and there is none")
         return self
 
 
@@ -126,7 +131,7 @@ def import_traces(source: Path, out: Path) -> TraceSetManifest:
         if not line.strip():
             continue
         try:
-            trace = _Trace.model_validate(json.loads(line))
+            trace = TraceLine.model_validate(json.loads(line))
             given = trace.reward if trace.outcome is None else trace.outcome
             if given is None and trace.outcome_kind != "derived":
                 skipped += 1
@@ -147,7 +152,7 @@ def import_traces(source: Path, out: Path) -> TraceSetManifest:
         metadata: dict[str, Any] = {**(trace.info or {}), **trace.metadata, "source_line": number}
         if outcome is not None:
             metadata["outcome"] = outcome
-        for role in ("target", "outcome_kind", "provenance"):
+        for role in ("expected", "outcome_kind", "origin"):
             if (value := getattr(trace, role)) is not None:
                 metadata[role] = value
         if completion is not None:
@@ -162,8 +167,15 @@ def import_traces(source: Path, out: Path) -> TraceSetManifest:
             )
         )
     text = "".join(case.model_dump_json() + "\n" for case in cases)
+    first_names = "".join(
+        case.model_copy(
+            update={"metadata": dict(sorted(old_spelling(CASE_METADATA, case.metadata).items()))}
+        ).model_dump_json()
+        + "\n"
+        for case in cases
+    )
     manifest = TraceSetManifest(
-        case_set_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        case_set_hash=hashlib.sha256(first_names.encode("utf-8")).hexdigest(),
         cases=len(cases),
         skipped=skipped,
         source_sha256=hashlib.sha256(raw).hexdigest(),

@@ -1,0 +1,53 @@
+patch:
+  description: Targeted find-and-replace edits in files. Use this instead of sed/awk in terminal. Uses
+    fuzzy matching (9 strategies) so minor whitespace/indentation differences won't break it. Returns
+    a unified diff. Auto-runs syntax checks after editing. Finds a unique string and replaces it.
+  parameters:
+    path: File path to edit.
+    old_string: Exact text to find and replace. Must be unique in the file unless replace_all=true. Include
+      surrounding context lines to ensure uniqueness.
+    new_string: Changed replacement text; it must differ from old_string. Pass empty string '' to delete
+      the matched text.
+    replace_all: Replace all occurrences instead of requiring a unique match
+read_file:
+  description: 'Read a text file with line numbers and pagination, or list a directory. Use this instead
+    of cat/head/tail/ls in terminal. Output format: ''LINE_NUM|CONTENT''. Reads exceeding ~100K characters
+    are truncated on a line boundary and return a next_offset; continue with offset to read the rest.
+    Documents auto-extract to readable text: .ipynb, Office (.docx/.xlsx/.pptx and legacy .doc/.ppt/.xls),
+    PDF (text layer), OpenDocument, RTF, EPUB, SQLite (.db/.sqlite: schema, row counts, first rows). Cannot
+    read images/binary — use vision_analyze for images.'
+  parameters:
+    path: File to read, or a directory to list with each entry's type and size (absolute, relative, or
+      ~/path)
+    offset: Line number to start reading from (1-indexed); negative reads the last N lines
+    limit: Maximum number of lines to read. Reads are additionally capped at a ~100K-character budget
+      with a next_offset continuation.
+search_files:
+  description: Search file contents or find files by name. Use this instead of grep/rg/find/ls in terminal.
+    Ripgrep-backed, faster than shell equivalents. On macOS, broad searches above the user home automatically
+    skip TCC-protected folders (Desktop, Documents, Downloads, Library, Movies, Music, Pictures); target
+    one directly when access is intentional.
+  parameters:
+    pattern: Regex for content search; glob (e.g. '*.py', '*config*') for file search.
+    target: '''content'' searches inside files, ''files'' finds files by name.'
+    path: Directory or file to search in.
+    file_glob: 'Content search only: filter files by pattern (e.g. ''*.py'').'
+    limit: Maximum number of results.
+    offset: Skip first N results for pagination.
+    order: 'File search only: ''discovery'' is fast bounded traversal order; ''modified'' is exact global
+      newest-first and may scan the full tree.'
+    output_mode: 'Content search only: ''content'' shows matching lines with line numbers, ''files_only''
+      lists file paths, ''count'' shows match counts per file.'
+    context: 'Content search only: lines of context before and after each match.'
+write_file:
+  description: 'Write content to a file, completely replacing existing content. Use this instead of echo/cat
+    heredoc in terminal. Creates parent directories automatically. OVERWRITES the entire file — use ''patch''
+    for targeted edits. For an EXISTING file, call read_file first: write_file refuses (file untouched)
+    when this task has no current full read/write of the file or the file changed on disk since; on refusal,
+    read_file, merge, then retry. Auto-runs syntax checks on .py/.json/.yaml/.toml and other linted languages;
+    only NEW errors introduced by this write are surfaced (pre-existing errors are filtered out). The
+    result''s verified:true means the on-disk content hash was confirmed — do NOT re-read the file to
+    check the write landed.'
+  parameters:
+    path: Path to the file to write (will be created if it doesn't exist, overwritten if it does)
+    content: Complete content to write to the file

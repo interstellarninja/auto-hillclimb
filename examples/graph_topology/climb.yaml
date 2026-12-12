@@ -1,0 +1,94 @@
+# Topology moves on a workflow graph, climbed on fakes: no network, no spend.
+#   uv run auto-hillclimb run examples/graph_topology/climb.yaml --runs-dir /tmp/runs
+# The harness is graph/graph.json, read by the fake_graph target's small interpreter. Each arm
+# makes one topology move; the keep rule decides whether the step up in complexity earned
+# its place (docs/concepts/action-space.md, "Topology moves").
+id: graph-topology
+target: fake_graph
+benchmark: episodes
+proposer: fake
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_epoch: 3
+verifier: code_check
+
+surface:
+  kind: graph
+  root: graph
+  include: ["graph.json"]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 1.00
+  max_epochs: 2
+  case_timeout_s: 5
+  trials: 1
+  concurrency: 4
+  cell_estimate_usd: 0.01
+
+benchmark_options:
+  path: cases.jsonl
+  success:
+    - {id: answer_right, match: answer}
+
+proposer_options:
+  epochs:
+    # Epoch 1, from a single general worker.
+    - - manifest: {changes: "route: send each request to a specialist by its kind", provenance: "scripted example"}
+        write:
+          graph.json: |
+            {"start": "triage", "nodes": {
+              "triage": {"kind": "route", "by": "kind",
+                         "branches": {"billing": "billing", "refund": "refunds"},
+                         "default": "answer"},
+              "billing": {"kind": "worker", "skill": "billing"},
+              "refunds": {"kind": "worker", "skill": "refund"},
+              "answer": {"kind": "worker", "skill": "general"}}}
+      - manifest: {changes: "fan_out: section the request across two workers", provenance: "scripted example"}
+        write:
+          graph.json: |
+            {"start": "split", "nodes": {
+              "split": {"kind": "fan_out", "branches": ["answer", "answer"]},
+              "answer": {"kind": "worker", "skill": "general"}}}
+      - manifest: {changes: "quorum: three general workers vote", provenance: "scripted example"}
+        write:
+          graph.json: |
+            {"start": "vote", "nodes": {
+              "vote": {"kind": "quorum", "voter": "answer", "n": 3},
+              "answer": {"kind": "worker", "skill": "general"}}}
+    # Epoch 2, from the routed graph (the epoch-1 winner).
+    - - manifest: {changes: "quorum: three refund specialists vote", provenance: "scripted example"}
+        write:
+          graph.json: |
+            {"start": "triage", "nodes": {
+              "triage": {"kind": "route", "by": "kind",
+                         "branches": {"billing": "billing", "refund": "refund_vote"},
+                         "default": "answer"},
+              "refund_vote": {"kind": "quorum", "voter": "refunds", "n": 3},
+              "billing": {"kind": "worker", "skill": "billing"},
+              "refunds": {"kind": "worker", "skill": "refund"},
+              "answer": {"kind": "worker", "skill": "general"}}}
+      - manifest: {changes: "loop: an evaluator sends a flawed answer back through the router", provenance: "scripted example"}
+        write:
+          graph.json: |
+            {"start": "check", "nodes": {
+              "check": {"kind": "loop", "body": "triage", "max_rounds": 2},
+              "triage": {"kind": "route", "by": "kind",
+                         "branches": {"billing": "billing", "refund": "refunds"},
+                         "default": "answer"},
+              "billing": {"kind": "worker", "skill": "billing"},
+              "refunds": {"kind": "worker", "skill": "refund"},
+              "answer": {"kind": "worker", "skill": "general"}}}
+      - manifest: {changes: "orchestrator: a planner sends each part to the router", provenance: "scripted example"}
+        write:
+          graph.json: |
+            {"start": "plan", "nodes": {
+              "plan": {"kind": "orchestrator", "worker": "triage"},
+              "triage": {"kind": "route", "by": "kind",
+                         "branches": {"billing": "billing", "refund": "refunds"},
+                         "default": "answer"},
+              "billing": {"kind": "worker", "skill": "billing"},
+              "refunds": {"kind": "worker", "skill": "refund"},
+              "answer": {"kind": "worker", "skill": "general"}}}

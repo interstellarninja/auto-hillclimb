@@ -1,0 +1,2 @@
+{"arm_id":"r2-a1","case_id":null,"trial":null,"reward":0.0,"reverted":false,"clears":false,"source":"review","at":"2026-12-09T00:00:00+00:00","note":""}
+{"arm_id":"r2-a1","case_id":null,"trial":null,"reward":1.0,"reverted":false,"clears":true,"source":"review","at":"2026-12-09T01:00:00+00:00","note":""}

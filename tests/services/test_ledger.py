@@ -38,7 +38,7 @@ def row(arm: str = "base", status: str = "scored", stage: str = "baseline") -> L
             "arm_id": arm,
             "parent_id": None,
             "kind": "base",
-            "round": 0,
+            "epoch": 0,
             "stage": stage,
             "status": status,
             "fingerprint": "f",
@@ -81,8 +81,8 @@ class TestFileLedgerDeclare:
         self, tmp_path: Path
     ) -> None:
         ledger = declared(tmp_path)
-        changed = make_climb(tmp_path, cap_usd=50.0, arms_per_round=9)
-        with pytest.raises(ClimbDrift, match=r"climb\.json: arms_per_round, budget$"):
+        changed = make_climb(tmp_path, cap_usd=50.0, arms_per_epoch=9)
+        with pytest.raises(ClimbDrift, match=r"climb\.json: arms_per_epoch, budget$"):
             ledger.declare(changed, benchmark_hash="b", scorer_hash="s")
 
     def test_given_an_edited_climb_file_when_declared_again_then_it_is_refused(
@@ -102,7 +102,9 @@ class TestFileLedgerState:
         self, tmp_path: Path
     ) -> None:
         ledger = declared(tmp_path)
-        state = ledger.load_state().model_copy(update={"noise_floor": 0.25, "base_id": "r1-a1"})
+        state = ledger.load_state().model_copy(
+            update={"noise_reading": 0.25, "incumbent_id": "e1-a1"}
+        )
         ledger.save_state(state)
         assert ledger.load_state() == state
         assert sorted(p.name for p in (tmp_path / "run").iterdir()) == [
@@ -114,11 +116,11 @@ class TestFileLedgerState:
         self, tmp_path: Path
     ) -> None:
         ledger = declared(tmp_path)
-        terminal = Terminal(kind="reported", reason="done", winner_id="r1-a1")
+        terminal = Terminal(kind="reported", reason="done", winner_id="e1-a1")
         assert ledger.finish(terminal) == terminal
         assert ledger.load_state().terminal == terminal
         assert [(e["event"], e["kind"], e["winner_id"]) for e in ledger.events()] == [
-            ("terminal", "reported", "r1-a1")
+            ("terminal", "reported", "e1-a1")
         ]
 
     def test_given_a_finished_climb_when_finished_again_then_no_second_terminal_is_written(
@@ -137,7 +139,7 @@ class TestFileLedgerCases:
         self, tmp_path: Path
     ) -> None:
         ledger = declared(tmp_path)
-        results = [case(), case(case_id="c2"), case(arm="r1-a1", trial=1)]
+        results = [case(), case(case_id="c2"), case(arm="e1-a1", trial=1)]
         for result in results:
             ledger.append_case(result)
         assert ledger.case_results() == results
@@ -188,7 +190,7 @@ class TestFileLedgerRows:
             ledger.record(row(status="crashed"))
         assert ledger.rows() == [row()]
 
-    def test_given_a_round_row_when_the_finalise_row_is_recorded_then_both_are_kept(
+    def test_given_a_epoch_row_when_the_finalise_row_is_recorded_then_both_are_kept(
         self, tmp_path: Path
     ) -> None:
         ledger = declared(tmp_path)
@@ -203,7 +205,7 @@ class TestFileLedgerArms:
     ) -> None:
         ledger = declared(tmp_path)
         arm = Arm(
-            id="r1-a1",
+            id="e1-a1",
             parent_id="base",
             kind="candidate",
             diff="--- a/x\n+++ b/x\n",
@@ -212,8 +214,8 @@ class TestFileLedgerArms:
             fingerprint="f",
         )
         ledger.save_arm(arm)
-        folder = tmp_path / "run" / "arms" / "r1-a1"
-        assert ledger.load_arm("r1-a1") == arm
+        folder = tmp_path / "run" / "arms" / "e1-a1"
+        assert ledger.load_arm("e1-a1") == arm
         assert (folder / "patch.diff").read_text() == "--- a/x\n+++ b/x\n"
         assert sorted(p.name for p in folder.iterdir()) == ["arm.json", "patch.diff"]
 
@@ -222,5 +224,5 @@ class TestFileLedgerArms:
     ) -> None:
         ledger = declared(tmp_path)
         run = tmp_path / "run"
-        assert ledger.variant_dir("r1-a1") == run / "variants" / "r1-a1"
-        assert ledger.cell_dir(("r1-a1", "c2", 3)) == run / "work" / "r1-a1" / "c2" / "3"
+        assert ledger.variant_dir("e1-a1") == run / "variants" / "e1-a1"
+        assert ledger.cell_dir(("e1-a1", "c2", 3)) == run / "work" / "e1-a1" / "c2" / "3"

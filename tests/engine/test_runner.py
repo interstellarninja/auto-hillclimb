@@ -542,11 +542,11 @@ class BrokenProposer:
 
 BRIEF = ProposerBrief(
     climb_id="t",
-    round=1,
+    epoch=1,
     parent_id="base",
     slots=("a1",),
     reward_id="r",
-    noise_floor=0.0,
+    noise_reading=0.0,
     max_files_changed=1,
     include=("prompt.txt",),
 )

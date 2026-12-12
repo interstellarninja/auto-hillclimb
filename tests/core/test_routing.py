@@ -55,14 +55,14 @@ class TestRouteFailures:
     def test_given_a_case_one_arm_fails_and_another_passes_when_routed_then_an_arm_can_fix_it(
         self,
     ) -> None:
-        cells = [cell("base", "c1", failed=("judge", "task")), cell("r1-a1", "c1")]
+        cells = [cell("base", "c1", failed=("judge", "task")), cell("e1-a1", "c1")]
         assert route_failures(cells, ROUTING) == (
             RoutedCase(
                 case_id="c1",
                 route="harness",
                 signal="passed_elsewhere",
                 reason="failed 1 of 2 cells; passed on another cell",
-                arms=("base", "r1-a1"),
+                arms=("base", "e1-a1"),
                 failed_cells=1,
                 cells=2,
             ),
@@ -73,7 +73,7 @@ class TestRouteFailures:
     ) -> None:
         cells = [
             cell(arm, "c3", trial, failed=("tool", "task"), split="held_out")
-            for arm in ("base", "r1-a2")
+            for arm in ("base", "e1-a2")
             for trial in (0, 1, 2)
         ]
         assert route_failures(cells, ROUTING) == (
@@ -83,7 +83,7 @@ class TestRouteFailures:
                 signal="same_failure_on_every_arm",
                 reason="every cell of 2 arms, the base among them, failed the same "
                 "criteria: task, tool",
-                arms=("base", "r1-a2"),
+                arms=("base", "e1-a2"),
                 failed_cells=6,
                 cells=6,
             ),
@@ -104,8 +104,8 @@ class TestRouteFailures:
         cells = [
             cell("base", "c2", failed=("judge",)),
             cell("base-repeat", "c2", failed=("judge",)),
-            cell("r1-a1", "c2", failed=("tool",)),
-            cell("r2-a1", "c2", failed=("judge", "tool")),
+            cell("e1-a1", "c2", failed=("tool",)),
+            cell("e2-a1", "c2", failed=("judge", "tool")),
         ]
         routed = route_failures(cells, ROUTING)
         assert [(r.route, r.signal, r.failed_cells) for r in routed] == [
@@ -121,8 +121,8 @@ class TestRouteFailures:
     ) -> None:
         cells = [
             cell("base", "c2", failed=("judge",)),
-            cell("r1-a1", "c2", failed=("tool",)),
-            cell("r2-a1", "c2", failed=("judge", "tool")),
+            cell("e1-a1", "c2", failed=("tool",)),
+            cell("e2-a1", "c2", failed=("judge", "tool")),
         ]
         routed = route_failures(cells, ROUTING)
         assert [(r.route, r.signal, r.failed_cells, r.cells) for r in routed] == [
@@ -133,8 +133,8 @@ class TestRouteFailures:
         cells = [
             cell("base", "c2", failed=("judge", "tool")),
             cell("base-repeat", "c2", failed=("judge", "tool")),
-            cell("r1-a1", "c2", failed=("tool",)).model_copy(update={"reward": 0.5}),
-            cell("r2-a1", "c2", failed=("judge",)),
+            cell("e1-a1", "c2", failed=("tool",)).model_copy(update={"reward": 0.5}),
+            cell("e2-a1", "c2", failed=("judge",)),
         ]
         routed = route_failures(cells, ROUTING)
         assert [(r.route, r.signal) for r in routed] == [("harness", "arm_progressed")]
@@ -142,7 +142,7 @@ class TestRouteFailures:
     def test_given_one_identical_failure_on_each_of_two_arms_when_routed_then_too_few_runs(
         self,
     ) -> None:
-        cells = [cell(arm, "t1", failed=("task", "tests")) for arm in ("base", "r1-a1")]
+        cells = [cell(arm, "t1", failed=("task", "tests")) for arm in ("base", "e1-a1")]
         routed = route_failures(cells, ROUTING)
         assert [(r.route, r.signal, r.reason) for r in routed] == [
             (
@@ -158,7 +158,7 @@ class TestRouteFailures:
     ) -> None:
         cells = [
             cell(arm, "lab", trial, failed=("judge",)).model_copy(update={"reward": 0.8})
-            for arm in ("base", "r1-a1", "r1-a2")
+            for arm in ("base", "e1-a1", "e1-a2")
             for trial in (0, 1)
         ]
         assert [r.route for r in route_failures(cells, ROUTING)] == ["case_defect"]
@@ -166,7 +166,7 @@ class TestRouteFailures:
 
     def test_given_failed_criteria_declared_as_context_when_routed_then_context(self) -> None:
         routing = FailureRouting(criteria={"tool": "context", "task": "harness"})
-        cells = [cell("base", "c1", failed=("tool", "task")), cell("r1-a1", "c1")]
+        cells = [cell("base", "c1", failed=("tool", "task")), cell("e1-a1", "c1")]
         routed = route_failures(cells, routing)
         assert [(r.route, r.signal, r.reason) for r in routed] == [
             ("context", "declared_criteria", "the failed criteria are declared as context: tool")
@@ -185,8 +185,8 @@ class TestRouteFailures:
     ) -> None:
         cells = [
             cell("base", "c1", failed=("judge",)),
-            cell("r1-a1", "c1"),
-            *(cell(arm, "c3", t, failed=("tool",)) for arm in ("base", "r1-a1") for t in (0, 1)),
+            cell("e1-a1", "c1"),
+            *(cell(arm, "c3", t, failed=("tool",)) for arm in ("base", "e1-a1") for t in (0, 1)),
         ]
         routed = route_failures(cells, ROUTING, classified={"c1": "train", "c3": "context"})
         assert [(r.case_id, r.route, r.signal) for r in routed] == [
@@ -240,13 +240,13 @@ class TestSlices:
     def cells(self) -> list[CaseResult]:
         return [
             cell("base", "c1", failed=("judge", "task")),
-            cell("r1-a1", "c1"),
+            cell("e1-a1", "c1"),
             cell("base", "c2", failed=("tool", "task")),
-            cell("r1-a1", "c2"),
+            cell("e1-a1", "c2"),
             cell("base", "c3", failed=("judge", "task")),
-            cell("r1-a1", "c3"),
+            cell("e1-a1", "c3"),
             cell("base", "c4"),
-            cell("r1-a1", "c4"),
+            cell("e1-a1", "c4"),
         ]
 
     def test_given_failed_cases_when_routed_then_each_harness_case_names_its_levers(
@@ -318,9 +318,9 @@ class TestFactLevers:
 
         return [
             with_fact(cell("base", "c1", failed=("judge", "task")), "observed_figure_uncited"),
-            cell("r1-a1", "c1"),
+            cell("e1-a1", "c1"),
             with_fact(cell("base", "c2", failed=("judge", "task")), "verdict_contradicted"),
-            cell("r1-a1", "c2"),
+            cell("e1-a1", "c2"),
         ]
 
     def test_given_two_failure_modes_of_one_criterion_when_routed_then_each_has_its_lever(

@@ -1,0 +1,39 @@
+# A live smoke of the pi target, for a few cents: the unchanged agent on a three-line task.
+# It checks what no stand-in can: that the real pi runs one turn through the adapter, writes
+# its file, is priced from its own token counts and leaves nothing behind. One scored cell;
+# the proposer is the scripted one with an empty script, so the epoch proposes nothing.
+# NOT RUN YET: it spends, and needs the owner's go-ahead.
+#
+#   see src/auto_hillclimb/adapters/targets/pi/CLAUDE.md for the one-time install
+#   export ANTHROPIC_API_KEY=...            (never written anywhere)
+#   uv run auto-hillclimb run examples/pi/smoke.yaml
+id: pi-smoke
+target: pi
+benchmark: fake
+proposer: fake
+reward_id: criterion_pass_rate
+arms_per_epoch: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: pi_agent_folder
+  root: home-haiku
+  include: [APPEND_SYSTEM.md, SYSTEM.md, settings.json]
+
+budget:
+  cap_usd: 0.15
+  max_epochs: 1
+  case_timeout_s: 300
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.10
+  cell_ceiling_usd: 0.12
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.10
+  sandbox: seatbelt
+
+benchmark_options:
+  path: smoke_cases.yaml

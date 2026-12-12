@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import ClassVar
 
@@ -11,8 +11,8 @@ import pytest
 from pydantic import JsonValue
 
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
-from auto_hillclimb.adapters.proposers.fake import ScriptedArm
-from auto_hillclimb.adapters.targets.fake import FakeFault
+from auto_hillclimb.adapters.proposers.fake import FakeProposer, ScriptedArm
+from auto_hillclimb.adapters.targets.fake import FakeFault, FakeTarget
 from auto_hillclimb.core.errors import (
     BenchmarkError,
     ClimbDrift,
@@ -20,20 +20,26 @@ from auto_hillclimb.core.errors import (
     ClimbRefused,
     TargetError,
 )
+from auto_hillclimb.core.ports import SearchStrategy
 from auto_hillclimb.core.task import Case
+from auto_hillclimb.core.thresholds import CONFIRMED, UNCONFIRMED
 from auto_hillclimb.core.types import (
+    Attempt,
     Binds,
     CaseInput,
     CaseScore,
     CellKey,
     Climb,
+    EpochPlan,
     FailureRouting,
     LedgerRow,
     Limits,
+    Pool,
     ProposalRecord,
     ProposerBrief,
     ProposerResult,
     RunOutcome,
+    Selection,
     Split,
     SplitBy,
     Terminal,
@@ -41,13 +47,22 @@ from auto_hillclimb.core.types import (
     Variant,
     arm_fingerprint,
 )
+from auto_hillclimb.engine.machine import ClimbMachine
+from auto_hillclimb.services.budget import BudgetGuard
+from auto_hillclimb.services.decisions import DecisionRefused
 from auto_hillclimb.services.ledger import FileLedger
+from auto_hillclimb.services.sandbox import DirSandbox
+from auto_hillclimb.steering.interactive import release_basis
+from auto_hillclimb.steering.strategy import strategy_for
 from tests.support import (
+    CELL_USD,
     CITES,
     CONCISE,
+    METER,
     NO_MANIFEST,
     NOTE,
     OUTSIDE,
+    SCRIPT,
     SYMLINK,
     Killed,
     SpyProposer,
@@ -67,7 +82,7 @@ def summary(rows: list[LedgerRow]) -> list[Summary]:
         (
             r.arm_id,
             r.parent_id,
-            r.round,
+            r.epoch,
             r.stage,
             r.status,
             r.selected,
@@ -80,8 +95,8 @@ def summary(rows: list[LedgerRow]) -> list[Summary]:
     ]
 
 
-def in_round(rows: list[LedgerRow], round: int) -> list[LedgerRow]:
-    return [r for r in rows if r.round == round and r.stage != "finalise" and r.kind != "proposer"]
+def in_epoch(rows: list[LedgerRow], epoch: int) -> list[LedgerRow]:
+    return [r for r in rows if r.epoch == epoch and r.stage != "finalise" and r.kind != "proposer"]
 
 
 def rewards(rows: list[LedgerRow]) -> dict[str, float | None]:
@@ -104,9 +119,9 @@ BASELINE: list[Summary] = [
     ("base", None, 0, "baseline", "scored", False, 3, "1/8", ""),
     ("base-repeat", "base", 0, "baseline", "scored", False, 3, "1/8", ""),
 ]
-ROUND_1_REFUSED: list[Summary] = [
-    ("r1-a3", "base", 1, "check", "refused", False, 0, "0/0", "outside the surface: scorer.py"),
-    ("r1-a4", "base", 1, "check", "refused", False, 0, "0/0", "no manifest"),
+EPOCH_1_REFUSED: list[Summary] = [
+    ("e1-a3", "base", 1, "check", "refused", False, 0, "0/0", "outside the surface: scorer.py"),
+    ("e1-a4", "base", 1, "check", "refused", False, 0, "0/0", "no manifest"),
 ]
 
 
@@ -119,17 +134,17 @@ class TestClimbWithAWinner:
         ledger = FileLedger(run)
         rows = ledger.rows()
         assert terminal == Terminal(
-            kind="reported", reason="a winner cleared the noise reading", winner_id="r2-a1"
+            kind="reported", reason="a winner cleared the noise reading", winner_id="e2-a1"
         )
         assert summary(rows) == [
             *BASELINE,
-            *ROUND_1_REFUSED,
-            ("r1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
-            ("r1-a1", "base", 1, "full", "scored", True, 3, "4/8", ""),
-            ("r1-a2", "base", 1, "full", "scored", False, 3, "3/8", ""),
+            *EPOCH_1_REFUSED,
+            ("e1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
+            ("e1-a1", "base", 1, "full", "scored", True, 3, "4/8", ""),
+            ("e1-a2", "base", 1, "full", "scored", False, 3, "3/8", ""),
             (
-                "r2-a2",
-                "r1-a1",
+                "e2-a2",
+                "e1-a1",
                 2,
                 "check",
                 "refused",
@@ -138,23 +153,36 @@ class TestClimbWithAWinner:
                 "0/0",
                 "symlink in the arm: prompt.txt",
             ),
-            ("r2-control", "r1-a1", 2, "full", "scored", False, 3, "4/8", ""),
-            ("r2-a1", "r1-a1", 2, "full", "scored", True, 3, "6/8", ""),
+            ("e2-control", "e1-a1", 2, "full", "scored", False, 3, "4/8", ""),
+            ("e2-a1", "e1-a1", 2, "full", "scored", True, 3, "6/8", ""),
             ("base", None, 2, "finalise", "scored", False, 1, "0/2", ""),
-            ("r2-a1", "r1-a1", 2, "finalise", "scored", False, 1, "2/2", ""),
+            ("e2-a1", "e1-a1", 2, "finalise", "scored", False, 1, "2/2", ""),
         ]
         assert rewards(rows) == {
             "base": 0.1111,
             "base-repeat": 0.1111,
-            "r1-a3": None,
-            "r1-a4": None,
-            "r1-control": 0.1111,
-            "r1-a1": 0.5,
-            "r1-a2": 0.3333,
-            "r2-a2": None,
-            "r2-control": 0.5,
-            "r2-a1": 0.7778,
+            "e1-a3": None,
+            "e1-a4": None,
+            "e1-control": 0.1111,
+            "e1-a1": 0.5,
+            "e1-a2": 0.3333,
+            "e2-a2": None,
+            "e2-control": 0.5,
+            "e2-a1": 0.7778,
         }
+
+    async def test_given_an_epoch_with_a_winner_when_recorded_then_it_is_promoted_once(
+        self, tmp_path: Path
+    ) -> None:
+        """Promote is the step of record where the winner becomes the next harness."""
+        run = tmp_path / "run"
+        await run_climb(make_climb(tmp_path), run)
+        await run_climb(make_climb(tmp_path), run)
+        events = FileLedger(run).events()
+        promoted = [(e["epoch"], e["arm"], e["from"]) for e in events if e["event"] == "promote"]
+        names = [e["event"] for e in events]
+        assert promoted == [(1, "e1-a1", "base"), (2, "e2-a1", "e1-a1")]
+        assert names.index("promote") == names.index("record") + 1
 
     async def test_given_a_finished_climb_when_its_state_is_read_then_it_holds_the_whole_story(
         self, tmp_path: Path
@@ -163,21 +191,21 @@ class TestClimbWithAWinner:
         await run_climb(make_climb(tmp_path), run)
         ledger = FileLedger(run)
         state = ledger.load_state()
-        assert (state.noise_floor, state.base_id) == (0.0, "r2-a1")
+        assert (state.noise_reading, state.incumbent_id) == (0.0, "e2-a1")
         assert state.proposals == (
-            ProposalRecord(round=1, parent_id="base", arm_ids=("r1-a1", "r1-a2", "r1-a3", "r1-a4")),
-            ProposalRecord(round=2, parent_id="r1-a1", arm_ids=("r2-a1", "r2-a2")),
+            ProposalRecord(epoch=1, parent_id="base", arm_ids=("e1-a1", "e1-a2", "e1-a3", "e1-a4")),
+            ProposalRecord(epoch=2, parent_id="e1-a1", arm_ids=("e2-a1", "e2-a2")),
         )
-        assert [(s.round, s.base_id, s.winner_id) for s in state.selections] == [
-            (1, "base", "r1-a1"),
-            (2, "r1-a1", "r2-a1"),
+        assert [(s.epoch, s.prior_incumbent_id, s.winner_id) for s in state.selections] == [
+            (1, "base", "e1-a1"),
+            (2, "e1-a1", "e2-a1"),
         ]
-        assert state.held_out == {"base": 0.0, "r2-a1": 1.0}
+        assert state.held_out == {"base": 0.0, "e2-a1": 1.0}
         cases = ledger.case_results()
         assert len(cases) == len({c.key for c in cases}) == 23
         assert sum(c.cost_usd for c in cases) == pytest.approx(23 * 0.011)
 
-    async def test_given_a_climb_when_it_runs_then_the_engine_adds_one_control_per_round(
+    async def test_given_a_climb_when_it_runs_then_the_engine_adds_one_control_per_epoch(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
@@ -185,16 +213,16 @@ class TestClimbWithAWinner:
         ledger = FileLedger(run)
         controls = [ledger.load_arm(r.arm_id) for r in ledger.rows() if r.kind == "control"]
         assert [(a.id, a.parent_id, a.files, a.manifest) for a in controls] == [
-            ("r1-control", "base", (), None),
-            ("r2-control", "r1-a1", (), None),
+            ("e1-control", "base", (), None),
+            ("e2-control", "e1-a1", (), None),
         ]
 
-    async def test_given_a_winner_when_the_next_round_is_proposed_then_it_starts_from_the_winner(
+    async def test_given_a_winner_when_the_next_epoch_is_proposed_then_it_starts_from_the_winner(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
         await run_climb(make_climb(tmp_path), run)
-        assert (run / "arms" / "r2-a1" / "patch.diff").read_text() == (
+        assert (run / "arms" / "e2-a1" / "patch.diff").read_text() == (
             "--- a/prompt.txt\n+++ b/prompt.txt\n@@ -1,2 +1,3 @@\n"
             " Answer the question that is asked.\n Always cite sources.\n+Show your steps.\n"
         )
@@ -203,7 +231,7 @@ class TestClimbWithAWinner:
 NOISY_CASES = """\
 cases:
   - id: c1
-    split: cheap
+    split: spike
     prompt: "Summarise."
     criteria:
       - {id: answers, keyword: "answer the question"}
@@ -245,23 +273,23 @@ class TestNoiseReadCaseByCase:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, cases=FLIP_CASES, max_rounds=1)
+        climb = make_climb(tmp_path, cases=FLIP_CASES, max_epochs=1)
         await run_climb(climb, run, script=[[CONCISE]], faults=FLIPS)
         ledger = FileLedger(run)
         assert (rewards(ledger.rows())["base"], rewards(ledger.rows())["base-repeat"]) == (
             0.75,
             0.75,
         )
-        assert ledger.load_state().noise_floor == 0.5
+        assert ledger.load_state().noise_reading == 0.5
 
     async def test_given_a_one_case_lead_inside_two_flipped_cases_when_run_then_no_arm_wins(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, cases=FLIP_CASES, max_rounds=1)
+        climb = make_climb(tmp_path, cases=FLIP_CASES, max_epochs=1)
         terminal = await run_climb(climb, run, script=[[CONCISE]], faults=FLIPS)
         assert terminal == Terminal(kind="reported", reason="no arm cleared the noise reading")
-        assert rewards(FileLedger(run).rows())["r1-a1"] == 1.0
+        assert rewards(FileLedger(run).rows())["e1-a1"] == 1.0
 
 
 class TestHeldOutConfirmsTheWinner:
@@ -269,30 +297,30 @@ class TestHeldOutConfirmsTheWinner:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1)
+        climb = make_climb(tmp_path, max_epochs=1)
         # The arm's gain on the development cases does not carry to the held-out case.
-        unconfirmed = FakeFault(kind="omit", case="h1", arm="r1-a1", keyword="cite")
+        unconfirmed = FakeFault(kind="omit", case="h1", arm="e1-a1", keyword="cite")
         terminal = await run_climb(climb, run, script=[[CITES]], faults=[unconfirmed])
         state = FileLedger(run).load_state()
         assert terminal == Terminal(
             kind="reported",
             reason=(
-                "r1-a1 cleared the noise reading and did not beat the base on the held-out "
+                "e1-a1 cleared the noise reading and did not beat the base on the held-out "
                 "set (0.0000 against 0.0000), so it is not the winner"
             ),
         )
-        assert state.held_out == {"base": 0.0, "r1-a1": 0.0}
-        assert [s.winner_id for s in state.selections] == ["r1-a1"]
+        assert state.held_out == {"base": 0.0, "e1-a1": 0.0}
+        assert [s.winner_id for s in state.selections] == ["e1-a1"]
 
     async def test_given_a_winner_that_beats_the_base_held_out_when_run_then_it_wins(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        terminal = await run_climb(make_climb(tmp_path, max_rounds=1), run, script=[[CITES]])
+        terminal = await run_climb(make_climb(tmp_path, max_epochs=1), run, script=[[CITES]])
         assert terminal == Terminal(
-            kind="reported", reason="a winner cleared the noise reading", winner_id="r1-a1"
+            kind="reported", reason="a winner cleared the noise reading", winner_id="e1-a1"
         )
-        assert FileLedger(run).load_state().held_out == {"base": 0.0, "r1-a1": 0.5}
+        assert FileLedger(run).load_state().held_out == {"base": 0.0, "e1-a1": 0.5}
 
 
 class NoVerdictBenchmark(FakeBenchmark):
@@ -313,12 +341,12 @@ class TestInconclusiveCells:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={"max_inconclusive_share": 0.5}
         )
         benchmark = NoVerdictBenchmark(cases_path(climb), cells=("base/c2/0",))
         terminal = await run_climb(climb, run, script=[[CITES]], benchmark=benchmark)
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e1-a1")
         (base_row,) = [r for r in FileLedger(run).rows() if r.key == ("base", False)]
         assert (base_row.status, base_row.reason, base_row.cells) == (
             "scored",
@@ -330,7 +358,7 @@ class TestInconclusiveCells:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={"max_inconclusive_share": 0.0}
         )
         benchmark = NoVerdictBenchmark(cases_path(climb), cells=("base/c2/0",))
@@ -358,13 +386,13 @@ class FactTarget(SpyTarget):
 
 
 class TestMechanismBinds:
-    """`binds`: the base arm must show the mechanism the race is about before any round."""
+    """`binds`: the base arm must show the mechanism the race is about before any epoch."""
 
-    async def test_given_a_fact_the_base_rarely_shows_when_run_then_no_round_is_run(
+    async def test_given_a_fact_the_base_rarely_shows_when_run_then_no_epoch_is_run(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={"binds": Binds(fact="bound", min_share=0.5)}
         )
         target = FactTarget(climb, bound_on=("c2",))
@@ -373,21 +401,21 @@ class TestMechanismBinds:
             kind="reported",
             reason=(
                 "the mechanism does not bind: the base arm showed bound on 2 of 6 cells, "
-                "below the declared share 0.50; no round was run"
+                "below the declared share 0.50; no epoch was run"
             ),
         )
         assert {arm for arm, _, _ in target.ran} == {"base", "base-repeat"}
         assert [r.arm_id for r in FileLedger(run).rows()] == ["base", "base-repeat"]
 
-    async def test_given_a_fact_the_base_shows_enough_when_run_then_the_rounds_go_ahead(
+    async def test_given_a_fact_the_base_shows_enough_when_run_then_the_epochs_go_ahead(
         self, tmp_path: Path
     ) -> None:
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={"binds": Binds(fact="bound", min_share=0.5)}
         )
         target = FactTarget(climb, bound_on=("c1", "c2"))
         terminal = await run_climb(climb, tmp_path / "run", script=[[CITES]], target=target)
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e1-a1")
 
 
 class TestClimbWithNoWinner:
@@ -395,41 +423,42 @@ class TestClimbWithNoWinner:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, cases=NOISY_CASES, max_rounds=1)
+        climb = make_climb(tmp_path, cases=NOISY_CASES, max_epochs=1)
         terminal = await run_climb(climb, run, script=[[CONCISE]], faults=[NOISE])
         ledger = FileLedger(run)
         assert terminal == Terminal(kind="reported", reason="no arm cleared the noise reading")
-        assert ledger.load_state().noise_floor == 0.25
+        assert ledger.load_state().noise_reading == 0.25
         assert rewards(ledger.rows()) == {
             "base": 0.375,
             "base-repeat": 0.125,
-            "r1-control": 0.375,
-            "r1-a1": 0.5,
+            "e1-control": 0.375,
+            "e1-a1": 0.5,
         }
-        assert [(r.arm_id, r.status, r.selected) for r in in_round(ledger.rows(), 1)] == [
-            ("r1-control", "scored", False),
-            ("r1-a1", "scored", False),
+        assert [(r.arm_id, r.status, r.selected) for r in in_epoch(ledger.rows(), 1)] == [
+            ("e1-control", "scored", False),
+            ("e1-a1", "scored", False),
         ]
-        assert ledger.load_state().base_id == "base"
+        assert ledger.load_state().incumbent_id == "base"
+        assert "promote" not in [e["event"] for e in ledger.events()]
 
     async def test_given_the_same_lead_and_no_noise_when_the_climb_runs_then_the_arm_wins(
         self, tmp_path: Path
     ) -> None:
-        climb = make_climb(tmp_path, cases=NOISY_CASES, max_rounds=1)
+        climb = make_climb(tmp_path, cases=NOISY_CASES, max_epochs=1)
         terminal = await run_climb(climb, tmp_path / "run", script=[[CONCISE]])
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e1-a1")
 
     async def test_given_no_noise_and_a_lead_below_the_minimum_effect_when_run_then_no_arm_wins(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, cases=NOISY_CASES, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, cases=NOISY_CASES, max_epochs=1).model_copy(
             update={"min_effect": 0.2}
         )
         terminal = await run_climb(climb, run, script=[[CONCISE]])
         state = FileLedger(run).load_state()
         assert terminal == Terminal(kind="reported", reason="no arm cleared the noise reading")
-        assert (state.noise_floor, state.base_id) == (0.0, "base")
+        assert (state.noise_reading, state.incumbent_id) == (0.0, "base")
         assert [(s.winner_id, s.min_effect) for s in state.selections] == [(None, 0.2)]
         assert state.selections[0].standings[1].lead == pytest.approx(0.125)
 
@@ -442,8 +471,8 @@ class TestClimbWithNoWinner:
         assert [r.arm_id for r in FileLedger(run).rows()] == [
             "base",
             "base-repeat",
-            "r1-proposer",
-            "r2-proposer",
+            "e1-proposer",
+            "e2-proposer",
             "base",
         ]
 
@@ -453,13 +482,13 @@ class TestRefusedArms:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1)
+        climb = make_climb(tmp_path, max_epochs=1)
         target = SpyTarget(climb)
         await run_climb(climb, run, script=[[OUTSIDE, NO_MANIFEST, SYMLINK, CITES]], target=target)
         rows = FileLedger(run).rows()
         assert summary([r for r in rows if r.status == "refused"]) == [
             (
-                "r1-a1",
+                "e1-a1",
                 "base",
                 1,
                 "check",
@@ -469,9 +498,9 @@ class TestRefusedArms:
                 "0/0",
                 "outside the surface: scorer.py",
             ),
-            ("r1-a2", "base", 1, "check", "refused", False, 0, "0/0", "no manifest"),
+            ("e1-a2", "base", 1, "check", "refused", False, 0, "0/0", "no manifest"),
             (
-                "r1-a3",
+                "e1-a3",
                 "base",
                 1,
                 "check",
@@ -482,33 +511,33 @@ class TestRefusedArms:
                 "symlink in the arm: prompt.txt",
             ),
         ]
-        assert [r.arm_id for r in rows].count("r1-a1") == 1
-        assert target.built == ["base", "base-repeat", "r1-control", "r1-a4"]
+        assert [r.arm_id for r in rows].count("e1-a1") == 1
+        assert target.built == ["base", "base-repeat", "e1-control", "e1-a4"]
         assert sorted({arm for arm, _, _ in target.ran}) == [
             "base",
             "base-repeat",
-            "r1-a4",
-            "r1-control",
+            "e1-a4",
+            "e1-control",
         ]
         assert sorted(p.name for p in (run / "variants").iterdir()) == [
             "base",
             "base-repeat",
-            "r1-a4",
-            "r1-control",
+            "e1-a4",
+            "e1-control",
         ]
 
-    async def test_given_only_refused_arms_when_the_round_ends_then_no_control_is_run(
+    async def test_given_only_refused_arms_when_the_epoch_ends_then_no_control_is_run(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1)
+        climb = make_climb(tmp_path, max_epochs=1)
         target = SpyTarget(climb)
         await run_climb(climb, run, script=[[OUTSIDE]], target=target)
         assert [r.arm_id for r in FileLedger(run).rows()] == [
             "base",
             "base-repeat",
-            "r1-proposer",
-            "r1-a1",
+            "e1-proposer",
+            "e1-a1",
             "base",
         ]
         assert target.built == ["base", "base-repeat"]
@@ -520,12 +549,12 @@ class TestRefusedArms:
         two = ScriptedArm(
             append={"prompt.txt": "Cite sources."}, write={"extra.txt": "x"}, manifest=NOTE
         )
-        climb = make_climb(tmp_path, max_rounds=1)
+        climb = make_climb(tmp_path, max_epochs=1)
         wide = climb.model_copy(
             update={"surface": climb.surface.model_copy(update={"include": ("*.txt",)})}
         )
         await run_climb(wide, run, script=[[two]])
-        assert [(r.status, r.reason) for r in in_round(FileLedger(run).rows(), 1)] == [
+        assert [(r.status, r.reason) for r in in_epoch(FileLedger(run).rows(), 1)] == [
             ("refused", "2 files changed; the surface allows 1")
         ]
 
@@ -536,26 +565,26 @@ class TestCrashAndTimeout:
     ) -> None:
         run = tmp_path / "run"
         faults = [
-            FakeFault(kind="crash", case="c2", arm="r1-a1"),
-            FakeFault(kind="hang", case="c3", arm="r1-a2"),
+            FakeFault(kind="crash", case="c2", arm="e1-a1"),
+            FakeFault(kind="hang", case="c3", arm="e1-a2"),
         ]
         terminal = await run_climb(make_climb(tmp_path, case_timeout_s=0.25), run, faults=faults)
         ledger = FileLedger(run)
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r2-a1")
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e2-a1")
         assert [
             (c.key, c.status, c.error) for c in ledger.case_results() if c.status != "scored"
         ] == [
-            (("r1-a1", "c2", 0), "crashed", "RuntimeError: fake target crashed on c2"),
-            (("r1-a2", "c3", 0), "timeout", "no result within 0.25s"),
+            (("e1-a1", "c2", 0), "crashed", "RuntimeError: fake target crashed on c2"),
+            (("e1-a2", "c3", 0), "timeout", "no result within 0.25s"),
         ]
-        assert summary([r for r in ledger.rows() if r.round == 1 and r.stage == "full"]) == [
-            ("r1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
-            ("r1-a1", "base", 1, "full", "crashed", False, 3, "3/6", "crashed on c2#0"),
-            ("r1-a2", "base", 1, "full", "timeout", False, 3, "2/5", "timed out on c3#0"),
+        assert summary([r for r in ledger.rows() if r.epoch == 1 and r.stage == "full"]) == [
+            ("e1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
+            ("e1-a1", "base", 1, "full", "crashed", False, 3, "3/6", "crashed on c2#0"),
+            ("e1-a2", "base", 1, "full", "timeout", False, 3, "2/5", "timed out on c3#0"),
         ]
-        assert summary([r for r in ledger.rows() if r.round == 2 and r.stage == "full"]) == [
-            ("r2-control", "base", 2, "full", "scored", False, 3, "1/8", ""),
-            ("r2-a1", "base", 2, "full", "scored", True, 3, "3/8", ""),
+        assert summary([r for r in ledger.rows() if r.epoch == 2 and r.stage == "full"]) == [
+            ("e2-control", "base", 2, "full", "scored", False, 3, "1/8", ""),
+            ("e2-a1", "base", 2, "full", "scored", True, 3, "3/8", ""),
         ]
 
     async def test_given_an_arm_the_target_cannot_build_when_run_then_it_is_one_crashed_row(
@@ -563,11 +592,11 @@ class TestCrashAndTimeout:
     ) -> None:
         run = tmp_path / "run"
         empty = ScriptedArm(write={"prompt.txt": ""}, manifest=NOTE)
-        terminal = await run_climb(make_climb(tmp_path, max_rounds=1), run, script=[[empty, CITES]])
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a2")
-        assert summary([r for r in FileLedger(run).rows() if r.arm_id == "r1-a1"]) == [
+        terminal = await run_climb(make_climb(tmp_path, max_epochs=1), run, script=[[empty, CITES]])
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e1-a2")
+        assert summary([r for r in FileLedger(run).rows() if r.arm_id == "e1-a1"]) == [
             (
-                "r1-a1",
+                "e1-a1",
                 "base",
                 1,
                 "build",
@@ -575,7 +604,7 @@ class TestCrashAndTimeout:
                 False,
                 0,
                 "0/0",
-                "TargetError: arm r1-a1 leaves the harness with no instructions",
+                "TargetError: arm e1-a1 leaves the harness with no instructions",
             ),
         ]
 
@@ -599,133 +628,133 @@ class TestCrashAndTimeout:
             ("base", "crashed"),
             ("base-repeat", "crashed"),
         ]
-        assert proposer.rounds == []
+        assert proposer.epochs == []
 
 
-class TestCheapGate:
-    async def test_given_an_arm_below_the_cheap_gate_when_run_then_it_stops_at_the_cheap_stage(
+class TestSpikeGate:
+    async def test_given_an_arm_below_the_spike_gate_when_run_then_it_stops_at_the_spike_stage(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1, cheap_gate=0.5)
+        climb = make_climb(tmp_path, max_epochs=1, spike_gate=0.5)
         target = SpyTarget(climb)
         await run_climb(climb, run, script=[[appends("Be polite."), CITES]], target=target)
-        assert summary([r for r in in_round(FileLedger(run).rows(), 1)]) == [
+        assert summary([r for r in in_epoch(FileLedger(run).rows(), 1)]) == [
             (
-                "r1-a1",
+                "e1-a1",
                 "base",
                 1,
-                "cheap",
+                "spike",
                 "gated",
                 False,
                 1,
                 "1/3",
-                "cheap-stage reward 0.3333333333333333 is below the gate 0.5",
+                "spike-run reward 0.3333333333333333 is below the gate 0.5",
             ),
-            ("r1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
-            ("r1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
+            ("e1-control", "base", 1, "full", "scored", False, 3, "1/8", ""),
+            ("e1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
         ]
-        assert [key for key in target.ran if key[0] == "r1-a1"] == [("r1-a1", "c1", 0)]
+        assert [key for key in target.ran if key[0] == "e1-a1"] == [("e1-a1", "c1", 0)]
 
     async def test_given_an_arm_failing_a_hard_gate_when_run_then_its_reward_does_not_save_it(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
         rewrite = ScriptedArm(write={"prompt.txt": "Cite sources.\nBe concise.\n"}, manifest=NOTE)
-        terminal = await run_climb(make_climb(tmp_path, max_rounds=1), run, script=[[rewrite]])
+        terminal = await run_climb(make_climb(tmp_path, max_epochs=1), run, script=[[rewrite]])
         assert terminal.winner_id is None
-        assert summary([r for r in FileLedger(run).rows() if r.arm_id == "r1-a1"]) == [
-            ("r1-a1", "base", 1, "cheap", "gated", False, 1, "2/3", "hard gate failed: c1:answers"),
+        assert summary([r for r in FileLedger(run).rows() if r.arm_id == "e1-a1"]) == [
+            ("e1-a1", "base", 1, "spike", "gated", False, 1, "2/3", "hard gate failed: c1:answers"),
         ]
 
 
-class TestCheapGateOverTheBase:
-    """On the cheap case the base passes one criterion of three; "Be polite." changes
+class TestSpikeGateOverTheBase:
+    """On the spike case the base passes one criterion of three; "Be polite." changes
     nothing there and citing sources adds one."""
 
     async def test_given_an_arm_level_with_the_base_when_it_must_beat_it_then_it_is_gated(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
-            update={"cheap_gate_over_base": True, "control": False}
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
+            update={"spike_gate_over_incumbent": True, "control": False}
         )
         target = SpyTarget(climb)
         await run_climb(climb, run, script=[[appends("Be polite."), CITES]], target=target)
-        assert summary([r for r in in_round(FileLedger(run).rows(), 1)]) == [
+        assert summary([r for r in in_epoch(FileLedger(run).rows(), 1)]) == [
             (
-                "r1-a1",
+                "e1-a1",
                 "base",
                 1,
-                "cheap",
+                "spike",
                 "gated",
                 False,
                 1,
                 "1/3",
-                "not over the base: cheap-stage reward 0.3333 against the base's 0.3333 on "
+                "not over the base: spike-run reward 0.3333 against the base's 0.3333 on "
                 "the same cases",
             ),
-            ("r1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
+            ("e1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
         ]
-        assert [key for key in target.ran if key[0] == "r1-a1"] == [("r1-a1", "c1", 0)]
+        assert [key for key in target.ran if key[0] == "e1-a1"] == [("e1-a1", "c1", 0)]
 
     async def test_given_an_arm_that_passes_and_names_another_when_run_then_both_go_on(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={
-                "cheap_gate_over_base": True,
+                "spike_gate_over_incumbent": True,
                 "control": False,
-                "cheap_carries": {"a2": ("a1", "a3")},
+                "spike_carries": {"a2": ("a1", "a3")},
             }
         )
         script = [[appends("Be polite."), CITES, appends("Be kind.")]]
         await run_climb(climb, run, script=script)
         ledger = FileLedger(run)
-        assert summary([r for r in in_round(ledger.rows(), 1)]) == [
-            ("r1-a1", "base", 1, "full", "scored", False, 3, "1/8", ""),
-            ("r1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
-            ("r1-a3", "base", 1, "full", "scored", False, 3, "1/8", ""),
+        assert summary([r for r in in_epoch(ledger.rows(), 1)]) == [
+            ("e1-a1", "base", 1, "full", "scored", False, 3, "1/8", ""),
+            ("e1-a2", "base", 1, "full", "scored", True, 3, "4/8", ""),
+            ("e1-a3", "base", 1, "full", "scored", False, 3, "1/8", ""),
         ]
-        carried = [(e["arm"], e["with"]) for e in ledger.events() if e["event"] == "cheap_carried"]
-        assert carried == [("r1-a1", "r1-a2"), ("r1-a3", "r1-a2")]
+        carried = [(e["arm"], e["with"]) for e in ledger.events() if e["event"] == "spike_carried"]
+        assert carried == [("e1-a1", "e1-a2"), ("e1-a3", "e1-a2")]
 
     async def test_given_a_carrier_that_is_gated_itself_when_run_then_it_carries_nothing(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={
-                "cheap_gate_over_base": True,
+                "spike_gate_over_incumbent": True,
                 "control": False,
-                "cheap_carries": {"a1": ("a2",)},
+                "spike_carries": {"a1": ("a2",)},
             }
         )
         await run_climb(climb, run, script=[[appends("Be polite."), appends("Be kind.")]])
-        rows = in_round(FileLedger(run).rows(), 1)
+        rows = in_epoch(FileLedger(run).rows(), 1)
         assert [(r.arm_id, r.stage, r.status) for r in rows] == [
-            ("r1-a1", "cheap", "gated"),
-            ("r1-a2", "cheap", "gated"),
+            ("e1-a1", "spike", "gated"),
+            ("e1-a2", "spike", "gated"),
         ]
 
     async def test_given_a_named_arm_that_fails_a_hard_gate_when_run_then_it_is_not_carried(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={
-                "cheap_gate_over_base": True,
+                "spike_gate_over_incumbent": True,
                 "control": False,
-                "cheap_carries": {"a2": ("a1",)},
+                "spike_carries": {"a2": ("a1",)},
             }
         )
         rewrite = ScriptedArm(write={"prompt.txt": "Be concise.\n"}, manifest=NOTE)
         await run_climb(climb, run, script=[[rewrite, CITES]])
-        rows = in_round(FileLedger(run).rows(), 1)
+        rows = in_epoch(FileLedger(run).rows(), 1)
         assert [(r.arm_id, r.stage, r.status, r.reason) for r in rows] == [
-            ("r1-a1", "cheap", "gated", "hard gate failed: c1:answers"),
-            ("r1-a2", "full", "scored", ""),
+            ("e1-a1", "spike", "gated", "hard gate failed: c1:answers"),
+            ("e1-a2", "full", "scored", ""),
         ]
 
 
@@ -734,7 +763,7 @@ class TestComparisonSlot:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={"comparison_slots": ("a2",), "control": False}
         )
         both = ScriptedArm(
@@ -743,15 +772,15 @@ class TestComparisonSlot:
         await run_climb(climb, run, script=[[CONCISE, both]])
         ledger = FileLedger(run)
         (selection,) = ledger.load_state().selections
-        # The round selects r1-a1; conciseness is not scored on the held-out case, so the
+        # The epoch selects e1-a1; conciseness is not scored on the held-out case, so the
         # held-out set does not confirm it and the climb ends with no winner.
-        assert selection.winner_id == "r1-a1"
+        assert selection.winner_id == "e1-a1"
         assert [(s.arm_id, s.note) for s in selection.standings] == [
-            ("r1-a1", ""),
-            ("r1-a2", "comparison only: never selected"),
+            ("e1-a1", ""),
+            ("e1-a2", "comparison only: never selected"),
         ]
         found = rewards(ledger.rows())
-        assert (found["r1-a1"], found["r1-a2"]) == (0.3333, 0.7222)
+        assert (found["e1-a1"], found["e1-a2"]) == (0.3333, 0.7222)
 
 
 class OverrunTarget(SpyTarget):
@@ -770,7 +799,7 @@ class OverrunTarget(SpyTarget):
 
 
 class TestSpendCap:
-    async def test_given_a_cap_that_runs_out_in_round_one_when_run_then_the_climb_stops_under_it(
+    async def test_given_a_cap_that_runs_out_in_epoch_one_when_run_then_the_climb_stops_under_it(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
@@ -780,30 +809,30 @@ class TestSpendCap:
         ledger = FileLedger(run)
         spent = sum(c.cost_usd for c in ledger.case_results())
         assert terminal == Terminal(
-            kind="stopped", reason="the spend cap was reached during the full stage"
+            kind="stopped", reason="the spend cap was reached during the full run"
         )
         assert spent == pytest.approx(0.110)
         assert spent <= climb.budget.cap_usd
         assert len(target.ran) == len(ledger.case_results()) == 10
-        cut = "the spend cap was reached during the full stage"
+        cut = "the spend cap was reached during the full run"
         assert summary(ledger.rows()) == [
             *BASELINE,
-            *ROUND_1_REFUSED,
-            ("r1-control", "base", 1, "full", "stopped", False, 2, "1/5", cut),
-            ("r1-a1", "base", 1, "full", "stopped", False, 1, "2/3", cut),
-            ("r1-a2", "base", 1, "full", "stopped", False, 1, "2/3", cut),
+            *EPOCH_1_REFUSED,
+            ("e1-control", "base", 1, "full", "stopped", False, 2, "1/5", cut),
+            ("e1-a1", "base", 1, "full", "stopped", False, 1, "2/3", cut),
+            ("e1-a2", "base", 1, "full", "stopped", False, 1, "2/3", cut),
         ]
 
-    async def test_given_a_cap_that_runs_out_after_a_kept_round_when_run_then_no_winner_is_named(
+    async def test_given_a_cap_that_runs_out_after_a_kept_epoch_when_run_then_no_winner_is_named(
         self, tmp_path: Path
     ) -> None:
         climb = make_climb(tmp_path, cap_usd=0.20)
         terminal = await run_climb(climb, tmp_path / "run")
         assert terminal == Terminal(
             kind="stopped",
-            reason="the spend cap was reached during the full stage",
+            reason="the spend cap was reached during the full run",
             winner_id=None,
-            leader_id="r1-a1",
+            leader_id="e1-a1",
         )
 
     async def test_given_a_cap_that_runs_out_in_the_held_out_set_when_run_then_no_winner_is_named(
@@ -815,7 +844,7 @@ class TestSpendCap:
             kind="stopped",
             reason="the spend cap was reached during the finalise stage",
             winner_id=None,
-            leader_id="r2-a1",
+            leader_id="e2-a1",
         )
 
     async def test_given_a_cell_costing_more_than_reserved_when_run_then_the_climb_is_stopped(
@@ -840,13 +869,13 @@ class TestSpendCap:
             ("base", "stopped", 2, reason),
             ("base-repeat", "stopped", 0, reason),
         ]
-        assert proposer.rounds == []
+        assert proposer.epochs == []
 
     async def test_given_the_last_cell_of_a_climb_passing_the_cap_when_run_then_it_still_stops(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, cap_usd=0.07, max_rounds=1)
+        climb = make_climb(tmp_path, cap_usd=0.07, max_epochs=1)
         target = OverrunTarget(climb, on=("base-repeat", "c3", 0), cost_usd=0.2)
         terminal = await run_climb(climb, run, target=target, script=[])
         ledger = FileLedger(run)
@@ -874,7 +903,7 @@ class TestSpendCap:
             ("base", "stopped", 3),
             ("base-repeat", "stopped", 0),
         ]
-        assert proposer.rounds == []
+        assert proposer.epochs == []
 
 
 class TestKillAndResume:
@@ -902,7 +931,7 @@ class TestKillAndResume:
 
         assert finished & set(resumed.ran) == set()
         assert len(resumed.ran) == 23 - len(finished)
-        assert proposer.rounds == [1, 2]
+        assert proposer.epochs == [1, 2]
         assert terminal == reference.load_state().terminal
         assert ledger.rows() == reference.rows()
         assert ledger.load_state() == reference.load_state()
@@ -947,7 +976,7 @@ class TestPreflight:
     async def test_given_a_preflight_that_passes_when_run_then_it_is_called_once_and_runs_on(
         self, tmp_path: Path
     ) -> None:
-        climb = make_climb(tmp_path, max_rounds=1)
+        climb = make_climb(tmp_path, max_epochs=1)
         target = PreflightTarget(climb, None)
         terminal = await run_climb(climb, tmp_path / "run", script=[[CITES]], target=target)
         assert (terminal.kind, target.checked) == ("reported", ["base"])
@@ -960,7 +989,7 @@ class TestQuarantine:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={"quarantine": {"c3": "its answer is in the prompt; no tool is needed"}}
         )
         target = SpyTarget(climb)
@@ -1034,14 +1063,14 @@ class TestDeclare:
         from auto_hillclimb.engine.checks import surface_hash
 
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1)
+        climb = make_climb(tmp_path, max_epochs=1)
         await run_climb(climb, run)
         ledger = FileLedger(run)
         base_hash = ledger.load_state().base_hash
         assert base_hash == surface_hash(climb.surface)
         assert ledger.load_arm("base").fingerprint == base_hash
         assert base_hash != arm_fingerprint(None, ())
-        other = make_climb(tmp_path / "other", max_rounds=1)
+        other = make_climb(tmp_path / "other", max_epochs=1)
         (Path(other.surface.root) / "prompt.txt").write_text("Answer briefly.\n", "utf-8")
         assert surface_hash(other.surface) != base_hash
 
@@ -1099,9 +1128,33 @@ class TestDeclare:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"case_ids": ("c1", "c2")})
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(update={"case_ids": ("c1", "c2")})
         await run_climb(climb, run, script=[[CITES]])
         assert sorted({c.case_id for c in FileLedger(run).case_results()}) == ["c1", "c2"]
+
+
+class TestUnconfirmedWinner:
+    """A winner no held-out case could confirm ends ``reported`` with a reason that says so,
+    and is never released."""
+
+    async def test_given_case_ids_keeping_no_held_out_case_when_an_arm_wins_then_it_is_unconfirmed(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(update={"case_ids": ("c1", "c2")})
+        terminal = await run_climb(climb, run, script=[[CITES]])
+        assert terminal == Terminal(kind="reported", reason=UNCONFIRMED, winner_id="e1-a1")
+        assert FileLedger(run).load_state().held_out == {}
+        with pytest.raises(DecisionRefused, match="not confirmed on a held-out set"):
+            release_basis(run)
+
+    async def test_given_a_held_out_case_when_an_arm_wins_then_the_reason_is_unchanged(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_epochs=1)
+        terminal = await run_climb(climb, run, script=[[CITES]])
+        assert terminal == Terminal(kind="reported", reason=CONFIRMED, winner_id="e1-a1")
 
 
 class TamperingProposer(SpyProposer):
@@ -1147,14 +1200,14 @@ class TestFrozenEvaluation:
             reason="EvaluationDrift: the benchmark changed since the climb was declared",
         )
         assert sorted({arm for arm, _, _ in target.ran}) == ["base", "base-repeat"]
-        assert target.built == ["base", "base-repeat", "r1-control", "r1-a1", "r1-a2"]
+        assert target.built == ["base", "base-repeat", "e1-control", "e1-a1", "e1-a2"]
         left = "the climb failed before this arm was staged: EvaluationDrift"
         assert summary(FileLedger(run).rows()) == [
             *BASELINE,
-            *ROUND_1_REFUSED,
-            ("r1-control", "base", 1, "build", "abandoned", False, 0, "0/0", left),
-            ("r1-a1", "base", 1, "build", "abandoned", False, 0, "0/0", left),
-            ("r1-a2", "base", 1, "build", "abandoned", False, 0, "0/0", left),
+            *EPOCH_1_REFUSED,
+            ("e1-control", "base", 1, "build", "abandoned", False, 0, "0/0", left),
+            ("e1-a1", "base", 1, "build", "abandoned", False, 0, "0/0", left),
+            ("e1-a2", "base", 1, "build", "abandoned", False, 0, "0/0", left),
         ]
 
     async def test_given_a_judge_changed_after_declare_when_a_stage_starts_then_the_climb_fails(
@@ -1184,7 +1237,7 @@ class TestFrozenEvaluation:
         self, tmp_path: Path
     ) -> None:
         proposer = SpyProposer()
-        await run_climb(make_climb(tmp_path, max_rounds=1), tmp_path / "run", proposer=proposer)
+        await run_climb(make_climb(tmp_path, max_epochs=1), tmp_path / "run", proposer=proposer)
         assert proposer.seen == [
             [
                 "arms/a1/tree/prompt.txt",
@@ -1213,7 +1266,7 @@ class TestOneTerminal:
         second = await run_climb(climb, run, target=target, proposer=proposer)
         assert second == first
         assert terminal_events(ledger) == ["reported"]
-        assert (target.built, target.ran, proposer.rounds) == ([], [], [])
+        assert (target.built, target.ran, proposer.epochs) == ([], [], [])
         assert ledger.rows() == rows
 
     @pytest.mark.parametrize(
@@ -1250,7 +1303,7 @@ class TestPause:
         assert ledger.rows() == []
         assert ledger.load_state().terminal is None
         assert terminal_events(ledger) == []
-        assert proposer.rounds == []
+        assert proposer.epochs == []
 
     async def test_given_a_limit_that_ends_with_the_baseline_when_run_then_no_proposer_is_called(
         self, tmp_path: Path
@@ -1258,13 +1311,13 @@ class TestPause:
         run = tmp_path / "run"
         climb = make_climb(tmp_path)
         proposer = SpyProposer()
-        with pytest.raises(ClimbPaused, match="paused before the round 1 proposer call"):
+        with pytest.raises(ClimbPaused, match="paused before the epoch 1 proposer call"):
             await run_climb(climb, run, proposer=proposer, max_new_cells=6)
         ledger = FileLedger(run)
         assert summary(ledger.rows()) == BASELINE
-        assert ledger.load_state().noise_floor == 0.0
+        assert ledger.load_state().noise_reading == 0.0
         assert ledger.load_state().terminal is None
-        assert proposer.rounds == []
+        assert proposer.epochs == []
 
     async def test_given_a_paused_climb_when_resumed_then_the_ledger_is_an_unpaused_runs(
         self, tmp_path: Path
@@ -1283,18 +1336,18 @@ class TestPause:
 
 
 class TestProposerRow:
-    async def test_given_a_round_when_the_proposer_returns_then_its_call_is_one_ledger_row(
+    async def test_given_a_epoch_when_the_proposer_returns_then_its_call_is_one_ledger_row(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        await run_climb(make_climb(tmp_path, max_rounds=1), run)
+        await run_climb(make_climb(tmp_path, max_epochs=1), run)
         rows = [r for r in FileLedger(run).rows() if r.kind == "proposer"]
         assert rows == [
             LedgerRow(
-                arm_id="r1-proposer",
+                arm_id="e1-proposer",
                 parent_id="base",
                 kind="proposer",
-                round=1,
+                epoch=1,
                 stage="propose",
                 status="proposed",
                 changes="4 arm(s) proposed",
@@ -1315,16 +1368,16 @@ class TestProposerRow:
                     update={"session_path": str(workcopy / "session.jsonl"), "cost_usd": 0.01}
                 )
 
-        await run_climb(make_climb(tmp_path, max_rounds=1), run, proposer=Talkative())
+        await run_climb(make_climb(tmp_path, max_epochs=1), run, proposer=Talkative())
         kept = sorted(p.relative_to(run).as_posix() for p in run.rglob("session.jsonl"))
         assert kept == [
-            "arms/r1-a1/session.jsonl",
-            "arms/r1-a2/session.jsonl",
-            "arms/r1-a3/session.jsonl",
-            "arms/r1-a4/session.jsonl",
-            "proposals/round-1/session.jsonl",
+            "arms/e1-a1/session.jsonl",
+            "arms/e1-a2/session.jsonl",
+            "arms/e1-a3/session.jsonl",
+            "arms/e1-a4/session.jsonl",
+            "proposals/epoch-1/session.jsonl",
         ]
-        assert (run / "arms/r1-a1/session.jsonl").read_text("utf-8") == '{"said": "hello"}\n'
+        assert (run / "arms/e1-a1/session.jsonl").read_text("utf-8") == '{"said": "hello"}\n'
         (row,) = [r for r in FileLedger(run).rows() if r.kind == "proposer"]
         assert (row.cost_usd, row.status) == (0.01, "proposed")
 
@@ -1336,19 +1389,19 @@ class TestSingleBaseline:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"noise_reading": "none"})
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(update={"noise_reading": "none"})
         target = SpyTarget(climb)
         await run_climb(climb, run, target=target)
         ledger = FileLedger(run)
         assert [r.arm_id for r in ledger.rows() if r.stage == "baseline"] == ["base"]
         assert sorted({arm for arm, _, _ in target.ran if arm.startswith("base")}) == ["base"]
-        assert ledger.load_state().noise_floor is None
+        assert ledger.load_state().noise_reading is None
 
     async def test_given_no_noise_reading_when_an_arm_leads_then_no_arm_is_selected(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"noise_reading": "none"})
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(update={"noise_reading": "none"})
         terminal = await run_climb(climb, run)
         ledger = FileLedger(run)
         rows = ledger.rows()
@@ -1356,23 +1409,23 @@ class TestSingleBaseline:
             kind="reported",
             reason="the noise reading was not measured, so no arm could be selected",
         )
-        assert rewards(rows)["r1-a1"] == 0.5
+        assert rewards(rows)["e1-a1"] == 0.5
         assert [r.arm_id for r in rows if r.selected] == []
         (selection,) = ledger.load_state().selections
-        assert (selection.winner_id, selection.noise_floor) == (None, None)
+        assert (selection.winner_id, selection.noise_reading) == (None, None)
         assert selection.reason == (
             "the noise reading was not measured (the base arm was scored once), so no lead "
             "over base can be told from noise and no arm is selected"
         )
-        assert ledger.load_state().base_id == "base"
+        assert ledger.load_state().incumbent_id == "base"
 
 
-class TestRoundWithoutAControl:
-    async def test_given_control_off_when_a_round_runs_then_no_control_arm_is_built_or_run(
+class TestEpochWithoutAControl:
+    async def test_given_control_off_when_a_epoch_runs_then_no_control_arm_is_built_or_run(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"control": False})
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(update={"control": False})
         target = SpyTarget(climb)
         await run_climb(climb, run, target=target)
         rows = FileLedger(run).rows()
@@ -1381,8 +1434,8 @@ class TestRoundWithoutAControl:
         assert sorted({arm for arm, _, _ in target.ran}) == [
             "base",
             "base-repeat",
-            "r1-a1",
-            "r1-a2",
+            "e1-a1",
+            "e1-a2",
         ]
 
 
@@ -1423,7 +1476,7 @@ class TestSplitBy:
     async def test_given_the_leaking_case_quarantined_when_run_then_the_climb_runs(
         self, tmp_path: Path
     ) -> None:
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={"split_by": SplitBy(disjoint=("entity",)), "quarantine": {"c1": "leaks"}}
         )
         benchmark = _MetadataBenchmark(cases_path(climb), self.ENTITIES)
@@ -1434,7 +1487,7 @@ class TestSplitBy:
         self, tmp_path: Path
     ) -> None:
         climb = make_climb(tmp_path)
-        benchmark = _MetadataBenchmark(cases_path(climb), {"h1": {"provenance": "synthetic"}})
+        benchmark = _MetadataBenchmark(cases_path(climb), {"h1": {"origin": "synthetic"}})
         with pytest.raises(ClimbRefused, match="held-out case h1 is synthetic"):
             await run_climb(climb, tmp_path / "run", benchmark=benchmark)
 
@@ -1444,15 +1497,15 @@ class TestThresholdsInTheClimb:
         self, tmp_path: Path
     ) -> None:
         bar = Threshold(metric="criterion:concise", op=">=", value=1.0)
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
-            update={"thresholds": (bar,), "goal": "both"}
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
+            update={"thresholds": (bar,), "win_rule": "both"}
         )
         both = appends("Be concise and show your steps.")
         terminal = await run_climb(climb, tmp_path / "run", script=[[both]])
         assert terminal == Terminal(
             kind="reported",
             reason=(
-                "r1-a1 cleared the noise reading and its held-out cells miss a threshold: "
+                "e1-a1 cleared the noise reading and its held-out cells miss a threshold: "
                 "criterion:concise not measured >= 1.0000, so it is not the winner"
             ),
         )
@@ -1461,18 +1514,18 @@ class TestThresholdsInTheClimb:
         self, tmp_path: Path
     ) -> None:
         bar = Threshold(metric="criterion:cites", op=">=", value=1.0, hard=True)
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
-            update={"thresholds": (bar,), "goal": "both"}
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
+            update={"thresholds": (bar,), "win_rule": "both"}
         )
         terminal = await run_climb(climb, tmp_path / "run", script=[[CITES]])
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a1")
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e1-a1")
 
 
 class TestSlicesInTheWorkingCopy:
     async def test_given_slice_by_when_proposed_then_the_working_copy_holds_slices(
         self, tmp_path: Path
     ) -> None:
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(
             update={
                 "failure_routing": FailureRouting(
                     slice_by=("family",), levers={"cites": "wording", "steps": "structure"}
@@ -1514,7 +1567,7 @@ class TestSlotsFromSlices:
         routing = FailureRouting(
             slice_by=("family",), levers={"cites": "wording"}, slots_from="slices"
         )
-        climb = make_climb(tmp_path, max_rounds=1, arms_per_round=3).model_copy(
+        climb = make_climb(tmp_path, max_epochs=1, arms_per_epoch=3).model_copy(
             update={"failure_routing": routing}
         )
         meta: dict[str, dict[str, JsonValue]] = {
@@ -1546,7 +1599,7 @@ class TestSlotsFromSlices:
         self, tmp_path: Path
     ) -> None:
         routing = FailureRouting(slice_by=("family",))
-        climb = make_climb(tmp_path, max_rounds=1).model_copy(update={"failure_routing": routing})
+        climb = make_climb(tmp_path, max_epochs=1).model_copy(update={"failure_routing": routing})
         meta: dict[str, dict[str, JsonValue]] = {"c2": {"family": "dates"}}
         proposer = ReadingProposer([[CITES]])
         await run_climb(
@@ -1556,3 +1609,47 @@ class TestSlotsFromSlices:
             benchmark=_MetadataBenchmark(cases_path(climb), meta),
         )
         assert proposer.slots == [None]
+
+
+class _NamingStrategy:
+    """The race, except that each epoch names its last scored candidate the incumbent."""
+
+    def __init__(self, inner: SearchStrategy) -> None:
+        self._inner = inner
+
+    def plan(self, pool: Pool, epoch: int) -> EpochPlan:
+        return self._inner.plan(pool, epoch)
+
+    def select(
+        self, pool: Pool, attempts: Sequence[Attempt], noise_reading: float | None
+    ) -> Selection:
+        selection = self._inner.select(pool, attempts, noise_reading)
+        named = [a.arm_id for a in attempts if pool.arm(a.arm_id).kind == "candidate"]
+        return selection.model_copy(update={"incumbent_id": named[-1]})
+
+
+class TestStrategyNamesTheIncumbent:
+    async def test_given_a_strategy_naming_an_incumbent_when_epochs_run_then_the_next_starts_there(
+        self, tmp_path: Path
+    ) -> None:
+        run = tmp_path / "run"
+        climb = make_climb(tmp_path, max_epochs=2)
+        machine = ClimbMachine(
+            climb=climb,
+            target=FakeTarget(climb.surface),
+            benchmark=FakeBenchmark(cases_path(climb)),
+            proposer=FakeProposer(SCRIPT),
+            strategy=_NamingStrategy(strategy_for(climb)),
+            ledger=FileLedger(run),
+            sandbox=DirSandbox(),
+            gate=BudgetGuard(cap_usd=1.0, cell_estimate_usd=CELL_USD),
+            meter=METER,
+        )
+        await machine.run()
+        state = FileLedger(run).load_state()
+        assert [(p.epoch, p.parent_id) for p in state.proposals] == [(1, "base"), (2, "e1-a2")]
+        assert [(s.winner_id, s.incumbent_id) for s in state.selections] == [
+            ("e1-a1", "e1-a2"),
+            ("e2-a1", "e2-a1"),
+        ]
+        assert state.incumbent_id == "e2-a1"

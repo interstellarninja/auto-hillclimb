@@ -1,0 +1,10 @@
+{
+ "kind": "stopped",
+ "reason": "the incumbent was confirmed and a person answered the promotion",
+ "at": "2026-12-09T18:28:09.454597+00:00",
+ "steps": 4,
+ "climbs": [
+  "fake-goal-c1",
+  "fake-goal-c2"
+ ]
+}

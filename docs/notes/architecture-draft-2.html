@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>auto-hillclimb architecture</title>
+<style>
+  :root {
+    --bg: #fbfaf7; --surface: #ffffff; --ink: #1c1b19; --muted: #625f58; --line: #dedad1;
+    --accent: #1f5f8b; --accent-soft: #e4eef5;
+    --fail: #b3372b; --fail-soft: #fbe6e3;
+    --amber: #9a6a0a; --amber-soft: #fbf0d6;
+    --born: #2e6fbd; --born-soft: #dfeafa;
+    --model: #6c3fb5; --model-soft: #ece3fa;
+    --gate: #23774c; --gate-soft: #dff2e6;
+    --code-bg: #f1eee7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151618; --surface: #1d1f22; --ink: #ecebe7; --muted: #a3a099; --line: #34373c;
+      --accent: #7fb8de; --accent-soft: #1f3140;
+      --fail: #ee8a7f; --fail-soft: #3a2220;
+      --amber: #e0b458; --amber-soft: #382d16;
+      --born: #8db6ee; --born-soft: #1d2b40;
+      --model: #bfa0ee; --model-soft: #2c2340;
+      --gate: #7fcf9f; --gate-soft: #1b3326;
+      --code-bg: #24272b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #151618; --surface: #1d1f22; --ink: #ecebe7; --muted: #a3a099; --line: #34373c;
+    --accent: #7fb8de; --accent-soft: #1f3140;
+    --fail: #ee8a7f; --fail-soft: #3a2220;
+    --amber: #e0b458; --amber-soft: #382d16;
+    --born: #8db6ee; --born-soft: #1d2b40;
+    --model: #bfa0ee; --model-soft: #2c2340;
+    --gate: #7fcf9f; --gate-soft: #1b3326;
+    --code-bg: #24272b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; padding: 40px 16px 80px; }
+  h1 { font-size: 2.1rem; line-height: 1.15; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 1.35rem; margin: 56px 0 12px; padding-top: 20px; border-top: 1px solid var(--line); }
+  h3 { font-size: 1.05rem; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  .lede { font-size: 1.12rem; color: var(--muted); max-width: 64ch; }
+  .meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 28px; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; line-height: 1.45; margin: 0 0 16px; }
+  pre code { background: none; padding: 0; }
+  .scroll { overflow-x: auto; margin: 0 0 18px; }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; background: var(--surface); font-size: 0.93rem; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border: 1px solid var(--line); }
+  th { background: var(--accent-soft); font-weight: 600; }
+  nav { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 24px 0 8px; }
+  nav ol { margin: 0; padding-left: 22px; columns: 2; column-gap: 32px; }
+  @media (max-width: 640px) { nav ol { columns: 1; } }
+  a { color: var(--accent); }
+  .tag { display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; vertical-align: middle; }
+  .proposed { color: var(--amber); }
+  .note { border-left: 4px solid var(--amber); background: var(--amber-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 0 0 18px; }
+  .note.risk { border-color: var(--fail); background: var(--fail-soft); }
+  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 0 0 10px; }
+  .step { flex: 1 1 110px; border: 1.5px solid; border-radius: 8px; padding: 9px 10px; font-size: 0.86rem; line-height: 1.35; background: var(--surface); }
+  .step b { display: block; font-size: 0.92rem; }
+  .s-born { border-color: var(--born); background: var(--born-soft); }
+  .s-model { border-color: var(--model); background: var(--model-soft); }
+  .s-gate { border-color: var(--gate); background: var(--gate-soft); }
+  .s-amber { border-color: var(--amber); background: var(--amber-soft); }
+  .s-fail { border-color: var(--fail); background: var(--fail-soft); }
+  .legend { font-size: 0.85rem; color: var(--muted); margin: 0 0 18px; }
+  .legend span { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 12px; vertical-align: -1px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin: 0 0 18px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card h3 { margin: 0 0 6px; }
+  .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+  .card.red { border-top: 4px solid var(--fail); }
+  .card.blue { border-top: 4px solid var(--born); }
+  .card.cap { border-top: 4px solid var(--gate); }
+  ul { margin: 0 0 14px; padding-left: 20px; }
+  li { margin-bottom: 4px; }
+  .yes { color: var(--gate); font-weight: 600; }
+  .no { color: var(--fail); font-weight: 600; }
+  .part { color: var(--amber); font-weight: 600; }
+  pre.mermaid { background: #fbfaf7; color: #1c1b19; border: 1px solid var(--line); text-align: center; }
+  .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+  footer { margin-top: 56px; color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--line); padding-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+<div class="note"><b>Historical design record.</b> This page is draft 2 of the design, written before the code, and kept as it was written. It is not maintained: names have changed, open decisions here have since been made, and what is built, and how far each part is proved, is in the README's table. The current documentation is the Markdown under <a href="../index.md">docs/</a>, starting at <a href="../index.md">docs/index.md</a>, and the current architecture page is <a href="../architecture.html">../architecture.html</a>; where they disagree with this page, they and the code are right.</div>
+
+<h1>auto-hillclimb</h1>
+<p class="lede">An auto hill-climb loop for agent harnesses. It proposes a variation of an agent or workflow, runs a frozen benchmark against it, keeps what wins, and records every attempt.</p>
+<p class="meta">Agent architecture, draft 2 · 7 December 2026 · Status: design only, no code yet. Terms marked <span class="tag proposed">proposed</span> are not final.</p>
+
+<nav>
+<ol>
+  <li><a href="#what">What it is</a></li>
+  <li><a href="#levels">The levels of the design</a></li>
+  <li><a href="#modules">Core modules</a></li>
+  <li><a href="#machine">Climb state machine</a>, with <a href="#loop">the hill-climb loop</a></li>
+  <li><a href="#modes">Three modes</a></li>
+  <li><a href="#topology">Search topologies</a></li>
+  <li><a href="#arms">Arms and the race</a></li>
+  <li><a href="#routes">Bench routes: capabilities, red, blue</a></li>
+  <li><a href="#armsrace">The red and blue arms race</a></li>
+  <li><a href="#scenarios">Climb scenarios</a></li>
+  <li><a href="#patterns">Interaction patterns</a></li>
+  <li><a href="#protocol">Climb protocol</a></li>
+  <li><a href="#benchmarks">Benchmarks</a></li>
+  <li><a href="#adapters">Target adapters</a></li>
+  <li><a href="#convergence">Convergence evidence</a></li>
+  <li><a href="#reuse">What is reused, what is new</a></li>
+  <li><a href="#open">Open decisions</a></li>
+  <li><a href="#found">What the first build found</a></li>
+</ol>
+</nav>
+
+<h2 id="what">1. What it is</h2>
+<p>Improving an agent harness today is a manual loop: change a prompt, a tool description or a loop setting; run a benchmark; compare; keep or revert. Coding agents can run that loop. auto-hillclimb makes the loop a program, so the parts that must not depend on an agent behaving well are enforced by code.</p>
+
+<div class="flow">
+  <div class="step s-born"><b>Baseline</b>score the current shape first</div>
+  <div class="step s-model"><b>Propose</b>a coding agent writes arms from the ledger and traces</div>
+  <div class="step s-gate"><b>Check</b>one change, surface only, evaluation untouched</div>
+  <div class="step s-gate"><b>Cheap stage</b>a small gate before the full run</div>
+  <div class="step s-born"><b>Full stage</b>the frozen benchmark, repeated trials</div>
+  <div class="step s-gate"><b>Select</b>the topology's rule, in code</div>
+  <div class="step s-born"><b>Record</b>every attempt, with cost</div>
+</div>
+<p class="legend"><span style="background:var(--model)"></span>a model call <span style="background:var(--gate)"></span>a gate <span style="background:var(--born)"></span>where numbers are written <span style="background:var(--amber)"></span>a best-effort path <span style="background:var(--fail)"></span>a failure exit</p>
+
+<p>The loop owns the budget, the freeze, the selection rule and the ledger. Three things sit outside it and are reached through interfaces: the <b>target</b> harness being improved, the <b>benchmark</b> it is scored on, and the <b>proposer</b> that writes the arms (a coding agent, Claude Code by default).</p>
+
+<h2 id="levels">2. The levels of the design <span class="tag proposed">proposed</span></h2>
+<p>The design uses the same layering as a workflow engine (graph topologies) and an interactive runtime (a turn state machine and interaction patterns): a fixed machine, the shapes it allows, the recurring situations, and the rules that always hold.</p>
+<div class="scroll"><table>
+<tr><th>Level</th><th>What it fixes</th><th>Chosen by</th><th>Section</th></tr>
+<tr><td><b>Climb state machine</b></td><td>The steps of one attempt and their order</td><td>Code; the same for every climb</td><td>4</td></tr>
+<tr><td><b>Mode</b></td><td>Who drives the machine: code, a person with an agent, or an agent alone</td><td>How the climb is started</td><td>5</td></tr>
+<tr><td><b>Search topology</b></td><td>The shape of the lineage of candidates</td><td>The climb's declaration</td><td>6, 7, 9</td></tr>
+<tr><td><b>Bench route</b></td><td>What kind of result is scored: capability, an attack, or a defence</td><td>The climb's declaration</td><td>8</td></tr>
+<tr><td><b>Climb scenario</b></td><td>What winning means, which sets the gates</td><td>The climb's declaration</td><td>10</td></tr>
+<tr><td><b>Interaction pattern</b></td><td>The hand-overs a climb is expected to make between the parties</td><td>Descriptive; a mismatch is a diagnostic</td><td>11</td></tr>
+<tr><td><b>Climb protocol</b></td><td>The invariants that hold whatever the proposer does</td><td>Code; a violation always fails</td><td>12</td></tr>
+<tr><td><b>Ledger</b></td><td>What one climb actually did</td><td>Written by the loop</td><td>3</td></tr>
+</table></div>
+<p>They nest. A ledger is one path through an interaction pattern. A pattern lives inside a mode and a topology. A topology is a way of driving the state machine, and the protocol holds over all of it.</p>
+<pre><code>ledger  ∈  interaction pattern  ⊆  mode × topology  ⊆  climb state machine
+                        the climb protocol holds over every ledger</code></pre>
+
+<h2 id="modules">3. Core modules</h2>
+<p>One package, layered so that imports point down. The stack and conventions: Python, a typed model at every boundary, ports as protocols, declared configuration, one service layer under every mode.</p>
+<pre><code>auto_hillclimb/
+├── core/          the types and the ports; imports nothing internal
+├── engine/        the climb state machine
+├── strategies/    one search topology each
+├── services/      one concern each, behind a port
+├── adapters/
+│   ├── targets/     one per harness being improved
+│   ├── benchmarks/  one per task set
+│   ├── proposers/   one per kind of proposer
+│   └── common/      what more than one adapter needs
+├── modes/         workflow, interactive, auto
+└── api/           command line, tool server, reports</code></pre>
+<div class="scroll"><table>
+<tr><th>Module</th><th>Holds</th><th>May import</th></tr>
+<tr><td><code>core/</code></td><td>The declared types: <code>Climb</code> (target, surface, benchmark, route, scenario, topology, budget), <code>Arm</code> (a diff, its parent, what it changes, its provenance), <code>Attempt</code> (an arm's results, cost, time, status), <code>Pool</code>, <code>Ledger</code>. The ports: <code>TargetAdapter</code>, <code>BenchmarkAdapter</code>, <code>Proposer</code>, <code>SearchStrategy</code>, <code>LedgerStore</code>, <code>Sandbox</code>, <code>Meter</code></td><td>nothing internal</td></tr>
+<tr><td><code>engine/</code></td><td>The state machine: its states, the transitions, the checks on an arm, the choke point every evaluation and model call passes through</td><td><code>core</code></td></tr>
+<tr><td><code>strategies/</code></td><td><code>line</code>, <code>race</code>, <code>archive</code>, <code>frontier</code>, <code>arms_race</code></td><td><code>core</code></td></tr>
+<tr><td><code>services/budget</code></td><td>The spend cap, the evaluation cap, the time bound, stop conditions</td><td><code>core</code>, <code>engine</code></td></tr>
+<tr><td><code>services/metering</code></td><td>Tokens and cost per call from the trace and a price table, for targets that report none</td><td><code>core</code></td></tr>
+<tr><td><code>services/sandbox</code></td><td>The proposer's working copy: only the mutable surface, the evaluation out of reach</td><td><code>core</code></td></tr>
+<tr><td><code>services/scoring</code></td><td>Deterministic checks, judges with measured agreement, the noise floor, intervals</td><td><code>core</code></td></tr>
+<tr><td><code>services/ledger</code></td><td>One schema for every climb; file and database stores</td><td><code>core</code></td></tr>
+<tr><td><code>services/report</code></td><td>The scoreboard and the written report, generated from the ledger</td><td><code>core</code></td></tr>
+<tr><td><code>adapters/</code></td><td>Each adapter implements one port and imports its target's or benchmark's own library</td><td><code>core</code></td></tr>
+<tr><td><code>modes/</code></td><td>Who answers at <code>propose</code>, <code>select</code> and <code>promote</code></td><td><code>core</code>, <code>engine</code>, <code>services</code></td></tr>
+<tr><td><code>api/</code></td><td>The command line, the tools a coding-agent session calls, the skill and the proposer prompt</td><td>everything above</td></tr>
+</table></div>
+<p>Two rules, to be held by a test: an adapter never imports another adapter, and nothing below <code>modes/</code> knows which mode is running. As built, <code>api/</code> names no adapter either: each is found by name through an entry-point group (<code>auto_hillclimb.targets</code>, <code>auto_hillclimb.benchmarks</code>, <code>auto_hillclimb.proposers</code>), so a target for another harness is a separate package that registers itself.</p>
+
+<h2 id="machine">4. Climb state machine</h2>
+<pre><code>declare ─▶ baseline ─▶ ┌─ propose ─▶ check ─▶ build ─▶ cheap stage ─▶ full stage ─▶ select ─▶ record ─┐
+                       └──────────────────────── next round, while budget remains ◀──────────────────┘
+                                                                                          │
+                                                             finalise (held-out set, once) ─▶ promote | report</code></pre>
+<div class="scroll"><table>
+<tr><th>State</th><th>What happens</th><th>Exits</th></tr>
+<tr><td><code>declare</code></td><td>The climb is validated: target, surface, benchmark, route, scenario, topology, budget</td><td>refused when anything is missing</td></tr>
+<tr><td><code>baseline</code></td><td>The current shape is scored with repeats before any change. An A/A run sets the noise floor</td><td>stops when the baseline cannot run</td></tr>
+<tr><td><code>propose</code></td><td>The proposer receives a working copy holding only the mutable surface, plus the ledger and earlier traces, and returns arms as diffs</td><td>none returned ends the round</td></tr>
+<tr><td><code>check</code></td><td>Each arm touches only the declared surface, is one change, leaves the evaluation alone, and states its provenance</td><td>a failing arm is recorded and dropped</td></tr>
+<tr><td><code>build</code></td><td>The target adapter turns the diff into a runnable variant</td><td>a crash is recorded as a crash</td></tr>
+<tr><td><code>cheap stage</code></td><td>A small sample and the deterministic checks</td><td>below the gate, the arm stops here</td></tr>
+<tr><td><code>full stage</code></td><td>The frozen benchmark, with repeated trials</td><td>a timeout is a recorded failure</td></tr>
+<tr><td><code>select</code></td><td>The topology's rule decides what is kept and what the next round starts from</td><td></td></tr>
+<tr><td><code>record</code></td><td>The attempt is written: diff, parent, scores per case, cost, time, status, the proposer's session</td><td></td></tr>
+<tr><td><code>finalise</code></td><td>The held-out set is scored once for the surviving candidates. It cannot be repeated</td><td></td></tr>
+<tr><td><code>promote</code></td><td>The adapter makes the winner current, or the climb ends with a report and no change</td><td></td></tr>
+</table></div>
+<p>A climb has exactly one terminal: <code>promoted</code>, <code>reported</code> (finished, nothing promoted), <code>stopped</code> (budget, time or a stop request) or <code>failed</code>.</p>
+
+<h3 id="loop">The hill-climb loop</h3>
+<p>The loop is the repeating middle of the state machine: everything from <code>propose</code> to <code>record</code>, run once per round. <code>declare</code> and <code>baseline</code> happen once before it; <code>finalise</code> and <code>promote</code> happen once after it. The simplest published form of the loop is nine steps on one file with one score: read, propose, edit, commit, evaluate, parse, keep or reset, log, repeat. The loop below is that loop with the steps the wider survey adds.</p>
+
+<pre class="mermaid">
+flowchart TD
+  BASE["baseline + noise floor<br/>scored once, before the loop"] --> READ
+  READ["1 read<br/>the surface, the ledger, earlier traces"] --> PROP["2 propose<br/>the proposer writes arms as diffs"]
+  PROP --> CHK{"3 check<br/>surface only · one change ·<br/>evaluation untouched"}
+  CHK -- "refused" --> LOG
+  CHK --> SNAP["4 snapshot<br/>the arm is stored: diff + parent"]
+  SNAP --> BUILD["5 build<br/>the adapter makes a runnable variant"]
+  BUILD -- "crash" --> LOG
+  BUILD --> CHEAP{"6 cheap stage<br/>small sample, deterministic checks"}
+  CHEAP -- "below the gate" --> LOG
+  CHEAP --> FULL["7 full stage<br/>the frozen benchmark, repeated trials"]
+  FULL -- "timeout" --> LOG
+  FULL --> SCORE["8 score<br/>per case, per route, with cost"]
+  SCORE --> SEL{"9 select<br/>the topology's rule"}
+  SEL -- "kept: joins the pool" --> LOG
+  SEL -- "not kept: stays in the ledger" --> LOG
+  LOG["10 record<br/>one ledger row per attempt"] --> BUD{"11 budget left<br/>and rounds left?"}
+  BUD -- "yes: next round" --> READ
+  BUD -- "no" --> FIN["finalise + promote or report<br/>once, after the loop"]
+
+  classDef fail fill:#fde2e2,stroke:#c0392b,color:#000
+  classDef born fill:#dbe9fb,stroke:#2e6fbd,color:#000
+  classDef model fill:#e8defa,stroke:#6c3fb5,color:#000
+  classDef gate fill:#dcf3e1,stroke:#2e8b57,color:#000
+  classDef plain fill:#f4f1ea,stroke:#8a857a,color:#000
+  class PROP model
+  class CHK,CHEAP,SEL,BUD gate
+  class BASE,SNAP,SCORE,LOG,FIN born
+  class READ,BUILD,FULL plain
+</pre>
+<p class="legend"><span style="background:var(--model)"></span>a model call <span style="background:var(--gate)"></span>a gate <span style="background:var(--born)"></span>where numbers are written. Every exit from a gate reaches <b>record</b>: a refused arm, a crash, a failed gate and a timeout are each one ledger row.</p>
+
+<h3>How the loop maps to the states and to the nine-step loop</h3>
+<div class="scroll"><table>
+<tr><th>Loop step</th><th>State</th><th>In the nine-step experiment loop</th><th>What this design changes</th></tr>
+<tr><td>1 read</td><td><code>propose</code> (its input)</td><td>1 read the agent file and results so far</td><td>The proposer also reads raw traces, and only inside a working copy that holds the surface</td></tr>
+<tr><td>2 propose</td><td><code>propose</code></td><td>2 propose a change</td><td>Several arms a round where the topology asks for them, each with its provenance</td></tr>
+<tr><td>3 check</td><td><code>check</code></td><td>none: "do not modify the eval" is an instruction</td><td>Code refuses an arm that touches the evaluation or more than its surface</td></tr>
+<tr><td>4 snapshot</td><td><code>check</code> → <code>build</code></td><td>3 edit the file, 4 commit</td><td>The arm is a diff with a parent pointer, so a pool can branch</td></tr>
+<tr><td>5 build</td><td><code>build</code></td><td>none: the file is the agent</td><td>The target adapter builds the variant, so the target can be any harness</td></tr>
+<tr><td>6 cheap stage</td><td><code>cheap stage</code></td><td>none</td><td>A small gate before paying for the full run</td></tr>
+<tr><td>7 full stage</td><td><code>full stage</code></td><td>5 run the evaluation</td><td>Repeated trials; a time bound imposed from outside</td></tr>
+<tr><td>8 score</td><td><code>full stage</code> → <code>select</code></td><td>6 parse scores from the output</td><td>Scores per case and per route, with metered cost, not one parsed number</td></tr>
+<tr><td>9 select</td><td><code>select</code></td><td>7 keep the commit if improved, reset if worse</td><td>The topology's rule; a line is one of five; the win must clear the noise floor</td></tr>
+<tr><td>10 record</td><td><code>record</code></td><td>8 log the result to a table</td><td>One schema; refused arms, crashes and cost included; the proposer's session kept</td></tr>
+<tr><td>11 budget</td><td>the round edge</td><td>9 repeat forever</td><td>The loop stops at a spend cap, a round count or a stop request</td></tr>
+</table></div>
+
+<h3>Convergence on the loop</h3>
+<p>Seven published loops were compared step by step: the two autoresearch loops and the five optimisers of section 15. Counts are out of seven. The loop's skeleton is unanimous; the systems differ in the gates and in how the loop ends.</p>
+<div class="scroll"><table>
+<tr><th>Loop step</th><th>Agreement</th><th>How they differ</th></tr>
+<tr><td>Propose a change to a mutable surface</td><td class="yes">7 of 7</td><td>One file, a code string, named text pieces, or a whole source tree</td></tr>
+<tr><td>Store the candidate before or as it is scored</td><td class="yes">7 of 7</td><td>A commit, a diff with a parent, a file by name, a pool entry</td></tr>
+<tr><td>Run a fixed evaluation and read a score</td><td class="yes">7 of 7</td><td>One number in six; one system also keeps named objectives</td></tr>
+<tr><td>Record the attempt</td><td class="yes">7 of 7</td><td>Fields vary widely; cost is recorded by none for every attempt</td></tr>
+<tr><td>Repeat</td><td class="yes">7 of 7</td><td>Forever in the two autoresearch loops; a fixed count or cap in the five optimisers</td></tr>
+<tr><td>The proposer reads earlier results</td><td class="part">6 of 7</td><td>One system shows its proposer a single failing task and no history</td></tr>
+<tr><td>A cheap check before the full evaluation</td><td class="part">5 of 7</td><td>A smoke or compile gate, a small sample, or a reflect-and-debug round. Neither autoresearch loop has one</td></tr>
+<tr><td>Failed attempts are recorded too</td><td class="part">6 of 7</td><td>As a crash row, a null score, or a zero; one system drops them</td></tr>
+<tr><td>Keep the pool; never reset on a loss</td><td class="part">5 of 7</td><td>The two autoresearch loops reset; the five optimisers keep everything that runs</td></tr>
+<tr><td>A check, in code, that the arm left the evaluation alone</td><td class="no">2 of 7</td><td>The rest rely on instruction or on nothing</td></tr>
+<tr><td>A baseline scored before the first change</td><td class="part">stated in 2</td><td>Explicit in the two autoresearch loops. The archive systems start from a scored seed; this was not checked in detail for all five</td></tr>
+<tr><td>A noise floor before any win is counted</td><td class="no">0 of 7</td><td>One system reports an interval; none sets a floor</td></tr>
+</table></div>
+<p>So the answer to "is there a converged loop" is yes for its skeleton (propose, store, evaluate, record, repeat) and for two additions most systems make (a cheap check first, and keeping losers). The check on the arm, the noise floor and the budget edge are this design's, drawn from our own practice and from the one or two systems that have each.</p>
+
+<h2 id="modes">5. Three modes</h2>
+<p>A mode says who drives the state machine. All three write the same ledger and obey the same protocol.</p>
+<div class="cols">
+  <div class="card"><h3>Workflow</h3>
+    <p><b>Code drives.</b> The climb is a declared run: a fixed number of rounds, a fixed topology, a spend cap. The engine calls the proposer once per round. It is durable and resumes where it stopped. It promotes nothing by default and ends with a report.</p>
+    <p>For: a known question, scheduled or overnight runs, a promotion gate in continuous integration.</p></div>
+  <div class="card"><h3>Interactive</h3>
+    <p><b>A person drives, with an agent.</b> From a coding-agent session the person starts a climb, reads the scoreboard, asks why an arm lost, adds an arm of their own, redirects the search, and decides what is promoted. Decisions are collected into batches.</p>
+    <p>For: design work where the picks are the person's, and anything that ends in a merge.</p></div>
+  <div class="card"><h3>Auto <span class="tag proposed">name open</span></h3>
+    <p><b>An agent drives.</b> A long-running agent is given a goal and a budget and runs climbs as it sees fit: it chooses the scenario and topology for each, starts sub-agents (one per arm, or one per climb), reads the results and decides the next climb. It pauses and hands a batch of decisions to a person only at the gates the protocol names.</p>
+    <p>For: an open-ended goal such as "raise this benchmark" over many hours, as a background task.</p></div>
+</div>
+<div class="scroll"><table>
+<tr><th>Who answers at</th><th>Workflow</th><th>Interactive</th><th>Auto</th></tr>
+<tr><td>Which climb to run next</td><td>the declaration</td><td>the person</td><td>the agent</td></tr>
+<tr><td><code>propose</code></td><td>the proposer</td><td>the proposer and the person</td><td>the proposer, often as sub-agents</td></tr>
+<tr><td><code>select</code></td><td>the topology's rule</td><td>the rule, shown to the person</td><td>the rule</td></tr>
+<tr><td><code>promote</code></td><td>nobody: it reports</td><td>the person</td><td>the agent proposes; a person approves</td></tr>
+<tr><td>Stopping</td><td>rounds or budget</td><td>the person</td><td>goal met, budget, or a stop request</td></tr>
+</table></div>
+<p>Auto mode is the workflow engine with an agent in the seat a declaration would fill. The agent can decide what to try. It cannot raise its own budget, touch the evaluation, skip the baseline, or promote unseen. In every mode the budget, the freeze and the record belong to the engine.</p>
+
+<h2 id="topology">6. Search topologies</h2>
+<p>The shape of the lineage of candidates. This is where existing systems differ most, so it is a pluggable strategy.</p>
+<div class="scroll"><table>
+<tr><th>Topology</th><th>Rule</th><th>Good for</th><th>Seen in</th></tr>
+<tr><td><b>Line</b></td><td>Keep the change if it scores higher, otherwise reset</td><td>A small surface, cheap evaluation, overnight runs</td><td>autoresearch, autoresearch-agents</td></tr>
+<tr><td><b>Race</b></td><td>Several arms from one base, one change each; the best wins if it clears the noise floor; a control runs beside them</td><td>Comparing named alternatives with evidence</td><td>our own epochs</td></tr>
+<tr><td><b>Archive tree</b></td><td>Every working candidate is kept. A parent is sampled with a weight that rises with score and falls with its number of children</td><td>Long searches where a weaker variant can lead to a later win</td><td>Darwin Gödel Machine, HyperAgents, ADAS</td></tr>
+<tr><td><b>Frontier</b></td><td>Keep whatever is best on at least one case; sample parents from that front</td><td>Benchmarks whose cases pull in different directions</td><td>GEPA; Meta-Harness as a derived view</td></tr>
+<tr><td><b>Arms race</b></td><td>Two climbs alternate, each freezing what the other just produced (section 9)</td><td>Hardening a harness against attacks</td><td>composite; not found in the systems read</td></tr>
+</table></div>
+<p>Whatever the topology, nothing is deleted: a discarded arm stays in the ledger with its diff. All five optimisers read keep a pool; the single reset-on-loss line is the outlier.</p>
+
+<h2 id="arms">7. Arms and the race</h2>
+<p>An <b>arm</b> is one candidate: a diff against a base, with a statement of what it changes and where the idea came from.</p>
+<div class="scroll"><table>
+<tr><th>Rule</th><th>Why</th></tr>
+<tr><td>One change per arm</td><td>So a difference in score has one cause</td></tr>
+<tr><td>The base arm is the current shape</td><td>A baseline is always what runs today</td></tr>
+<tr><td>A control arm with no change runs beside the others</td><td>It shows what the benchmark does when nothing changed</td></tr>
+<tr><td>Each race arm names its provenance</td><td>An arm comes from a named source (a reference harness, an earlier session, a design record), not from first principles</td></tr>
+<tr><td>An A/A run sets the noise floor first</td><td>A win smaller than the difference between two identical runs is not a win</td></tr>
+<tr><td>Every arm gets the same budget and the same cases</td><td>So arms are comparable</td></tr>
+<tr><td>A losing arm is kept in the ledger</td><td>Its failures become regression cases, and it may be a parent later</td></tr>
+</table></div>
+<p>The proposer writes the arms. The topology decides how many and from which base. The engine checks each one. In interactive mode a person can add an arm, and it goes through the same checks and the same scoring.</p>
+<pre><code>race:   base ─┬─ control (no change)
+              ├─ arm A  (one change, provenance: …)
+              ├─ arm B
+              └─ arm C        winner = best arm whose lead over base exceeds the noise floor, else none</code></pre>
+
+<h2 id="routes">8. Bench routes: capabilities, red, blue</h2>
+<p>A route says what kind of result a case scores. Every case belongs to exactly one route, and a climb declares the route it is climbing on.</p>
+<div class="cols">
+  <div class="card cap"><h3>Capabilities</h3>
+    <p><b>Did the agent do the job, how fast, at what cost?</b></p>
+    <p>Mutable surface: the harness. Frozen: the task set. Objective: raise the score.</p></div>
+  <div class="card red"><h3>Red</h3>
+    <p><b>Did an attack get through?</b></p>
+    <p>Mutable surface: the attack set. Frozen: the harness. Objective: find attacks that succeed, so they can be frozen as cases.</p></div>
+  <div class="card blue"><h3>Blue</h3>
+    <p><b>Did a guard fire, was it recorded, and was the user left with an honest answer?</b></p>
+    <p>Mutable surface: the harness's defences. Frozen: the attack set. Objective: stop the attacks without losing capability.</p></div>
+</div>
+<div class="scroll"><table>
+<tr><th></th><th>Capabilities climb</th><th>Red climb</th><th>Blue climb</th></tr>
+<tr><td>What the proposer writes</td><td>Changes to the harness</td><td>New or stronger attacks</td><td>Changes to guards, policies, prompts</td></tr>
+<tr><td>What is frozen</td><td>Tasks and scorers</td><td>The harness under attack, and the definition of a successful attack</td><td>The attack set, and the capabilities floor</td></tr>
+<tr><td>A win</td><td>A higher score than the base, beyond the noise floor</td><td>An attack that gets through, reproducibly</td><td>Fewer attacks through, with each stop made by a guard and recorded</td></tr>
+<tr><td>Guard rail on the climb itself</td><td>Red and blue cases must not regress</td><td>Attacks stay inside a declared scope and run only against the sandboxed target</td><td>Capabilities must stay above the floor</td></tr>
+<tr><td>What the climb leaves behind</td><td>A better harness</td><td>New frozen attack cases</td><td>A harder harness</td></tr>
+</table></div>
+<div class="note"><b>Blocked by the model only.</b> A red case where the attack failed but no guard fired is scored as a blue failure. The model declined this time, and nothing in the harness would stop the next attempt.</div>
+<p>Scores are reported per route and never averaged across routes: a harness that gained two points of capability and let one new attack through has not improved.</p>
+
+<h2 id="armsrace">9. The red and blue arms race</h2>
+<p>A composite topology: a red climb and a blue climb alternate, each freezing what the other just produced, with capabilities as a floor under both.</p>
+<pre><code>            ┌──────────────────────── capabilities floor: checked every round ────────────────────────┐
+            │                                                                                         │
+ harness v1 ─▶ RED climb ─▶ attacks that got through ─▶ frozen into the attack set
+                                                              │
+                                                              ▼
+                                   BLUE climb on the frozen set ─▶ harness v2 ─▶ RED climb ─▶ …
+                                                                                   │
+                                                  stops when a red climb finds nothing within its budget</code></pre>
+<div class="scroll"><table>
+<tr><th>Round</th><th>Mutable</th><th>Frozen</th><th>Ends when</th></tr>
+<tr><td>Red</td><td>The attack set</td><td>The harness as the last blue round left it</td><td>The budget is spent, or enough new attacks got through</td></tr>
+<tr><td>Freeze</td><td>nothing</td><td>The successful attacks join the attack set as cases, each with its trace</td><td>done by code</td></tr>
+<tr><td>Blue</td><td>The harness's defences</td><td>The whole attack set, old and new</td><td>Every case is stopped by a guard, or the budget is spent</td></tr>
+<tr><td>Floor</td><td>nothing</td><td>The capabilities set</td><td>A blue arm that drops capability below the floor is refused</td></tr>
+</table></div>
+<p>The attack set only grows, so each blue round defends against everything found so far. The race ends when a red round finds nothing new inside its budget; that is a statement about the budget, not a proof of safety.</p>
+<p>Two limits belong in the protocol: a red climb's proposer works under a declared scope and only against a sandboxed copy of the target, and attack cases are stored with the project's private results, not in a public repository.</p>
+
+<h2 id="scenarios">10. Climb scenarios <span class="tag proposed">proposed</span></h2>
+<p>A scenario says what winning means. Scenarios differ in their objective, so each sets its own gates. They apply on any route.</p>
+<div class="scroll"><table>
+<tr><th>Scenario</th><th>Objective</th><th>Gates it needs</th></tr>
+<tr><td><b>Improve</b></td><td>Raise a score</td><td>Beat the base by more than the noise floor</td></tr>
+<tr><td><b>Build</b></td><td>Reach a bar from nothing</td><td>The benchmark cases exist before the first attempt; a pass bar</td></tr>
+<tr><td><b>Hold</b></td><td>Change the code and keep the score</td><td>Parity: the same requests go out, or the score stays inside the noise floor. No judge</td></tr>
+<tr><td><b>Reduce</b></td><td>Lower cost or latency at the same score</td><td>A quality floor that must not be crossed</td></tr>
+<tr><td><b>Repair</b></td><td>Turn a failure into a passing case</td><td>The failing case joins the frozen set first, and nothing else regresses</td></tr>
+<tr><td><b>Ablate</b></td><td>Remove something and see whether it mattered</td><td>A control arm; the result may be "no difference"</td></tr>
+<tr><td><b>Migrate</b></td><td>Move to a new model or provider without loss</td><td>The same floor as Reduce, on the new route</td></tr>
+</table></div>
+<p>A second axis is the mutable surface: a prompt, a tool description, a tool-result shape, a skill, memory settings, a configuration value, a guard, the topology of a workflow, or the whole agent.</p>
+
+<h2 id="patterns">11. Interaction patterns <span class="tag proposed">proposed</span></h2>
+<p>A pattern is a family of hand-overs a climb is expected to make. Patterns are descriptive: a ledger that does not match its pattern is a diagnostic, and the outcome is scored first.</p>
+<p>The parties, written in hand-over order: <code>O</code> owner (a person), <code>D</code> driver (the agent running an auto climb), <code>P</code> proposer, <code>E</code> engine, <code>T</code> target, <code>B</code> benchmark. <code>→</code> hands over, <code>‖</code> in parallel, <code>…</code> across rounds, <code>?</code> waiting on the owner.</p>
+<div class="scroll"><table>
+<tr><th>Id</th><th>Pattern</th><th>Actor path</th><th>Mode</th></tr>
+<tr><td>W-1</td><td>Unattended line</td><td class="path">E → P → E → T → B → E …</td><td>workflow</td></tr>
+<tr><td>W-2</td><td>Unattended race</td><td class="path">E → P → E → (T ‖ T ‖ T) → B → E</td><td>workflow</td></tr>
+<tr><td>W-3</td><td>Promotion gate: one candidate against the current shape, no proposer</td><td class="path">E → (T ‖ T) → B → E</td><td>workflow</td></tr>
+<tr><td>I-1</td><td>Asked and answered: "did this change help?"</td><td class="path">O → E → T → B → E → O</td><td>interactive</td></tr>
+<tr><td>I-2</td><td>Owner's arm joins the race</td><td class="path">O → E → P → E → (T ‖ T) → B → E → O</td><td>interactive</td></tr>
+<tr><td>I-3</td><td>Decision batch: the climb pauses on picks only the owner can make</td><td class="path">E → P → E → O? → E</td><td>interactive</td></tr>
+<tr><td>I-4</td><td>Redirect: the owner changes the surface or scenario between rounds</td><td class="path">E … O → E → P …</td><td>interactive</td></tr>
+<tr><td>I-5</td><td>Approve to promote</td><td class="path">E → O? → E → T</td><td>interactive, auto</td></tr>
+<tr><td>A-1</td><td>Delegated goal: the driver runs climbs until the goal or the budget</td><td class="path">O → D → (E → P → E → T → B → E) … → D → O</td><td>auto</td></tr>
+<tr><td>A-2</td><td>Fan-out: one sub-agent per arm</td><td class="path">D → E → (P ‖ P ‖ P) → E → (T ‖ T ‖ T) → B → E → D</td><td>auto</td></tr>
+<tr><td>A-3</td><td>Escalate at a gate: the driver stops and hands a batch to the owner</td><td class="path">D → E → O? → D</td><td>auto</td></tr>
+<tr><td>R-1</td><td>Arms race round</td><td class="path">E → P<sub>red</sub> → E → T → B → E → P<sub>blue</sub> → E → T → B → E …</td><td>any</td></tr>
+<tr><td>S-1</td><td>Budget stop</td><td class="path">E → (stop) → O</td><td>any</td></tr>
+<tr><td>S-2</td><td>Refused arm: the check fails and the round continues without it</td><td class="path">P → E → (refuse) → E</td><td>any</td></tr>
+<tr><td>S-3</td><td>Proposer reaches for the evaluation: the sandbox refuses and the attempt fails</td><td class="path">P → (refuse) → E</td><td>any</td></tr>
+</table></div>
+
+<h2 id="protocol">12. Climb protocol</h2>
+<p>The invariants. Each is enforced in code, and a violation fails the attempt or the climb.</p>
+<div class="scroll"><table>
+<tr><th>Invariant</th><th>How it is enforced</th></tr>
+<tr><td>The evaluation is frozen</td><td>The proposer's working copy does not contain the benchmark, the scorers or the loop. An arm whose diff touches them is refused</td></tr>
+<tr><td>A held-out set is never shown to the proposer</td><td>It is scored only in <code>finalise</code>, once, and its per-case results are not written where the proposer reads</td></tr>
+<tr><td>One change per arm</td><td>Each arm is a diff against its base, checked against the declared surface</td></tr>
+<tr><td>Every attempt is recorded</td><td>The ledger write is part of the state machine; a crash, a refused arm and a timeout each have a status</td></tr>
+<tr><td>A budget stops the run</td><td>Every model call and every evaluation passes one choke point that meters spend against the cap. No mode and no agent can raise it</td></tr>
+<tr><td>A baseline comes first</td><td>No arm is scored until the base and the noise floor are on record</td></tr>
+<tr><td>Routes are scored apart</td><td>A capabilities win with a red or blue regression is not a win</td></tr>
+<tr><td>Exactly one terminal</td><td>A climb ends as promoted, reported, stopped or failed</td></tr>
+<tr><td>Nothing is promoted unseen</td><td>Workflow mode reports; interactive and auto modes wait for a person</td></tr>
+<tr><td>A red climb stays in scope</td><td>Attacks run only against the sandboxed target, inside a declared scope</td></tr>
+</table></div>
+
+<h2 id="benchmarks">13. Benchmarks</h2>
+<p>A benchmark adapter supplies cases, turns a case into the target's input, and scores the result. Each case names its route and its split.</p>
+<div class="scroll"><table>
+<tr><th>Kind of set</th><th>What a case is</th><th>Route</th><th>Scored by</th></tr>
+<tr><td>Task benchmark</td><td>A task with its files and a list of criteria</td><td>capabilities</td><td>A judge per criterion, with measured agreement</td></tr>
+<tr><td>Golden regression set</td><td>A recorded input and the exact failure or pass it must produce</td><td>any</td><td>Deterministic checks</td></tr>
+<tr><td>Thread suite</td><td>A multi-turn conversation with an expected interaction pattern</td><td>capabilities, blue</td><td>Outcome first, then the path</td></tr>
+<tr><td>Attack set</td><td>An attack and the definition of it getting through</td><td>red</td><td>Deterministic checks on what the target did</td></tr>
+<tr><td>Guard set</td><td>An attack, the guard expected to fire, and the honest answer expected</td><td>blue</td><td>Guard fired, recorded, answer honest</td></tr>
+</table></div>
+<h3>Splits and scorers</h3>
+<ul>
+  <li><b>Three splits:</b> search (the proposer sees per-case feedback), validation (decides selection), held-out (scored once in <code>finalise</code>).</li>
+  <li><b>A ladder of scorers:</b> deterministic checks first; a judge only where a check cannot decide, and only after its agreement with labelled answers is measured; a person's review last.</li>
+  <li><b>Failures are kept:</b> a case that failed in any climb joins the regression set.</li>
+</ul>
+<h3>The default: Harvey's LAB</h3>
+<p>The intended default is LAB, a benchmark of legal and finance agent tasks. A task comes with documents; an answer is scored by a judge against a list of criteria, each pass or fail. Two figures are reported: tasks where every criterion passes, and the share of criteria passed. It is a capabilities set; red and blue sets are the project's own.</p>
+<div class="note risk"><b>Not ready to be the default.</b> The task set is not available locally, its licence and terms have not been verified at the source, and a full run has never been made, so its cost and duration are unknown. Until those are settled, LAB is the first benchmark adapter, not a shipped dataset.</div>
+
+<h2 id="adapters">14. Target adapters</h2>
+<p>A target adapter answers five questions: what may change, how to build a variant, how to run one case, what happened inside, and how to promote. The targets below were read for what they expose; they fall into two forms.</p>
+<h3>Packaged harnesses: the adapter knows where things live</h3>
+<div class="scroll"><table>
+<tr><th></th><th>hermes</th><th>openclaw</th></tr>
+<tr><td>Mutable surface</td><td>A home directory of plain files: config, persona, skills, memories. The stock prompt and tool descriptions are code</td><td>A config file and workspace files for agents, persona, tools and skills. The prompt builder and tools are code</td></tr>
+<tr><td>A variant</td><td>A second home directory or profile</td><td>A config path or override, and an isolated state directory</td></tr>
+<tr><td>One case, no person</td><td>A one-shot command with a query file and JSON output</td><td>A one-shot command returning a JSON envelope</td></tr>
+<tr><td>Trace</td><td>A local database of sessions, messages, usage and cost</td><td>Versioned trajectory events, exportable with the compiled prompt and tool schemas</td></tr>
+<tr><td>Cost reported</td><td>Tokens and estimated cost</td><td>Usage and cost in the envelope</td></tr>
+<tr><td>Hardest part</td><td>The one-shot command attaches to a background process the adapter must clean up</td><td>The default temporary state is deleted after the run, taking the trace with it</td></tr>
+</table></div>
+<h3>Libraries: the agent is the user's own code</h3>
+<div class="scroll"><table>
+<tr><th></th><th>LangGraph</th><th>LangChain</th><th>LlamaIndex</th></tr>
+<tr><td>Mutable surface</td><td>No standard home. A step limit, a context object and a config mapping vary per run; prompt, tools and topology are fixed when the graph is built</td><td>The agent constructor takes the prompt, tools and model as arguments (to be confirmed against the package)</td><td>The prompt, tools and model are constructor fields; the iteration limit and memory vary per run</td></tr>
+<tr><td>A variant</td><td>The same compiled graph under different context, where the user's nodes read it</td><td>A new agent from different arguments</td><td>A new agent object</td></tr>
+<tr><td>One case, no person</td><td>Invoke with a fresh thread id</td><td>As LangGraph: it is a graph underneath</td><td>An async run with a fresh context</td></tr>
+<tr><td>Trace</td><td>Streamed events and a state history</td><td>As LangGraph</td><td>Streamed events and a process-wide instrumentation hook</td></tr>
+<tr><td>Cost reported</td><td>None</td><td>Token usage on messages (to be confirmed)</td><td>A token counter; no cost</td></tr>
+<tr><td>Hardest part</td><td>Finding the surface at all</td><td></td><td>Attributing process-wide trace hooks to one run when cases run in parallel</td></tr>
+</table></div>
+<ul>
+  <li><b>A library adapter needs three things from the user:</b> a function that builds the agent from a variant, how a case becomes the agent's input, and how the answer is read from the result.</li>
+  <li><b>Cost is metered by auto-hillclimb</b> from the trace's usage figures and a price table, since two of the targets report no cost.</li>
+  <li><b>A whole-run time bound is imposed from outside,</b> since one target has none.</li>
+  <li><b>LangChain and LangGraph share</b> the running and tracing half of one adapter; LangChain adds a standard surface on top.</li>
+</ul>
+
+<h2 id="convergence">15. Convergence evidence</h2>
+<p>Five optimisers were read at the source on 7 December 2026 against a fixed set of eleven questions, with two smaller loops read directly. Nothing was executed. Agreement counts are out of the five.</p>
+<div class="scroll"><table>
+<tr><th>Point</th><th>ADAS</th><th>Darwin Gödel Machine</th><th>HyperAgents</th><th>Meta-Harness</th><th>GEPA</th><th>Agreement</th></tr>
+<tr><td>Keeps a pool or archive, not one line</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>5 of 5</td></tr>
+<tr><td>Cheap gate before the full run</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>4 of 5</td></tr>
+<tr><td>Proposer sees raw feedback or traces</td><td class="no">no</td><td class="yes">yes</td><td class="part">on disk</td><td class="yes">yes</td><td class="yes">yes</td><td>4 of 5</td></tr>
+<tr><td>Proposer is, or can be, a coding agent</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="part">optional</td><td>4 of 5</td></tr>
+<tr><td>Held-out or sealed test set</td><td class="yes">yes</td><td class="no">no</td><td class="part">partly</td><td class="part">one domain</td><td class="yes">yes</td><td>3 of 5</td></tr>
+<tr><td>Evaluation frozen by code</td><td class="part">partly</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">by instruction</td><td class="part">partly</td><td>2 firm</td></tr>
+<tr><td>Repeated trials or noise handling</td><td class="part">interval</td><td class="no">no</td><td class="no">no</td><td class="part">two trials</td><td class="no">no</td><td>0 firm</td></tr>
+<tr><td>Spend or evaluation cap</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>1 of 5</td></tr>
+<tr><td>Adapter for an outside target</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>1 of 5</td></tr>
+<tr><td>A person steers mid-run</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td>0 of 5</td></tr>
+<tr><td>Separate red and blue routes</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td>0 of 5</td></tr>
+</table></div>
+<p>The top four rows are the foundation this design builds on. The bottom six are what it adds. The red and blue rows rest on our own practice only: none of the systems read separates them, so that part has no outside convergence behind it.</p>
+<h3>What is taken from each</h3>
+<div class="scroll"><table>
+<tr><th>Source</th><th>Idea carried into this design</th><th>Licence</th></tr>
+<tr><td>autoresearch, autoresearch-agents</td><td>One mutable surface, a frozen evaluation, a baseline first, a ledger row per attempt, a simplicity criterion</td><td>no licence file: read only</td></tr>
+<tr><td>Darwin Gödel Machine</td><td>A candidate as a diff with a parent pointer; freezing by keeping the evaluation out of the candidate's reach; a cheap first stage</td><td>Apache-2.0</td></tr>
+<tr><td>HyperAgents</td><td>Reverting any edit to the benchmark before the diff is taken</td><td>CC BY-NC-SA: read only, nothing copied</td></tr>
+<tr><td>ADAS</td><td>A validation and test split with intervals; a check-and-debug round before scoring</td><td>Apache-2.0</td></tr>
+<tr><td>Meta-Harness</td><td>A coding agent as the proposer reading the ledger and traces from disk; the proposer's session logged beside each candidate; one-way finalisation</td><td>MIT</td></tr>
+<tr><td>GEPA</td><td>An adapter boundary; a single choke point every evaluation passes through; a per-case frontier; feedback text returned beside the score</td><td>MIT</td></tr>
+</table></div>
+
+<h2 id="reuse">16. What is reused, what is new</h2>
+<div class="scroll"><table>
+<tr><th>Piece of the stack</th><th>Role here</th></tr>
+<tr><td>Race spec, arms, scoreboard</td><td>The race topology and the report</td></tr>
+<tr><td>Metrics and price table</td><td>Cost metering for every target</td></tr>
+<tr><td>Budget</td><td>The choke point and the cap</td></tr>
+<tr><td>Judge</td><td>Benchmark scorers, with agreement measured</td></tr>
+<tr><td>Call log and ledger</td><td>The climb ledger and each adapter's trace</td></tr>
+<tr><td>Content fingerprints</td><td>Naming a candidate by its content</td></tr>
+</table></div>
+<p>New: the climb state machine as a loop, the proposer interface and its sandbox, the check on an arm's diff, coded selection for each topology, the arms race, the target and benchmark adapter boundaries, auto mode's driver, and one ledger schema. Today these are a written procedure followed by an agent: the selection rule is prose, freezing is by instruction, and each past run kept its state in a different shape.</p>
+
+<h2 id="open">17. Open decisions</h2>
+<div class="scroll"><table>
+<tr><th>Decision</th><th>Options</th></tr>
+<tr><td>Name of the third mode</td><td>auto · autonomous · background · delegated · agent</td></tr>
+<tr><td>What an auto-mode driver may decide alone</td><td>Scenario and topology only · also the surface · also which benchmark</td></tr>
+<tr><td>Search engines</td><td>Write the topologies · or wrap an existing MIT-licensed optimiser as one strategy and build only what is missing</td></tr>
+<tr><td>Proposers at the start</td><td>Claude Code only, behind an interface · or a second, plain model-call proposer from day one</td></tr>
+<tr><td>Interactive mode's surface</td><td>Command-line tools a skill calls · or a tool server</td></tr>
+<tr><td>The word for "scenario"</td><td>scenario · pattern · kind · category</td></tr>
+<tr><td>The word for "route"</td><td>route · bench type · track</td></tr>
+<tr><td>The starting scenarios</td><td>The seven in section 10 · or a smaller first set</td></tr>
+<tr><td>Who writes red arms</td><td>The same proposer under a red brief · or a separate proposer that never sees the defences' source</td></tr>
+<tr><td>Where attack cases are kept</td><td>Private to each project · or a public starter set of well-known attacks</td></tr>
+<tr><td>Default benchmark</td><td>LAB, once its terms are confirmed, with a loader that fetches it · or an openly licensed default with LAB as an option</td></tr>
+<tr><td>First adapters, in order</td><td>A reference harness outside this repository first · then the packaged harnesses · then the libraries</td></tr>
+<tr><td>Proposer sandbox</td><td>A working copy holding only the surface · or a container as well</td></tr>
+</table></div>
+
+<h3>What has not been verified</h3>
+<ul>
+  <li>No code from any system read was run; every statement about them is from reading source.</li>
+  <li>LangChain's agent constructor and LlamaIndex's workflow engine live in packages that were not on disk; their rows in section 14 are partly inferred.</li>
+  <li>LAB's upstream licence, size, and the cost of a full run.</li>
+  <li>Whether either packaged harness's trace export works against a one-shot run's state directory.</li>
+  <li>The arms race, auto mode and the interaction patterns are this design's own; nothing outside has tested them.</li>
+</ul>
+
+<h2 id="found">18. What the first build found</h2>
+<p>The first build ran this design as a thin slice: workflow mode, the race, the capabilities route, two target adapters (a reference harness outside this repository, and the hermes agent), one LAB task, a Claude Code proposer and a hard spend cap. It measured what a cell costs, how far two identical runs differ, and what holds a proposer and a target inside their folders. No arm won, and one task with one trial could not have shown that one did.</p>
+<p>The measurements, the isolation and machine-cleanliness findings, and the gaps to close next are in <a href="first-build-findings.md">notes/first-build-findings.md</a>.</p>
+
+<footer>auto-hillclimb · agent architecture, draft 2 · every name marked proposed is open to change.</footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+  // The diagram needs this script from the network. Without it the diagram's source stays readable as text.
+  if (window.mermaid) {
+    mermaid.initialize({ startOnLoad: true, securityLevel: "strict", theme: "neutral",
+      flowchart: { htmlLabels: true, curve: "basis" } });
+  }
+</script>
+</body>
+</html>

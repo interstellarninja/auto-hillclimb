@@ -1,0 +1,63 @@
+# NOT RUN. An example for the owner to run live: hermes in mode interactive, each case a
+# conversation with the golden user (cases.yaml): it answers hermes's clarify questions and
+# follows up after a turn. Live inference: this spends real money, under the caps below.
+#
+# Before it, run the fake-key probe (no spend): it runs the real hermes driver in interactive
+# mode with a key that cannot work, and checks nothing is left behind.
+#   uv run python examples/interactive_mode_hermes/probe_fake_key.py
+#
+# For an AI user instead of the golden one, declare `user: agent` with
+# `user_options: {provider: anthropic, model: claude-haiku-5-5}` and give each case a
+# `persona` (see examples/interactive_mode/persona_cases.yaml); its calls are charged to each
+# cell and counted against the cap.
+#
+# Cells: 3 search cases x (base, its repeat, the control, one arm) = 12, and 2 held-out cases
+# x (base, winner) = 4: 16 cells at the 0.20 estimate is 3.20, with the proposer's 0.50 is
+# 3.70, under the 4.00 cap.
+#
+#   see src/auto_hillclimb/adapters/targets/hermes/CLAUDE.md for the one-time install
+#   export ANTHROPIC_API_KEY=...            (the agent only; never written anywhere)
+#   uv run auto-hillclimb run examples/interactive_mode_hermes/climb.yaml --max-cells 1
+#   uv run auto-hillclimb report runs/interactive-mode-hermes
+id: interactive-mode-hermes
+target: hermes
+benchmark: thread_suite
+proposer: claude_code
+mode: interactive
+user: golden
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_epoch: 1
+min_effect: 0.02
+verifier: code_check
+
+surface:
+  kind: hermes_home
+  root: home
+  include: [SOUL.md, config.yaml]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 4.00
+  max_epochs: 1
+  case_timeout_s: 600
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.20
+  cell_ceiling_usd: 0.40
+  proposer_estimate_usd: 0.50
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.30
+  sandbox: auto
+
+benchmark_options:
+  path: cases.yaml
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 0.50
+  timeout_s: 900

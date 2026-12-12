@@ -1,9 +1,9 @@
 """Terminal-Bench 2 as a `BenchmarkAdapter`: each task in its own container, marked by its own
 tests.
 
-    cases(split)   one case per declared task; ``search`` tasks are the engine's full stage,
-                   ``held_out`` tasks its held-out set, and there is no cheap stage unless the
-                   benchmark is set up with one: then the search tasks are the cheap stage
+    cases(split)   one case per declared task; ``search`` tasks are the engine's full run,
+                   ``held_out`` tasks its held-out set, and there is no spike run unless the
+                   benchmark is set up with one: then the search tasks are the spike run
                    too, so an arm's first trial of each is run before its other trials
     stage          the task's image built if it is not there, a container started from it
                    with the task's limits, and the task's instruction as the prompt. The
@@ -34,7 +34,9 @@ from auto_hillclimb.adapters.benchmarks.terminal_bench import runner
 from auto_hillclimb.adapters.benchmarks.terminal_bench.fetch import load_record
 from auto_hillclimb.adapters.benchmarks.terminal_bench.task import (
     INSTRUCTION_FILE,
+    SOLVE_SCRIPT,
     TASK_FILE,
+    TEST_SCRIPT,
     TerminalBenchTask,
     load_task,
 )
@@ -48,6 +50,7 @@ from auto_hillclimb.adapters.common.docker import (
 )
 from auto_hillclimb.adapters.common.trace import REDACTED, environment_secrets
 from auto_hillclimb.core.errors import BenchmarkError
+from auto_hillclimb.core.leaks import MIN_MARKER_CHARS, LeakMarkers
 from auto_hillclimb.core.reward import TASK_CRITERION
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
@@ -109,7 +112,7 @@ class TerminalBenchBenchmark:
         docker: Docker | None = None,
         max_memory_mb: int = 4096,
         owner: int | None = None,
-        cheap_stage: bool = False,
+        spike_stage: bool = False,
     ) -> None:
         """
         Args:
@@ -120,7 +123,7 @@ class TerminalBenchBenchmark:
                 target's agent needs to be there (its runtime).
             max_memory_mb: A task that asks for more memory than this is refused.
             owner: The process containers are labelled as belonging to; None is this one.
-            cheap_stage: The search tasks are the engine's cheap stage as well as its full
+            spike_stage: The search tasks are the engine's spike run as well as its full
                 stage: one trial of each comes first, and the engine's gate reads it.
         """
         if not tasks:
@@ -135,9 +138,24 @@ class TerminalBenchBenchmark:
         self._docker = docker or Docker()
         self._max_memory_mb = max_memory_mb
         self._owner = os.getpid() if owner is None else owner
-        self._cheap_stage = cheap_stage
+        self._spike_stage = spike_stage
         self._live: dict[str, _Live] = {}
         self._swept = False
+
+    def leak_markers(self) -> LeakMarkers:
+        """A task's tests and its reference solution: their paths, and each reference
+        solution's whole text. Neither may reach a proposer."""
+        solutions: list[str] = []
+        for task_id in self._tasks:
+            script = self.task(task_id).solution_dir / SOLVE_SCRIPT
+            if script.is_file():
+                text = script.read_text("utf-8", errors="replace").strip()
+                if len(text) >= MIN_MARKER_CHARS:
+                    solutions.append(text)
+        return LeakMarkers(
+            strings=tuple(dict.fromkeys(solutions)),
+            globs=(f"solution/{SOLVE_SCRIPT}", f"tests/{TEST_SCRIPT}"),
+        )
 
     def split_of(self, task_id: str) -> TerminalBenchSplit:
         return "held_out" if task_id in self._held_out else "search"
@@ -148,7 +166,7 @@ class TerminalBenchBenchmark:
         return load_task(self._root, task_id)
 
     def cases(self, split: Split) -> tuple[Case, ...]:
-        if split == "cheap" and not self._cheap_stage:
+        if split == "spike" and not self._spike_stage:
             return ()
         wanted: TerminalBenchSplit = "held_out" if split == "held_out" else "search"
         cases: list[Case] = []
@@ -248,7 +266,7 @@ class TerminalBenchBenchmark:
             case_id=case.id,
             prompt=task.instruction,
             workdir=str(workdir),
-            environment=Environment(
+            container=Environment(
                 container=container,
                 workdir=where or "/",
                 agent_timeout_s=task.agent_timeout_s,

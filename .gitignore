@@ -10,3 +10,6 @@ build/
 *.egg-info/
 .DS_Store
 .env
+# Claude Code: only the project skills are tracked.
+.claude/*
+!.claude/skills/

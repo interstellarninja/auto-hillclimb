@@ -18,7 +18,7 @@ loop's or the target's, an inconclusive cell the judge's. A climb whose reward i
 criteria (`criterion_pass_rate`) should declare a lower `fail_below`, or every cell is a
 failure.
 
-**Arms are counted, not cells.** The base's repeat counts as the base. A round's control
+**Arms are counted, not cells.** The base's repeat counts as the base. An epoch's control
 repeats an arm already counted, so it adds cells and no arm. A carry-over arm (`<id>@<label>`)
 is never routed.
 
@@ -75,7 +75,7 @@ metered by the spend gate today.
 ## Queues and rollouts
 
 - `queues/<route>.jsonl` (`context`, `case_defect`, `train`): one `QueueEntry` per routed
-  case, with the round and stage. A case already queued for the same round and stage is not
+  case, with the epoch and stage. A case already queued for the same epoch and stage is not
   queued again. Nothing acts on a queue: quarantine and retraining are a person's calls.
 - `queues/train-rollouts.jsonl`: every scored cell of a `train` case, as a plain JSON line a
   training environment can load:
@@ -108,8 +108,10 @@ slice of it; a list value puts the case in one slice per member. Slices change w
 proposer reads, not how arms are selected.
 
 `failure_routing.slots_from: slices` aims the proposer's slots: `feedback/slots.md` gives slot
-`a1` the largest slice, `a2` the next, and so on (`core.routing.render_slot_aims`). The
-comparison stays a race: every arm runs every case.
+`a1` the largest slice, `a2` the next, and so on (`core.routing.render_slot_aims`).
+`slots_from: procedure_domain` aims them at one side of the harness instead: `a1` at how the
+agent works, `a2` at what it knows, in turn (`core.routing.render_procedure_domain`). Either
+way the comparison stays a race: every arm runs every case.
 
 ## Levers
 
@@ -119,6 +121,6 @@ when one matches, replaces the criterion-keyed ones ([action space](action-space
 
 ## Replaying a routing
 
-`auto-hillclimb route <run_dir>` routes a recorded climb with the deterministic signals, as
-it would have been routed before each round's proposer call and at the end, with no
+`auto-hillclimb triage <run_dir>` routes a recorded climb with the deterministic signals, as
+it would have been routed before each epoch's proposer call and at the end, with no
 inference. A climb that declared no routing is read with the defaults.

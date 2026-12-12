@@ -117,6 +117,63 @@ def write_docx(
     return path
 
 
+_SHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+_REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def write_xlsx(path: Path, sheets: Sequence[tuple[str, Sequence[Sequence[str | float]]]]) -> Path:
+    """A minimal Excel package: each sheet's rows, text as shared strings in the first sheet
+    and as inline strings after it, numbers as values; sheets listed in reverse part order
+    so the workbook's order, not the part names', is what a reader must follow."""
+    shared: list[str] = []
+    parts: dict[str, str] = {}
+    entries: list[str] = []
+    rels: list[str] = []
+    for index, (name, rows) in enumerate(sheets):
+        cells_xml = ""
+        for r, row in enumerate(rows, start=1):
+            cells = ""
+            for c, value in enumerate(row):
+                ref = f"{chr(ord('A') + c)}{r}"
+                if isinstance(value, float | int):
+                    cells += f'<c r="{ref}"><v>{value}</v></c>'
+                elif index == 0:
+                    shared.append(value)
+                    cells += f'<c r="{ref}" t="s"><v>{len(shared) - 1}</v></c>'
+                else:
+                    cells += f'<c r="{ref}" t="inlineStr"><is><t>{value}</t></is></c>'
+            cells_xml += f'<row r="{r}">{cells}</row>'
+        part = f"sheet{len(sheets) - index}.xml"
+        parts[f"xl/worksheets/{part}"] = (
+            f'<worksheet xmlns="{_SHEET_NS}"><sheetData>{cells_xml}</sheetData></worksheet>'
+        )
+        entries.append(
+            f'<sheet xmlns:r="{_REL_NS}" name="{name}" sheetId="{index + 1}" '
+            f'r:id="rId{index + 1}"/>'
+        )
+        rels.append(f'<Relationship Id="rId{index + 1}" Target="worksheets/{part}" Type="w"/>')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as package:
+        package.writestr(
+            "xl/workbook.xml",
+            f'<workbook xmlns="{_SHEET_NS}"><sheets>{"".join(entries)}</sheets></workbook>',
+        )
+        package.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f"{''.join(rels)}</Relationships>",
+        )
+        package.writestr(
+            "xl/sharedStrings.xml",
+            f'<sst xmlns="{_SHEET_NS}">'
+            + "".join(f"<si><t>{t}</t></si>" for t in shared)
+            + "</sst>",
+        )
+        for name, text in parts.items():
+            package.writestr(name, text)
+    return path
+
+
 def make_task(root: Path, task_id: str = TASK_ID, **changes: object) -> Path:
     """Write one task under ``root/tasks`` in the ``v1.4.0`` layout; returns its folder."""
     folder = root / "tasks" / task_id

@@ -16,6 +16,12 @@ binary, tracked changes shown and margin comments appended, ``.xlsx`` with panda
 with markitdown and ``.pdf`` with pdfplumber. This reader shows a ``.docx`` with every tracked
 change accepted and no comments, and does not read the other three. `READER_ID` is part of the
 scorer hash, so a climb cannot change readers mid-run.
+
+The same module makes the readable copies a declaration may ask for (``readable_copies``):
+`copy_text` turns a task's own ``.docx`` or ``.xlsx`` document into text at stage time, for
+an agent whose tools cannot open the container. It is never used to grade: the grader reads
+no ``.xlsx``, and `READER_ID` does not cover `xlsx_text`. `COPIES_ID` names what a copy holds
+in the benchmark's content hash.
 """
 
 from __future__ import annotations
@@ -26,14 +32,27 @@ from typing import Final, Protocol
 from xml.etree import ElementTree
 
 __all__ = [
+    "COPIES_ID",
+    "COPY_SUFFIXES",
     "MAX_TEXT_CHARS",
     "READER_ID",
     "UNREADABLE_PREFIX",
     "OutputReader",
     "PackageReader",
+    "copy_text",
+    "docx_text",
     "looks_unreadable",
     "unreadable",
+    "xlsx_text",
 ]
+
+#: Names what a readable copy holds, in the content hash of a benchmark that makes them.
+#: Change it whenever the text `copy_text` yields changes.
+COPIES_ID: Final = "readable-copies-1"
+
+#: The document types a readable copy is made of: containers an agent's plain file reader
+#: shows as binary. A text document (``.eml``, ``.md``, ``.csv`` …) is readable as it is.
+COPY_SUFFIXES: Final = frozenset({".docx", ".xlsx"})
 
 #: Names this reader in the scorer hash. Change it whenever the text a file yields changes.
 READER_ID: Final = "package-reader-1"
@@ -131,6 +150,106 @@ def docx_text(path: Path) -> str:
         elif child.tag == f"{_W}tbl":
             blocks.append(_table(child))
     return "\n\n".join(block for block in blocks if block)
+
+
+_S: Final = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_R: Final = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_PR: Final = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+
+
+def _strings(node: ElementTree.Element | None) -> str:
+    """The text of a shared or inline string: its runs, with phonetic hints left out."""
+    if node is None:
+        return ""
+    return "".join(t.text or "" for t in node.iter(f"{_S}t"))
+
+
+def _column(reference: str) -> int:
+    """``C7`` gives 2: the zero-based column of a cell reference."""
+    number = 0
+    for char in reference:
+        if not char.isalpha():
+            break
+        number = number * 26 + ord(char.upper()) - ord("A") + 1
+    return number - 1
+
+
+def _cell(cell: ElementTree.Element, shared: list[str]) -> str:
+    kind = cell.get("t", "n")
+    if kind == "inlineStr":
+        return _strings(cell.find(f"{_S}is")).strip()
+    value = cell.findtext(f"{_S}v") or ""
+    if kind == "s" and value.isdigit() and int(value) < len(shared):
+        return shared[int(value)].strip()
+    if kind == "b":
+        return "TRUE" if value == "1" else "FALSE"
+    return value.strip()
+
+
+def _sheet_rows(root: ElementTree.Element, shared: list[str]) -> list[list[str]]:
+    rows: list[list[str]] = []
+    for row in root.iter(f"{_S}row"):
+        cells: dict[int, str] = {}
+        for index, cell in enumerate(row.findall(f"{_S}c")):
+            reference = cell.get("r")
+            cells[_column(reference) if reference else index] = _cell(cell, shared)
+        if any(cells.values()):
+            width = max(cells) + 1
+            rows.append([cells.get(i, "") for i in range(width)])
+    return rows
+
+
+def xlsx_text(path: Path) -> str:
+    """Every sheet of a ``.xlsx``, in workbook order, as a heading and a pipe table. A cell
+    shows its stored value: a formula's last computed result, a number unformatted. Raises
+    on a file that is not one."""
+    with zipfile.ZipFile(path) as package:
+        names = set(package.namelist())
+        shared = (
+            [
+                _strings(item)
+                for item in ElementTree.fromstring(package.read("xl/sharedStrings.xml")).findall(
+                    f"{_S}si"
+                )
+            ]
+            if "xl/sharedStrings.xml" in names
+            else []
+        )
+        targets = {
+            rel.get("Id"): rel.get("Target", "")
+            for rel in ElementTree.fromstring(package.read("xl/_rels/workbook.xml.rels")).iter(
+                f"{_PR}Relationship"
+            )
+        }
+        workbook = ElementTree.fromstring(package.read("xl/workbook.xml"))
+        blocks: list[str] = []
+        for sheet in workbook.iter(f"{_S}sheet"):
+            target = targets.get(sheet.get(f"{_R}id"), "")
+            part = target.lstrip("/") if target.startswith("/") else f"xl/{target}"
+            if part not in names:
+                continue
+            rows = _sheet_rows(ElementTree.fromstring(package.read(part)), shared)
+            lines = [f"## {sheet.get('name', part)}"]
+            if rows:
+                width = max(len(row) for row in rows)
+                for number, row in enumerate(rows):
+                    padded = [cell.replace("|", "\\|") for cell in row] + [""] * (width - len(row))
+                    lines.append("| " + " | ".join(padded) + " |")
+                    if number == 0:
+                        lines.append("|" + " --- |" * width)
+            blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
+
+
+def copy_text(path: Path) -> str:
+    """The text of a ``.docx`` or ``.xlsx`` document, for its readable copy. Raises on a file
+    that cannot be read as one, or of another type (`COPY_SUFFIXES`)."""
+    suffix = path.suffix.lower()
+    if suffix == ".docx":
+        return docx_text(path)
+    if suffix == ".xlsx":
+        return xlsx_text(path)
+    raise ValueError(f"no readable copy is made of {suffix} files")
 
 
 class PackageReader:

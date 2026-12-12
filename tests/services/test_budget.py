@@ -8,7 +8,7 @@ from auto_hillclimb.services.budget import BudgetGuard
 A1: CellKey = ("arm", "c1", 0)
 A2: CellKey = ("arm", "c2", 0)
 B1: CellKey = ("other", "c1", 0)
-PROPOSE: CellKey = (PROPOSER_KEY, "round-1", 0)
+PROPOSE: CellKey = (PROPOSER_KEY, "epoch-1", 0)
 
 
 def guard(cap: float = 1.0, proposer: float = 0.0) -> BudgetGuard:
@@ -35,7 +35,7 @@ class TestBudgetGuardRate:
         budget.restore(A1, 0.1)
         assert budget.rate(PROPOSE) == 0.5
         budget.restore(PROPOSE, 0.7)
-        assert (budget.rate((PROPOSER_KEY, "round-2", 0)), budget.rate(A2)) == (0.7, 0.1)
+        assert (budget.rate((PROPOSER_KEY, "epoch-2", 0)), budget.rate(A2)) == (0.7, 0.1)
 
 
 class TestBudgetGuardReserve:
@@ -103,13 +103,13 @@ BASE: CellKey = ("base", "c1", 0)
 REPEAT: CellKey = ("base-repeat", "c1", 0)
 
 
-def phased(cap: float = 10.0, baseline: float = 0.5, rounds: float = 0.6) -> BudgetGuard:
+def phased(cap: float = 10.0, baseline: float = 0.5, epochs: float = 0.6) -> BudgetGuard:
     return BudgetGuard(
         cap_usd=cap,
         cell_estimate_usd=0.25,
         proposer_estimate_usd=0.2,
         baseline_cap_usd=baseline,
-        rounds_cap_usd=rounds,
+        epochs_cap_usd=epochs,
     )
 
 
@@ -122,7 +122,7 @@ class TestBudgetGuardPhaseCaps:
         assert [r is not None for r in held] == [True, True]
         assert budget.reserve(("base", "c2", 0)) is None
 
-    def test_given_a_full_baseline_phase_when_a_round_cell_is_asked_then_it_is_still_served(
+    def test_given_a_full_baseline_phase_when_a_epoch_cell_is_asked_then_it_is_still_served(
         self,
     ) -> None:
         budget = phased()
@@ -130,13 +130,13 @@ class TestBudgetGuardPhaseCaps:
         assert budget.reserve(BASE) is None
         assert budget.reserve(A1) == Reservation(key=A1, amount=0.5)
 
-    def test_given_a_rounds_cap_when_the_proposer_and_arms_fill_it_then_the_next_is_refused(
+    def test_given_a_epochs_cap_when_the_proposer_and_arms_fill_it_then_the_next_is_refused(
         self,
     ) -> None:
         budget = phased()
         budget.restore(PROPOSE, 0.2)
         budget.restore(A1, 0.2)
-        assert (budget.phase_spent_usd("rounds"), budget.phase_spent_usd("baseline")) == (0.4, 0.0)
+        assert (budget.phase_spent_usd("epochs"), budget.phase_spent_usd("baseline")) == (0.4, 0.0)
         assert budget.reserve(A2) == Reservation(key=A2, amount=0.2)
         assert budget.reserve(B1) is None
         assert budget.reserve(BASE) == Reservation(key=BASE, amount=0.2)

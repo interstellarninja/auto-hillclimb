@@ -2,7 +2,7 @@
 # hermes agent on the two search tasks with no budget in play, each run to its end and judged
 # in full. The report's columns say how many model calls each run took and at which call the
 # deliverable was first written. Two scored cells: the proposer is the scripted one with an
-# empty script, so the round proposes nothing.
+# empty script, so the epoch proposes nothing.
 #
 # The two tasks have the smallest sets of source documents in the declared subset and ask for
 # one focused piece of work each (a covenant recalculation, a review of one certificate).
@@ -14,7 +14,7 @@ target: hermes
 benchmark: lab
 proposer: fake
 reward_id: criterion_pass_rate
-arms_per_round: 1
+arms_per_epoch: 1
 noise_reading: none
 control: false
 
@@ -25,7 +25,7 @@ surface:
 
 budget:
   cap_usd: 1.50
-  max_rounds: 1
+  max_epochs: 1
   case_timeout_s: 1500
   trials: 1
   concurrency: 1

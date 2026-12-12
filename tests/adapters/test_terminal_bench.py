@@ -40,6 +40,7 @@ from auto_hillclimb.core.types import (
     RunOutcome,
 )
 from auto_hillclimb.services.metering import PriceTableMeter
+from tests.contracts.benchmark import BenchmarkContract, BenchmarkKit
 from tests.support import make_climb
 from tests.terminal_bench_support import COMMIT, FakeDocker, make_checkout, make_task
 
@@ -276,11 +277,11 @@ class TestFetch:
 
 
 class TestCases:
-    def test_given_a_cheap_stage_when_cases_are_listed_then_the_search_tasks_are_in_it_too(
+    def test_given_a_spike_stage_when_cases_are_listed_then_the_search_tasks_are_in_it_too(
         self, root: Path
     ) -> None:
-        benchmark = bench(root, FakeDocker(), cheap_stage=True)
-        assert [(c.id, c.split) for c in benchmark.cases("cheap")] == [("t1", "cheap")]
+        benchmark = bench(root, FakeDocker(), spike_stage=True)
+        assert [(c.id, c.split) for c in benchmark.cases("spike")] == [("t1", "spike")]
         assert [(c.id, c.split) for c in benchmark.cases("full")] == [("t1", "full")]
         assert [(c.id, c.split) for c in benchmark.cases("held_out")] == [("t2", "held_out")]
 
@@ -288,7 +289,7 @@ class TestCases:
         self, root: Path
     ) -> None:
         benchmark = bench(root, FakeDocker())
-        assert benchmark.cases("cheap") == ()
+        assert benchmark.cases("spike") == ()
         assert [(c.id, c.split) for c in benchmark.cases("full")] == [("t1", "full")]
         assert benchmark.cases("held_out") == (
             Case(
@@ -327,7 +328,7 @@ class TestStage:
             case_id="t1",
             prompt="Make the file /app/done.txt for t1.\n",
             workdir=str(tmp_path / "cell"),
-            environment=Environment(container=container, workdir="/app", agent_timeout_s=900.0),
+            container=Environment(container=container, workdir="/app", agent_timeout_s=900.0),
         )
         assert docker.swept == 1
 
@@ -471,11 +472,11 @@ class TestScore:
     ) -> None:
         docker = FakeDocker(image=True)
         benchmark, staged, _ = await self._scored(root, tmp_path / "cell", docker)
-        assert staged.environment is not None
+        assert staged.container is not None
         benchmark.release(staged)
         benchmark.release(staged)
         removals = [command for command in docker.calls if command[1] == "rm"]
-        assert removals == [["docker", "rm", "--force", "--volumes", staged.environment.container]]
+        assert removals == [["docker", "rm", "--force", "--volumes", staged.container.container]]
 
     async def test_given_a_case_that_was_never_staged_when_scored_then_it_is_an_error(
         self, root: Path, tmp_path: Path
@@ -589,3 +590,19 @@ class TestFactory:
     ) -> None:
         with pytest.raises(ClimbRefused, match=reason):
             create(self._climb(tmp_path, options), PriceTableMeter())  # type: ignore[arg-type]
+
+
+class TestTerminalBenchContract(BenchmarkContract):
+    @pytest.fixture
+    def kit(self, root: Path, tmp_path: Path) -> BenchmarkKit:
+        docker = FakeDocker()
+
+        def alike(staged: CaseInput) -> CaseInput:
+            # Each staging starts a container of its own.
+            assert staged.container is not None
+            fresh = staged.container.model_copy(update={"container": ""})
+            return staged.model_copy(update={"workdir": "", "container": fresh})
+
+        return BenchmarkKit(
+            make=lambda: bench(root, docker), workdirs=tmp_path / "cells", alike=alike
+        )

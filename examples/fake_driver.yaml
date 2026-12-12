@@ -1,0 +1,18 @@
+# The scripted driver for fake_goal.yaml: its n-th answer is the n-th step.
+name: steady-driver
+steps:
+  - {kind: climb, template: prompt, overrides: {max_epochs: 1}}
+  - kind: climb
+    template: prompt
+    source_climb: fake-goal-c1          # a ratchet step: c1's winner is c2's base
+    overrides:
+      max_epochs: 1
+      arms_per_epoch: 2
+      proposer_options:
+        epochs:
+          - - append: {prompt.txt: "Show your steps."}
+              manifest: {changes: "Ask for worked steps", provenance: "scripted driver"}
+            - append: {prompt.txt: "Be concise."}
+              manifest: {changes: "Ask for brevity", provenance: "scripted driver"}
+  - {kind: hold, hold: release, subject: fake-goal-c2}
+  - {kind: stop, reason: "the incumbent was confirmed and a person answered the release"}

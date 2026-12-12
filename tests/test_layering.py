@@ -22,11 +22,13 @@ ALLOWED: dict[str, frozenset[str]] = {
     "strategies": frozenset({"core"}),
     "services": frozenset({"core"}),
     "adapters": frozenset({"core"}),
-    "modes": LOWER,
-    "api": LOWER | {"adapters", "modes"},
+    "steering": LOWER,
+    "api": LOWER | {"adapters", "steering"},
 }
 
-ADAPTER_GROUPS = frozenset({"targets", "benchmarks", "proposers", "classifiers"})
+ADAPTER_GROUPS = frozenset(
+    {"targets", "benchmarks", "proposers", "classifiers", "owners", "drivers", "users"}
+)
 #: What any adapter may import, and which imports no adapter itself.
 ADAPTER_COMMON = "common"
 COMPOSITION_ROOT = ROOT / "api" / "compose.py"
@@ -134,13 +136,13 @@ class TestLayeringRule:
         assert missing == []
 
     def test_given_core_when_it_imports_any_layer_then_it_is_a_violation(self) -> None:
-        for layer in ("engine", "strategies", "services", "adapters", "modes", "api"):
+        for layer in ("engine", "strategies", "services", "adapters", "steering", "api"):
             assert _violation(f"{PKG}.core.types", f"{PKG}.{layer}.x") == (
                 f"core may not import {layer}"
             )
 
     def test_given_a_lower_layer_when_it_imports_core_then_it_is_allowed(self) -> None:
-        for layer in ("engine", "strategies", "services", "adapters", "modes", "api"):
+        for layer in ("engine", "strategies", "services", "adapters", "steering", "api"):
             assert _violation(f"{PKG}.{layer}.x", f"{PKG}.core.types") is None
 
     def test_given_the_peer_layers_when_one_imports_another_then_it_is_a_violation(self) -> None:
@@ -152,16 +154,18 @@ class TestLayeringRule:
                         f"{source} may not import {target}"
                     )
 
-    def test_given_modes_when_it_imports_then_adapters_and_api_are_refused(self) -> None:
+    def test_given_steering_when_it_imports_then_adapters_and_api_are_refused(self) -> None:
         for layer in ("core", "engine", "strategies", "services"):
-            assert _violation(f"{PKG}.modes.workflow", f"{PKG}.{layer}.x") is None
-        assert _violation(f"{PKG}.modes.workflow", f"{PKG}.adapters.targets.fake") == (
-            "modes may not import adapters"
+            assert _violation(f"{PKG}.steering.workflow", f"{PKG}.{layer}.x") is None
+        assert _violation(f"{PKG}.steering.workflow", f"{PKG}.adapters.targets.fake") == (
+            "steering may not import adapters"
         )
-        assert _violation(f"{PKG}.modes.workflow", f"{PKG}.api.cli") == ("modes may not import api")
+        assert _violation(f"{PKG}.steering.workflow", f"{PKG}.api.cli") == (
+            "steering may not import api"
+        )
 
     def test_given_api_when_it_imports_any_layer_then_it_is_allowed(self) -> None:
-        for layer in ("core", "engine", "strategies", "services", "adapters", "modes"):
+        for layer in ("core", "engine", "strategies", "services", "adapters", "steering"):
             assert _violation(f"{PKG}.api.cli", f"{PKG}.{layer}.x") is None
 
     def test_given_an_adapter_when_it_imports_another_adapter_then_it_is_a_violation(
@@ -210,6 +214,11 @@ class TestLayeringRule:
             if _layer(name) == "adapters" and _adapter(name) != ADAPTER_COMMON
         ]
         assert named == []
+
+    def test_given_the_composition_root_when_its_imports_are_read_then_it_imports_no_steering(
+        self,
+    ) -> None:
+        assert [name for _, name in _imports(COMPOSITION_ROOT) if _layer(name) == "steering"] == []
 
     def test_given_the_composition_root_when_its_text_is_read_then_no_adapter_module_is_in_it(
         self,

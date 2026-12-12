@@ -1,0 +1,15 @@
+{
+ "goal": {
+  "id": "fake-goal",
+  "goal": "Raise the fake benchmark's pass rate, then ask to promote the best prompt.",
+  "budget_usd": 2.5,
+  "max_steps": 6,
+  "driver_estimate_usd": 0.0,
+  "templates": {
+   "prompt": "fake_climb.yaml"
+  }
+ },
+ "templates": {
+  "prompt": "916cd7615205595cb517bbe5723dfa9017a8390a611530a36afdeb265b5272a4"
+ }
+}

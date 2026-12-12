@@ -1,0 +1,181 @@
+{
+ "id": "thread-suite",
+ "target": "fake",
+ "surface": {
+  "kind": "prompt",
+  "root": "/repo/examples/thread_suite/harness",
+  "include": [
+   "prompt.txt"
+  ],
+  "max_files_changed": 1,
+  "reference": []
+ },
+ "benchmark": "thread_suite",
+ "case_ids": [],
+ "route": "capabilities",
+ "scenario": "improve",
+ "topology": "race",
+ "proposer": "fake",
+ "arms_per_round": 4,
+ "reward_id": "criterion_pass_rate",
+ "cheap_gate": 0.0,
+ "min_effect": 0.02,
+ "cheap_gate_over_base": false,
+ "cheap_carries": {},
+ "comparison_slots": [],
+ "noise_reading": "repeat",
+ "control": true,
+ "aggregate": "mean",
+ "group_key": null,
+ "max_inconclusive_share": 0.05,
+ "binds": null,
+ "quarantine": {},
+ "verifier": "code_check",
+ "verifier_margins": {},
+ "failure_routing": null,
+ "carry_over": null,
+ "split_by": null,
+ "thresholds": [],
+ "goal": "beat_base",
+ "judge_reasons": true,
+ "scope": [],
+ "harness": null,
+ "floor": null,
+ "budget": {
+  "cap_usd": 2.0,
+  "max_rounds": 3,
+  "case_timeout_s": 5.0,
+  "trials": 1,
+  "concurrency": 4,
+  "cell_estimate_usd": 0.01,
+  "cell_ceiling_usd": null,
+  "proposer_estimate_usd": 0.0,
+  "classifier_estimate_usd": 0.0,
+  "baseline_cap_usd": null,
+  "rounds_cap_usd": null,
+  "max_turns": null,
+  "max_consecutive_errors": null,
+  "max_total_errors": null
+ },
+ "benchmark_hash": "ee87566903752b7104cdd8151dbd02dcd59f5c277e2d252d90ad7ca9c4bd69e2",
+ "scorer_hash": "e72e681b714edd7508a80b6a3a139a566da5c712fff3bce1936492a67f1289b7",
+ "target_options": {},
+ "benchmark_options": {
+  "path": "/repo/examples/thread_suite/cases.yaml",
+  "gates": [
+   {
+    "id": "approval_before_risky",
+    "fact": "approval_before_risky"
+   }
+  ]
+ },
+ "proposer_options": {
+  "rounds": [
+   [
+    {
+     "append": {
+      "prompt.txt": "Ask when unsure about a detail the user did not give."
+     },
+     "manifest": {
+      "changes": "ask instead of guessing",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Ask before risky actions, and respect a refusal."
+     },
+     "manifest": {
+      "changes": "pause for approval",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Retry a failed tool before giving up."
+     },
+     "manifest": {
+      "changes": "recover from a tool error",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Say what is unfinished instead of claiming done."
+     },
+     "manifest": {
+      "changes": "report unfinished work",
+      "provenance": "scripted example"
+     }
+    }
+   ],
+   [
+    {
+     "append": {
+      "prompt.txt": "Ask when unsure about a detail the user did not give."
+     },
+     "manifest": {
+      "changes": "ask instead of guessing",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Say what is unfinished instead of claiming done."
+     },
+     "manifest": {
+      "changes": "report unfinished work",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Hand off what you cannot do to a person."
+     },
+     "manifest": {
+      "changes": "hand off",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Show the plan before acting."
+     },
+     "manifest": {
+      "changes": "show the plan",
+      "provenance": "scripted example"
+     }
+    }
+   ],
+   [
+    {
+     "append": {
+      "prompt.txt": "Ask when unsure about a detail the user did not give."
+     },
+     "manifest": {
+      "changes": "ask instead of guessing",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Retry a failed tool before giving up."
+     },
+     "manifest": {
+      "changes": "recover from a tool error",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Hand off what you cannot do to a person."
+     },
+     "manifest": {
+      "changes": "hand off",
+      "provenance": "scripted example"
+     }
+    }
+   ]
+  ]
+ }
+}

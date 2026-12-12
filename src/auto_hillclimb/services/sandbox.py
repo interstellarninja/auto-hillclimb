@@ -8,6 +8,8 @@
                                      the judge's reason for each
     <tmp>/feedback/slices.md         read-only: where the misses an arm can fix fall, by case
                                      key, with their levers (`FailureRouting.slice_by`)
+    <tmp>/feedback/priors.md         read-only: what other climbs on the same base kept
+                                     (`Climb.priors`)
     <tmp>/traces/<run>.jsonl         read-only: that run's trace, with long text cut
     <tmp>/reference/...              read-only: the files the surface names as reference
     <tmp>/attempts/<arm>.diff        read-only: the diff of each earlier arm of the climb
@@ -41,7 +43,7 @@ from auto_hillclimb.core.types import (
     arm_fingerprint,
 )
 
-__all__ = ["DirSandbox", "surface_files", "trimmed_trace"]
+__all__ = ["DirSandbox", "diff_files", "surface_files", "trimmed_trace"]
 
 #: The longest text a trimmed trace keeps of any one value, and the most lines of one trace.
 TRACE_TEXT_CHARS = 2_000
@@ -145,7 +147,8 @@ def surface_files(base: Path, surface: Surface) -> dict[str, str]:
     return inside
 
 
-def _diff(before: Mapping[str, str], files: Sequence[FileChange]) -> str:
+def diff_files(before: Mapping[str, str], files: Sequence[FileChange]) -> str:
+    """A unified diff of ``files`` against the text in ``before``, by path."""
     chunks: list[str] = []
     for change in files:
         old = before.get(change.path)
@@ -255,7 +258,7 @@ class DirSandbox:
                     id=ids[slot],
                     parent_id=parent.id,
                     kind="candidate",
-                    diff=_diff(snapshot, changes),
+                    diff=diff_files(snapshot, changes),
                     files=changes,
                     manifest=manifest,
                     symlinks=tuple(symlinks),

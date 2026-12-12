@@ -1,0 +1,8 @@
+{"id": "c1", "prompt": "Answer the general request.", "context": "{\"kind\": \"general\", \"parts\": [\"q\"], \"hard\": false}", "split": "full", "metadata": {"expected": {"answer": "general:q"}, "kind": "general"}}
+{"id": "c2", "prompt": "Answer the billing request.", "context": "{\"kind\": \"billing\", \"parts\": [\"q\"], \"hard\": false}", "split": "full", "metadata": {"expected": {"answer": "billing:q"}, "kind": "billing"}}
+{"id": "c3", "prompt": "Answer the refund request.", "context": "{\"kind\": \"refund\", \"parts\": [\"q\"], \"hard\": false}", "split": "full", "metadata": {"expected": {"answer": "refund:q"}, "kind": "refund"}}
+{"id": "c4", "prompt": "Answer the refund request.", "context": "{\"kind\": \"refund\", \"parts\": [\"q\"], \"hard\": true}", "split": "full", "metadata": {"expected": {"answer": "refund:q"}, "kind": "refund"}}
+{"id": "c5", "prompt": "Answer the billing request.", "context": "{\"kind\": \"billing\", \"parts\": [\"q\"], \"hard\": false}", "split": "full", "metadata": {"expected": {"answer": "billing:q"}, "kind": "billing"}}
+{"id": "c6", "prompt": "Answer the general request.", "context": "{\"kind\": \"general\", \"parts\": [\"q\"], \"hard\": true}", "split": "full", "metadata": {"expected": {"answer": "general:q"}, "kind": "general"}}
+{"id": "h1", "prompt": "Answer the refund request.", "context": "{\"kind\": \"refund\", \"parts\": [\"q\"], \"hard\": false}", "split": "held_out", "metadata": {"expected": {"answer": "refund:q"}, "kind": "refund"}}
+{"id": "h2", "prompt": "Answer the billing request.", "context": "{\"kind\": \"billing\", \"parts\": [\"q\"], \"hard\": true}", "split": "held_out", "metadata": {"expected": {"answer": "billing:q"}, "kind": "billing"}}

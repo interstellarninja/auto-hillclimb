@@ -1,18 +1,19 @@
-"""One benchmark case. Adapted from deepgym envs/environment.py (``Task``)."""
+"""One benchmark case."""
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import ConfigDict, Field, JsonValue
 
+from auto_hillclimb.core.legacy import ReadsOldNames
 from auto_hillclimb.core.types import Route, Split
 
 __all__ = ["Case"]
 
 
-class Case(BaseModel):
+class Case(ReadsOldNames):
     """One case of a benchmark: what the target is asked, on which route, in which split.
 
-    ``split`` is where the case first runs: a ``cheap`` case is also part of the full stage.
+    ``split`` is where the case first runs: a ``spike`` case is also part of the full run.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

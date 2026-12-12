@@ -18,4 +18,5 @@ Failure classifiers: asked, after the deterministic signals of `core/routing.py`
 
 ## Status
 
-Built: the fake. A classifier that calls a model is not built; its calls would have to go through the runner's spend gate first.
+- proved offline: `fake`.
+- planned: a classifier that calls a model; its calls would go through the runner's spend gate first.

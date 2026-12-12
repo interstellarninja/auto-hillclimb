@@ -11,6 +11,15 @@ CALLS = [
     {"input_tokens": 2, "output_tokens": 154, "cache_read_tokens": 5160, "cache_write_tokens": 390},
 ]
 
+#: A Responses API usage: 1,000 prompt tokens of which 600 cached and 100 written, and 300
+#: output tokens of which 120 were reasoning.
+OPENAI_USAGE: dict[str, object] = {
+    "input_tokens": 1_000,
+    "output_tokens": 300,
+    "input_tokens_details": {"cached_tokens": 600, "cache_write_tokens": 100},
+    "output_tokens_details": {"reasoning_tokens": 120},
+}
+
 
 class TestBudgetFacts:
     def test_given_a_budget_record_when_read_then_the_facts_are_the_drivers_own_counts(
@@ -78,3 +87,32 @@ class TestPerCall:
     def test_given_a_call_with_odd_values_when_read_then_they_count_as_nothing(self) -> None:
         odd = {"input_tokens": -5, "output_tokens": True, "cache_read_tokens": "many"}
         assert call_row(MODEL, odd) == UsageRow(model=MODEL)
+
+
+class TestOpenaiCalls:
+    def test_given_an_openai_call_when_read_then_cached_input_is_split_out_of_the_input(
+        self,
+    ) -> None:
+        assert call_row("gpt-6.1-terra", {"openai_usage": OPENAI_USAGE}) == UsageRow(
+            model="gpt-6.1-terra",
+            input_tokens=300,
+            output_tokens=300,
+            cached_input_tokens=600,
+            cache_write_tokens=100,
+        )
+
+    def test_given_openai_calls_and_the_stores_totals_when_read_then_they_agree(self) -> None:
+        stored = (
+            UsageRow(
+                model="gpt-6.1-terra",
+                input_tokens=600,
+                output_tokens=600,
+                cached_input_tokens=1_200,
+                cache_write_tokens=200,
+            ),
+        )
+        calls = [{"openai_usage": OPENAI_USAGE}, {"openai_usage": OPENAI_USAGE}]
+        assert (
+            per_call(calls, stored)
+            == (call_row("gpt-6.1-terra", {"openai_usage": OPENAI_USAGE}),) * 2
+        )

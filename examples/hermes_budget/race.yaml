@@ -5,10 +5,10 @@
 # calibration (`calibrate-haiku.yaml`) before a run.
 #
 #   base    today: one more call with no tools, asking for a summary
-#   r1-a1   a notice at half the budget that says to start saving the work product now
-#   r1-a2   one last round with only the file-writing tools, then a final message that says
+#   e1-a1   a notice at half the budget that says to start saving the work product now
+#   e1-a2   one last tool round with only the file-writing tools, then a final message that says
 #           what is not finished
-#   r1-a3   both
+#   e1-a3   both
 #
 # The arms are the owner's, written as changes to hermes source by the proposer from
 # `brief.md`. The split: two search tasks here; two held-out tasks, never in this climb, in
@@ -22,18 +22,21 @@
 #       runs the base, calls the proposer, tests each arm against hermes's own tests, and
 #       pauses before any arm is run: read runs/hermes-budget/arms/<arm>/patch.diff
 #   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/race.yaml \
-#       [--refuse r1-a2="why"] [--last-round 1]
-#       a refused arm is sent back in round 2; --last-round 1 ends the climb when none was
+#       [--refuse e1-a2="why"] [--last-epoch 1]
+#       a refused arm is sent back in epoch 2; --last-epoch 1 ends the climb when none was
 id: hermes-budget
 target: hermes
 benchmark: lab
 proposer: claude_code
 reward_id: criterion_pass_rate
-arms_per_round: 3
+arms_per_epoch: 3
 noise_reading: none
 control: false
 # The proposer is shown verdicts, never the judge's reasons.
 judge_reasons: false
+
+# A source arm changes config.yaml (the `config` axis) and hermes source (the `code` axis).
+max_axes_per_arm: 2
 
 surface:
   kind: hermes_home_and_source
@@ -63,7 +66,7 @@ surface:
 
 budget:
   cap_usd: 5.50
-  max_rounds: 2
+  max_epochs: 2
   case_timeout_s: 1500
   trials: 1
   concurrency: 2

@@ -25,6 +25,28 @@ Each model's `target_options` are merged over the climb's own, and a target is b
 label with the merged options, through the same factory, before the climb starts: options
 the target's factory refuses stop the climb before any spend.
 
+A model on the other provider is declared the same way, with its `provider`:
+
+```yaml
+carry_over:
+  models:
+    gpt:
+      target_options: {provider: openai, model: gpt-6.1-terra}
+```
+
+The carry target then hands its agent `OPENAI_API_KEY` alone and prices its calls from the
+GPT rows of the table. A GPT model declared without `provider: openai`, or a model the table
+does not price, is refused before the climb starts.
+
+The declaration owns the model and provider on every bundled process target. openclaw takes
+them on its command line. hermes and pi also name them in the home's own config (`config.yaml`'s
+`model` section, `settings.json`'s `defaultProvider` and `defaultModel`): the home's tree is
+built as it is, and at launch the target writes the declared `model` and `provider` there, so
+the base and the winner run on each carry model, Claude or GPT, from the same trees as at home.
+An arm may not change those keys: it is refused at build, naming the key
+([hermes](../reference/adapters.md#hermes-target), [pi](../reference/adapters.md#pi-target)).
+`tests/adapters/test_providers.py::TestCarryOverBuild` holds it for all three targets.
+
 ## What it costs, before it runs
 
 `run` prints the plan first:
@@ -63,7 +85,7 @@ Carry-over cells are kept apart from the race: arm ids carry `@<label>`, the sta
 
 ## Try it on the fake target
 
-The fake target ignores `target_options`, so the winner carries with the same lead:
+The fake target takes a `model` and does not read it, so the winner carries with the same lead:
 
 ```python runnable
 from pathlib import Path

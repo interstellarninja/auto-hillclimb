@@ -5,7 +5,7 @@ to it after the declaration shows in the content hash.
 ```yaml
 cases:
   - id: c1
-    split: cheap            # cheap | full | held_out
+    split: spike            # spike | full | held_out
     prompt: "…"
     criteria: [{id: cites, keyword: "cite sources"}]
     gates: [{id: answers, keyword: "answer"}]
@@ -22,6 +22,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from auto_hillclimb.adapters.common.options import resolve_path
+from auto_hillclimb.core.legacy import ReadsOldNames
 from auto_hillclimb.core.ports import Meter
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
@@ -49,7 +50,7 @@ class _Keyword(BaseModel):
     keyword: str
 
 
-class _FakeCase(BaseModel):
+class _FakeCase(ReadsOldNames):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     id: str
@@ -76,7 +77,7 @@ class FakeBenchmark:
         return {case.id: case for case in loaded.cases}
 
     def cases(self, split: Split) -> tuple[Case, ...]:
-        wanted = {"cheap": ("cheap",), "full": ("cheap", "full"), "held_out": ("held_out",)}[split]
+        wanted = {"spike": ("spike",), "full": ("spike", "full"), "held_out": ("held_out",)}[split]
         return tuple(
             Case(id=case.id, prompt=case.prompt, route=case.route, split=case.split)
             for case in self._load().values()

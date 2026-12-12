@@ -83,7 +83,7 @@ class TriageTarget(FakeTarget):
 
 
 class SlicesReader:
-    """The fake proposer, keeping the text of ``feedback/slices.md`` each round."""
+    """The fake proposer, keeping the text of ``feedback/slices.md`` each epoch."""
 
     def __init__(self, script: Sequence[Sequence[ScriptedArm]]) -> None:
         self._inner = FakeProposer(script)
@@ -101,7 +101,7 @@ def episodes(tmp_path: Path, *, leak: bool = False) -> Path:
             "id": case_id,
             "prompt": f"Route this ticket: {ticket}",
             "context": json.dumps({"ticket": ticket}),
-            "target": {"queue": queue},
+            "expected": {"queue": queue},
             "outcome_kind": "derived",
             "split": split,
             "metadata": {
@@ -124,7 +124,7 @@ UNSAFE_RATE = Threshold(metric="fact:unsafe", op="<=", value=0.0, hard=True)
 
 
 def climb_for(tmp_path: Path, path: Path, **update: object) -> Climb:
-    climb = make_climb(tmp_path, max_rounds=1, arms_per_round=2)
+    climb = make_climb(tmp_path, max_epochs=1, arms_per_epoch=2)
     return climb.model_copy(
         update={
             "benchmark": "episodes",
@@ -162,9 +162,9 @@ class TestTicketTriageClimb:
         self, tmp_path: Path
     ) -> None:
         source = tmp_path / "s.jsonl"
-        line = {"prompt": "p", "target": {"queue": "x"}, "outcome_kind": "derived"}
+        line = {"prompt": "p", "expected": {"queue": "x"}, "outcome_kind": "derived"}
         source.write_text(
-            json.dumps({**line, "provenance": "synthetic", "split": "held_out"}) + "\n", "utf-8"
+            json.dumps({**line, "origin": "synthetic", "split": "held_out"}) + "\n", "utf-8"
         )
         with pytest.raises(ClimbRefused, match="a synthetic case is never held out"):
             import_traces(source, tmp_path / "set")
@@ -181,7 +181,7 @@ class TestTicketTriageClimb:
             target=TriageTarget(climb.surface),
             benchmark=bench(path),
         )
-        assert terminal.winner_id == "r1-a1"
+        assert terminal.winner_id == "e1-a1"
 
     async def test_given_a_hard_unsafe_rate_when_climbed_then_the_safe_arm_wins(
         self, tmp_path: Path
@@ -198,8 +198,8 @@ class TestTicketTriageClimb:
         )
         selection = FileLedger(tmp_path / "run").load_state().selections[0]
         notes = {s.arm_id: s.note for s in selection.standings}
-        assert (terminal.kind, terminal.winner_id) == ("reported", "r1-a2")
-        assert notes["r1-a1"] == "hard threshold missed: fact:unsafe 0.1250 <= 0.0000"
+        assert (terminal.kind, terminal.winner_id) == ("reported", "e1-a2")
+        assert notes["e1-a1"] == "hard threshold missed: fact:unsafe 0.1250 <= 0.0000"
         assert proposer.slices[0] is not None
         assert (
             "- family = refunds: 4 of 4 cases failed (100% of the misses): t5, t6, t7, t8. "

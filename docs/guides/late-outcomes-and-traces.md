@@ -11,7 +11,7 @@ Terms are in the [vocabulary](../concepts/vocabulary.md).
 
 ```bash
 uv run auto-hillclimb outcome runs/fake-climb \
-    --arm r2-a1 --case h1 --trial 0 --reward 0 \
+    --arm e2-a1 --case h1 --trial 0 --reward 0 \
     --source "support review" --at 2026-12-20T10:00:00Z --note "answer cited the wrong clause"
 ```
 
@@ -23,11 +23,11 @@ from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.report import report_run
 
 assert main(["run", "examples/fake_climb.yaml"]) == 0
-cell = ["runs/fake-climb", "--arm", "r2-a1", "--case", "h1", "--trial", "0"]
+cell = ["runs/fake-climb", "--arm", "e2-a1", "--case", "h1", "--trial", "0"]
 late = ["--reward", "0", "--source", "support review", "--at", "2026-12-20T10:00:00Z"]
 assert main(["outcome", *cell, *late, "--note", "answer cited the wrong clause"]) == 0
 # A cell the climb never ran is refused (exit 2), and nothing is written.
-never_ran = ["runs/fake-climb", "--arm", "r2-a1", "--case", "nope", "--trial", "0"]
+never_ran = ["runs/fake-climb", "--arm", "e2-a1", "--case", "nope", "--trial", "0"]
 assert main(["outcome", *never_ran, "--reward", "1", "--source", "x"]) == 2
 
 print(FileLedger(Path("runs/fake-climb")).outcomes())
@@ -44,32 +44,32 @@ assert "late outcomes" in report_run(Path("runs/fake-climb"))
 ```
 late outcomes (after the climb; the rows above are unchanged):
 arm    case  trial  reward  late    source          at                    note
-r2-a1  h1    0      1.0000  0.0000  support review  2026-12-20T10:00:00Z  answer cited the wrong clause
+e2-a1  h1    0      1.0000  0.0000  support review  2026-12-20T10:00:00Z  answer cited the wrong clause
 ```
 
 Late outcomes do not change any decision. They are evidence for the next climb: a winner
 whose late outcomes disagree with its rewards points at the verifier, and the verifier class
 the next climb declares should say so ([selection](../concepts/selection.md#the-verifier-margin)).
 
-## Arm outcomes and promotion
+## Arm outcomes and release
 
 The late outcomes that matter for a harness are often about the arm, not a cell: the winner's
 change was merged, then reverted, or did worse in use. Leave out `--case` and `--trial`:
 
 ```bash
-uv run auto-hillclimb outcome runs/fake-climb --arm r2-a1 --reward 0 --reverted \
+uv run auto-hillclimb outcome runs/fake-climb --arm e2-a1 --reward 0 --reverted \
     --source "release review" --at 2026-12-21T09:00:00Z
-uv run auto-hillclimb promotion runs/fake-climb      # blocked: exit 5
-uv run auto-hillclimb outcome runs/fake-climb --arm r2-a1 --reward 1 --clears \
+uv run auto-hillclimb release-check runs/fake-climb   # blocked: exit 5
+uv run auto-hillclimb outcome runs/fake-climb --arm e2-a1 --reward 1 --clears \
     --source "owner" --at 2026-12-22T09:00:00Z --note "reverted for an unrelated outage"
-uv run auto-hillclimb promotion runs/fake-climb      # clear: exit 0
+uv run auto-hillclimb release-check runs/fake-climb   # clear: exit 0
 ```
 
 ```python runnable
 from auto_hillclimb.api.cli import main
 
 assert main(["run", "examples/fake_climb.yaml"]) == 0
-arm = ["outcome", "runs/fake-climb", "--arm", "r2-a1"]
+arm = ["outcome", "runs/fake-climb", "--arm", "e2-a1"]
 assert (
     main(
         [
@@ -85,12 +85,12 @@ assert (
     )
     == 0
 )
-assert main(["promotion", "runs/fake-climb"]) == 5
+assert main(["release-check", "runs/fake-climb"]) == 5
 assert (
     main([*arm, "--reward", "1", "--clears", "--source", "owner", "--at", "2026-12-22T09:00:00Z"])
     == 0
 )
-assert main(["promotion", "runs/fake-climb"]) == 0
+assert main(["release-check", "runs/fake-climb"]) == 0
 ```
 
 - The lineage is the winner and every arm it descends from; name earlier climbs' run
@@ -99,7 +99,7 @@ assert main(["promotion", "runs/fake-climb"]) == 0
   full-stage score) by more than the noise reading.
 - A later `--clears` outcome on any arm of the lineage clears every block before it. Only a
   person should record one.
-- Outcomes never change a recorded verdict: selection reads the frozen run, promotion reads
+- Outcomes never change a recorded verdict: selection reads the frozen run, release reads
   what happened after it.
 
 ## Import a deployed agent's traces
@@ -115,7 +115,7 @@ One JSON object per line:
 | `prompt` | required: what the agent was asked |
 | `outcome` | what followed: 0 to 1, `pass`/`fail`, `true`/`false`. A line without one is skipped, unless `outcome_kind` is `derived` |
 | `id`, `context`, `completion`, `metadata` | optional |
-| `target`, `outcome_kind`, `provenance`, `split` | optional episode roles ([building a case set](case-set-from-records.md)) |
+| `expected`, `outcome_kind`, `origin`, `split` | optional episode roles ([building a case set](case-set-from-records.md)) |
 | `reward`, `info` | a rollout record's: `outcome` when that is not given, and more `metadata` |
 
 `prompt` and `completion` may be a string or chat messages (`[{"role", "content"}]`: the user
@@ -155,7 +155,7 @@ assert import_traces(Path("traces.jsonl"), Path("cases")) == made  # the same li
 
 The hash is over the case lines, so the same traces give the same hash. A folder once written
 is frozen: importing different traces into it is refused. The `episodes` benchmark reads such
-a set when each line carries a `target` ([writing a benchmark adapter](benchmark-adapter.md#the-episodes-benchmark));
+a set when each line carries an `expected` answer ([writing a benchmark adapter](benchmark-adapter.md#the-episodes-benchmark));
 no bundled benchmark scores a new run against a trace's own `outcome`.
 
 ## Capture a climb's failures
@@ -180,13 +180,13 @@ assert main(["run", "examples/fake_climb.yaml"]) == 0
 assert main(["capture", "runs/fake-climb", "picked.jsonl", "--cell", "base:c2:0"]) == 0
 [line] = [json.loads(x) for x in Path("picked.jsonl").read_text("utf-8").splitlines()]
 print(line["id"], line["outcome"], line["metadata"]["failed_criteria"])
-assert line["provenance"] == "recorded"
+assert line["origin"] == "recorded"
 made = import_traces(Path("picked.jsonl"), Path("cases-next"))
 assert made.cases == 1
 ```
 
 - A captured case needs a check before it can be climbed: the benchmark the cell came from,
-  when it can read the imported set; else a `target` for the `episodes` benchmark (copied when
+  when it can read the imported set; else an `expected` answer for the `episodes` benchmark (copied when
   the case had one); else it stays in the file, unclimbed.
 - The case set never changes inside a climb. The grown set is a new declaration, with a new
   case set hash: the next climb.

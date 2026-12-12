@@ -3,12 +3,13 @@
 benchmark: terminal_bench
 benchmark_options: {tasks: [<task>, ...], held_out: [...], commit: <40 hex>, root: <checkout>,
                     volumes: [{name: <volume>, target: /opt/...}], max_memory_mb: 4096,
-                    cheap_stage: false}
+                    spike_stage: false}
 
+A relative ``root`` is read against the declaration's folder, like every path-like option.
 With no ``tasks`` the declared subset is used (`DEFAULT_SEARCH` and `DEFAULT_HELD_OUT`).
 ``volumes`` are named Docker volumes mounted read-only in every task container: where a
-target keeps what its agent needs inside one. With ``cheap_stage: true`` the search tasks are
-the engine's cheap stage too: an arm's first trial of each is run, and gated, before the rest.
+target keeps what its agent needs inside one. With ``spike_stage: true`` the search tasks are
+the engine's spike run too: an arm's first trial of each is run, and gated, before the rest.
 """
 
 from __future__ import annotations
@@ -57,8 +58,9 @@ def create(climb: Climb, meter: Meter) -> TerminalBenchBenchmark:
     options = climb.benchmark_options
     refuse_unknown(
         options,
-        ("tasks", "held_out", "commit", "root", "volumes", "max_memory_mb", "cheap_stage"),
-        "benchmark_options for terminal_bench",
+        ("tasks", "held_out", "commit", "root", "volumes", "max_memory_mb", "spike_stage"),
+        "benchmark_options",
+        "terminal_bench",
     )
     commit = str(options.get("commit", DEFAULT_COMMIT))
     root = (
@@ -73,14 +75,14 @@ def create(climb: Climb, meter: Meter) -> TerminalBenchBenchmark:
             _names(options["held_out"], "held_out") if "held_out" in options else DEFAULT_HELD_OUT
         )
     memory = number_option(options.get("max_memory_mb"), "benchmark_options.max_memory_mb")
-    cheap_stage = options.get("cheap_stage", False)
-    if not isinstance(cheap_stage, bool):
-        raise ClimbRefused("benchmark_options.cheap_stage must be true or false")
+    spike_stage = options.get("spike_stage", False)
+    if not isinstance(spike_stage, bool):
+        raise ClimbRefused("benchmark_options.spike_stage must be true or false")
     return TerminalBenchBenchmark(
         root,
         tasks,
         held_out=held_out,
         volumes=_volumes(options.get("volumes")),
         max_memory_mb=4096 if memory is None else int(memory),
-        cheap_stage=cheap_stage,
+        spike_stage=spike_stage,
     )

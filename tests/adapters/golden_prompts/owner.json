@@ -1,0 +1,11 @@
+[
+ {
+  "system": "You are the owner of an auto hill-climb loop's climb: at a pause you answer the asks it shows you. Stay in this role.\n\nWho you are: Reads every diff; costs $5 or ${budget}, {braces} and {{doubled}}, \"quoted\" and 'single'.\nYour rules; for each ask, the first rule that matches it is the answer you give:\n  rule 0: an ask of kind review_arms whose subject matches 'e*-a2': refuse (too $short)\n  rule 1: an ask of kind review_arms whose subject matches '*': approve\n  rule 2: an ask of kind review_arms whose subject matches \"it's {x}\": refuse\n\nAnswer with one JSON object and nothing else:\n  {\"answers\": [{\"ask_id\": \"<an ask's id>\", \"answer\": \"approve\" | \"refuse\", \"rule\": <the number of the rule you follow>, \"reason\": \"<why; required to refuse>\"}], \"messages\": [{\"text\": \"<a note to the loop>\", \"policy\": \"enqueue\"}], \"stop\": false}\nAnswer only the asks you are shown. An answer that breaks your rules is recorded as invalid and is not a decision. Set stop to true when you have nothing more to do.",
+  "messages": [
+   {
+    "role": "user",
+    "content": "The climb as you see it now:\n{\n \"climb_id\": \"c1\",\n \"phase\": \"paused\",\n \"said\": \"review\",\n \"terminal\": null,\n \"winner_id\": null,\n \"epoch\": 1,\n \"asks\": [\n  {\n   \"id\": \"ask-1\",\n   \"batch\": \"epoch-1\",\n   \"kind\": \"review_arms\",\n   \"subject\": \"e1-a1\",\n   \"shown_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n   \"summary\": \"arm 1: costs $5 or ${budget}, {braces} and {{doubled}}, \\\"quoted\\\" and 'single'\",\n   \"asked_at\": \"2026-12-12T00:00:00Z\",\n   \"expires_at\": null,\n   \"person_only\": false\n  },\n  {\n   \"id\": \"ask-2\",\n   \"batch\": \"epoch-1\",\n   \"kind\": \"review_arms\",\n   \"subject\": \"e1-a2\",\n   \"shown_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n   \"summary\": \"arm 2: costs $5 or ${budget}, {braces} and {{doubled}}, \\\"quoted\\\" and 'single'\",\n   \"asked_at\": \"2026-12-12T00:00:00Z\",\n   \"expires_at\": null,\n   \"person_only\": false\n  }\n ],\n \"diffs\": {\n  \"e1-a1\": \"--- a\\n+++ b\\n+$x {y}\\n\"\n }\n}"
+   }
+  ]
+ }
+]

@@ -1,5 +1,5 @@
-"""The owner's part in a round, and a target's own check of an arm: the pause for review, a
-refusal after it, the round the climb is ended on, and what a proposer is and is not shown."""
+"""The owner's part in an epoch, and a target's own check of an arm: the pause for review, a
+refusal after it, the epoch the climb is ended on, and what a proposer is and is not shown."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ class CheckingTarget(SpyTarget):
 
     async def run_case(self, variant: Variant, case: CaseInput, limits: Limits) -> RunOutcome:
         outcome = await super().run_case(variant, case, limits)
-        facts = {"wrote_a_file": variant.arm_id != "base", "rounds_used": 3}
+        facts = {"wrote_a_file": variant.arm_id != "base", "epochs_used": 3}
         return outcome.model_copy(update={"facts": facts})
 
 
@@ -69,8 +69,8 @@ class LookingProposer(SpyProposer):
         return await super().propose(workcopy, brief, n)
 
 
-def one_round(tmp_path: Path, **more: object) -> Climb:
-    return make_climb(tmp_path, max_rounds=1, **more)  # type: ignore[arg-type]
+def one_epoch(tmp_path: Path, **more: object) -> Climb:
+    return make_climb(tmp_path, max_epochs=1, **more)  # type: ignore[arg-type]
 
 
 class TestTargetCheck:
@@ -78,32 +78,32 @@ class TestTargetCheck:
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = one_round(tmp_path)
+        climb = one_epoch(tmp_path)
         target = CheckingTarget(climb)
         await run_climb(climb, run, script=[[CITES, CONCISE]], target=target)
         rows = {row.arm_id: row for row in FileLedger(run).rows()}
-        assert (rows["r1-a2"].stage, rows["r1-a2"].status, rows["r1-a2"].reason) == (
+        assert (rows["e1-a2"].stage, rows["e1-a2"].status, rows["e1-a2"].reason) == (
             "check",
             "refused",
             "its own tests failed: 1 failed, 2 passed",
         )
-        assert (rows["r1-a2"].cells, rows["r1-a2"].cost_usd) == (0, 0.0)
-        assert not [key for key in target.ran if key[0] == "r1-a2"]
+        assert (rows["e1-a2"].cells, rows["e1-a2"].cost_usd) == (0, 0.0)
+        assert not [key for key in target.ran if key[0] == "e1-a2"]
 
     async def test_given_an_arm_the_target_checked_when_recorded_then_its_row_says_what_was_found(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = one_round(tmp_path)
+        climb = one_epoch(tmp_path)
         await run_climb(climb, run, script=[[CITES]], target=CheckingTarget(climb))
         rows = {row.arm_id: row for row in FileLedger(run).rows()}
-        assert (rows["r1-a1"].checks, rows["base"].checks) == ("3 passed", "")
+        assert (rows["e1-a1"].checks, rows["base"].checks) == ("3 passed", "")
 
     async def test_given_runs_with_facts_when_reported_then_each_fact_is_a_column(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = one_round(tmp_path)
+        climb = one_epoch(tmp_path)
         await run_climb(climb, run, script=[[CITES]], target=CheckingTarget(climb))
         lines = report_run(run).splitlines()
         head = lines.index("runs (what the target observed, one line per run):")
@@ -113,7 +113,7 @@ class TestTargetCheck:
             "trial",
             "split",
             "wrote_a_file",
-            "rounds_used",
+            "epochs_used",
             "criteria",
             "cost",
             "$",
@@ -121,93 +121,93 @@ class TestTargetCheck:
             "s",
             "status",
         ]
-        first = ["base", "c1", "0", "cheap", "no", "3", "1/3", "0.0110", "0", "scored"]
+        first = ["base", "c1", "0", "spike", "no", "3", "1/3", "0.0110", "0", "scored"]
         assert lines[head + 2].split() == first
-        arm_row = next(line for line in lines[head:] if line.startswith("r1-a1"))
+        arm_row = next(line for line in lines[head:] if line.startswith("e1-a1"))
         assert arm_row.split()[4:6] == ["yes", "3"]
         table = next(line for line in lines if line.startswith("arm ") and "checks" in line)
         assert table.split()[-2:] == ["checks", "note"]
 
 
 class TestReview:
-    async def test_given_review_when_a_round_is_built_then_it_pauses_before_any_arm_runs(
+    async def test_given_review_when_a_epoch_is_built_then_it_pauses_before_any_arm_runs(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = one_round(tmp_path)
+        climb = one_epoch(tmp_path)
         target = SpyTarget(climb)
-        with pytest.raises(ClimbPaused, match=r"paused for review after round 1's check"):
+        with pytest.raises(ClimbPaused, match=r"paused for review after epoch 1's check"):
             await run_climb(climb, run, script=[[CITES, STEPS]], target=target, review=True)
         ledger = FileLedger(run)
         assert {key[0] for key in target.ran} == {"base", "base-repeat"}
         assert ledger.load_state().terminal is None
-        assert (run / "arms" / "r1-a1" / "patch.diff").read_text("utf-8").count("+Always cite") == 1
+        assert (run / "arms" / "e1-a1" / "patch.diff").read_text("utf-8").count("+Always cite") == 1
 
     async def test_given_an_arm_refused_after_review_when_resumed_then_it_is_a_row_and_never_run(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = one_round(tmp_path)
+        climb = one_epoch(tmp_path)
         target = SpyTarget(climb)
         with pytest.raises(ClimbPaused):
             await run_climb(climb, run, script=[[CITES, STEPS]], target=target, review=True)
-        refusals = {"r1-a2": "the notice says to stop"}
+        refusals = {"e1-a2": "the notice says to stop"}
         await run_climb(climb, run, script=[[CITES, STEPS]], target=target, owner_refusals=refusals)
         rows = {row.arm_id: row for row in FileLedger(run).rows()}
-        assert (rows["r1-a2"].status, rows["r1-a2"].reason) == (
+        assert (rows["e1-a2"].status, rows["e1-a2"].reason) == (
             "refused",
             "refused by the owner on reading the diff: the notice says to stop",
         )
-        assert rows["r1-a1"].status == "scored"
-        assert not [key for key in target.ran if key[0] == "r1-a2"]
+        assert rows["e1-a1"].status == "scored"
+        assert not [key for key in target.ran if key[0] == "e1-a2"]
         assert FileLedger(run).load_state().owner_refusals == refusals
 
     async def test_given_review_when_the_arms_have_already_run_then_it_does_not_pause_again(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = one_round(tmp_path)
+        climb = one_epoch(tmp_path)
         with pytest.raises(ClimbPaused):
             await run_climb(climb, run, script=[[CITES]], max_new_cells=7)
         terminal = await run_climb(climb, run, script=[[CITES]], review=True)
         assert terminal.kind == "reported"
 
 
-class TestLastRound:
-    async def test_given_two_declared_rounds_when_ended_after_the_first_then_one_proposer_call(
+class TestLastEpoch:
+    async def test_given_two_declared_epochs_when_ended_after_the_first_then_one_proposer_call(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=2)
+        climb = make_climb(tmp_path, max_epochs=2)
         proposer = SpyProposer([[CITES], [STEPS]])
-        terminal = await run_climb(climb, run, proposer=proposer, last_round=1)
-        assert (terminal.kind, proposer.rounds) == ("reported", [1])
+        terminal = await run_climb(climb, run, proposer=proposer, last_epoch=1)
+        assert (terminal.kind, proposer.epochs) == ("reported", [1])
         events = [json.loads(line) for line in (run / "events.jsonl").read_text().splitlines()]
-        cut = next(event for event in events if event["event"] == "rounds_cut")
-        assert (cut["last_round"], cut["declared"]) == (1, 2)
+        cut = next(event for event in events if event["event"] == "epochs_cut")
+        assert (cut["last_epoch"], cut["declared"]) == (1, 2)
 
 
 class TestWhatTheProposerIsShown:
-    async def test_given_a_second_round_when_proposing_then_the_earlier_diffs_are_there_to_read(
+    async def test_given_a_second_epoch_when_proposing_then_the_earlier_diffs_are_there_to_read(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
-        climb = make_climb(tmp_path, max_rounds=2)
+        climb = make_climb(tmp_path, max_epochs=2)
         proposer = LookingProposer([[CITES, CONCISE], [STEPS]])
         await run_climb(climb, run, proposer=proposer, target=CheckingTarget(climb))
         first, second = proposer.texts
         assert not [name for name in first if name.startswith("attempts/")]
-        assert "+Be concise." in second["attempts/r1-a2.diff"]
+        assert "+Be concise." in second["attempts/e1-a2.diff"]
         assert "its own tests failed: 1 failed, 2 passed" in second["ledger/ledger.jsonl"]
 
     async def test_given_judge_reasons_withheld_when_proposing_then_no_reason_is_in_the_copy(
         self, tmp_path: Path
     ) -> None:
         shown, blind = tmp_path / "shown", tmp_path / "blind"
-        climb = make_climb(shown, max_rounds=1)
+        climb = make_climb(shown, max_epochs=1)
         open_proposer = LookingProposer([[CITES]])
         await run_climb(climb, shown / "run", proposer=open_proposer)
-        withheld = make_climb(blind, max_rounds=1).model_copy(update={"judge_reasons": False})
+        withheld = make_climb(blind, max_epochs=1).model_copy(update={"judge_reasons": False})
         blind_proposer = LookingProposer([[CITES]])
         await run_climb(withheld, blind / "run", proposer=blind_proposer)
         reason = "looked for 'cite sources'"

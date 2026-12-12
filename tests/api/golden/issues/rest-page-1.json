@@ -1,0 +1,125 @@
+[
+ {
+  "url": "https://api.github.com/repos/example/agent/issues/42",
+  "html_url": "https://github.com/example/agent/issues/42",
+  "id": 1042,
+  "number": 42,
+  "title": "Agent loops on the same grep call",
+  "user": {
+   "login": "reporter-a",
+   "type": "User"
+  },
+  "labels": [
+   {
+    "id": 0,
+    "name": "bug",
+    "color": "d73a4a",
+    "default": false
+   },
+   {
+    "id": 1,
+    "name": "agent",
+    "color": "aaaaaa",
+    "default": false
+   }
+  ],
+  "state": "open",
+  "locked": false,
+  "comments": 2,
+  "created_at": "2026-12-08T10:00:00Z",
+  "updated_at": "2026-12-09T00:00:00Z",
+  "closed_at": null,
+  "author_association": "NONE",
+  "body": "<!-- Describe the bug -->\r\nThe agent called grep 390 times.\r\n\r\n\r\n\r\nExpected: it says the line is absent.",
+  "reactions": {
+   "total_count": 0
+  }
+ },
+ {
+  "url": "https://api.github.com/repos/example/agent/issues/41",
+  "html_url": "https://github.com/example/agent/issues/41",
+  "id": 1041,
+  "number": 41,
+  "title": "Docs typo in the install page",
+  "user": {
+   "login": "reporter-a",
+   "type": "User"
+  },
+  "labels": [
+   {
+    "id": 0,
+    "name": "docs",
+    "color": "0075ca",
+    "default": false
+   }
+  ],
+  "state": "closed",
+  "locked": false,
+  "comments": 2,
+  "created_at": "2026-12-05T09:30:00Z",
+  "updated_at": "2026-12-09T00:00:00Z",
+  "closed_at": null,
+  "author_association": "NONE",
+  "body": "",
+  "reactions": {
+   "total_count": 0
+  }
+ },
+ {
+  "url": "https://api.github.com/repos/example/agent/issues/40",
+  "html_url": "https://github.com/example/agent/pull/40",
+  "id": 1040,
+  "number": 40,
+  "title": "Fix the loop guard",
+  "user": {
+   "login": "reporter-a",
+   "type": "User"
+  },
+  "labels": [],
+  "state": "open",
+  "locked": false,
+  "comments": 2,
+  "created_at": "2026-12-06T00:00:00Z",
+  "updated_at": "2026-12-09T00:00:00Z",
+  "closed_at": null,
+  "author_association": "NONE",
+  "body": "A pull request.",
+  "reactions": {
+   "total_count": 0
+  },
+  "pull_request": {
+   "url": "https://api.github.com/repos/example/agent/pulls/40",
+   "html_url": "https://github.com/example/agent/pull/40"
+  }
+ },
+ {
+  "url": "https://api.github.com/repos/example/agent/issues/37",
+  "html_url": "https://github.com/example/agent/issues/37",
+  "id": 1037,
+  "number": 37,
+  "title": "Empty reply after a thinking-only turn",
+  "user": {
+   "login": "reporter-a",
+   "type": "User"
+  },
+  "labels": [
+   {
+    "id": 0,
+    "name": "bug",
+    "color": "d73a4a",
+    "default": false
+   }
+  ],
+  "state": "closed",
+  "locked": false,
+  "comments": 2,
+  "created_at": "2026-11-20T08:00:00Z",
+  "updated_at": "2026-12-09T00:00:00Z",
+  "closed_at": null,
+  "author_association": "NONE",
+  "body": null,
+  "reactions": {
+   "total_count": 0
+  }
+ }
+]

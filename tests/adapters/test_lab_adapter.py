@@ -8,7 +8,7 @@ import pytest
 
 from auto_hillclimb.adapters.benchmarks.lab.adapter import JUDGE_LOG, SCORE_FILE, LabBenchmark
 from auto_hillclimb.adapters.benchmarks.lab.factory import create
-from auto_hillclimb.adapters.benchmarks.lab.fetch import FETCH_RECORD, load_record
+from auto_hillclimb.adapters.benchmarks.lab.fetch import FETCH_RECORD, cache_root, load_record
 from auto_hillclimb.adapters.benchmarks.lab.judge import RUBRIC_CRITERION_PROMPT, JudgeConfig
 from auto_hillclimb.adapters.benchmarks.lab.reading import PackageReader
 from auto_hillclimb.core.errors import BenchmarkError, ClimbRefused
@@ -29,6 +29,7 @@ from auto_hillclimb.core.types import (
 from auto_hillclimb.engine.runner import Cell, Runner
 from auto_hillclimb.services.budget import BudgetGuard
 from auto_hillclimb.services.ledger import FileLedger
+from tests.contracts.benchmark import BenchmarkContract, BenchmarkKit
 from tests.lab_support import (
     CONFIG,
     CRITERIA,
@@ -44,6 +45,7 @@ from tests.lab_support import (
     make_task,
     reply,
     write_docx,
+    write_xlsx,
 )
 from tests.support import make_climb
 
@@ -73,7 +75,7 @@ class TestLabBenchmarkCases:
                 },
             ),
         )
-        assert (bench.cases("cheap"), bench.cases("held_out")) == ((), ())
+        assert (bench.cases("spike"), bench.cases("held_out")) == ((), ())
         assert bench.split_of(TASK_ID) == "search"
 
     def test_given_a_held_out_task_when_listed_then_it_is_kept_out_of_the_search(
@@ -134,6 +136,102 @@ class TestLabBenchmarkStage:
         (workdir / "documents" / "certificate.txt").write_text("tampered", "utf-8")
         bench.stage(case, workdir)
         assert (workdir / "documents" / "certificate.txt").read_text() == "Leverage: 3.25x\n"
+
+
+class TestLabReadableCopies:
+    def copies(self, tmp_path: Path) -> LabBenchmark:
+        root = make_lab_root(tmp_path)
+        write_xlsx(
+            root / "tasks" / TASK_ID / "documents" / "summary.xlsx",
+            [("Income", [["Line", "Q1"], ["EBITDA", 9.9]])],
+        )
+        return LabBenchmark(root, (TASK_ID,), make_judge(), readable_copies=True)
+
+    def test_given_readable_copies_when_staged_then_each_word_and_excel_file_has_a_text_twin(
+        self, tmp_path: Path
+    ) -> None:
+        bench = self.copies(tmp_path)
+        (case,) = bench.cases("full")
+        workdir = tmp_path / "work"
+        staged = bench.stage(case, workdir)
+        documents = workdir / "documents"
+        assert sorted(p.name for p in documents.iterdir()) == [
+            "agreement.docx",
+            "agreement.docx.txt",
+            "certificate.txt",
+            "summary.xlsx",
+            "summary.xlsx.txt",
+        ]
+        assert (documents / "agreement.docx.txt").read_text() == (
+            "# Credit Agreement\n\nLimit 3.50x.\n"
+        )
+        assert "| EBITDA | 9.9 |" in (documents / "summary.xlsx.txt").read_text()
+        assert staged.prompt == bench.task(TASK_ID).instructions
+        assert staged.files == tuple(f"documents/{p.name}" for p in sorted(documents.iterdir()))
+        assert (staged.context or "").endswith(
+            "Each Word and Excel document also has a plain-text copy beside it, with `.txt` "
+            "added to its name, holding the same text and tables: "
+            "`documents/agreement.docx.txt`, `documents/summary.xlsx.txt`."
+        )
+        assert sorted(p.name for p in workdir.iterdir()) == ["documents", "output"]
+
+    def test_given_a_broken_document_when_staged_then_it_gets_no_copy_and_is_not_named(
+        self, tmp_path: Path
+    ) -> None:
+        bench = self.copies(tmp_path)
+        (bench.task(TASK_ID).documents_dir / "summary.xlsx").write_bytes(b"not a zip")
+        (case,) = bench.cases("full")
+        staged = bench.stage(case, tmp_path / "work")
+        assert not (tmp_path / "work" / "documents" / "summary.xlsx.txt").exists()
+        assert (staged.context or "").endswith("`documents/agreement.docx.txt`.")
+
+    def test_given_copies_on_or_off_when_hashed_then_only_the_content_hash_tells_them_apart(
+        self, tmp_path: Path
+    ) -> None:
+        on = self.copies(tmp_path)
+        off = LabBenchmark(tmp_path / "lab", (TASK_ID,), make_judge())
+        assert on.content_hash() != off.content_hash()
+        assert on.scorer_hash() == off.scorer_hash()
+
+    def test_given_copies_off_when_staged_then_staging_and_the_hash_are_as_before(
+        self, tmp_path: Path
+    ) -> None:
+        # The content hash of a declaration without the option, pinned so that adding the
+        # option can never move a stored climb's benchmark hash.
+        bench = benchmark(tmp_path)
+        assert (
+            bench.content_hash()
+            == LabBenchmark(
+                tmp_path / "lab", (TASK_ID,), make_judge(), readable_copies=False
+            ).content_hash()
+        )
+        (case,) = bench.cases("full")
+        bench.stage(case, tmp_path / "work")
+        assert not list((tmp_path / "work" / "documents").glob("*.txt.txt"))
+        assert not (tmp_path / "work" / "documents" / "agreement.docx.txt").exists()
+
+    @pytest.mark.skipif(
+        not (cache_root("v1.4.0") / "tasks" / "banking-finance").is_dir(),
+        reason="the LAB v1.4.0 tasks are not fetched on this machine",
+    )
+    def test_given_the_fetched_covenant_task_when_staged_then_every_binary_document_is_readable(
+        self, tmp_path: Path
+    ) -> None:
+        task_id = "banking-finance/compare-compliance-certificate-against-financial-covenants"
+        root = cache_root("v1.4.0")
+        if not (root / "tasks" / task_id).is_dir():
+            pytest.skip(f"{task_id} is not fetched")
+        bench = LabBenchmark(root, (task_id,), make_judge(), readable_copies=True)
+        (case,) = bench.cases("full")
+        staged = bench.stage(case, tmp_path / "work")
+        documents = tmp_path / "work" / "documents"
+        binaries = sorted(p.name for p in documents.iterdir() if p.suffix in (".docx", ".xlsx"))
+        assert len(binaries) == 4
+        for name in binaries:
+            text = (documents / f"{name}.txt").read_text("utf-8")
+            assert len(text) > 1000 and "PK" not in text[:4]
+        assert "Q1 2025" in (documents / "q1-2025-financial-summary.xlsx.txt").read_text()
+        assert all(f"`documents/{name}.txt`" in (staged.context or "") for name in binaries)
 
 
 class TestLabBenchmarkScore:
@@ -295,7 +393,7 @@ class TestLabBenchmarkThroughTheEngine:
             gate=gate,
             meter=METER,
             ledger=ledger,
-            budget=Budget(cap_usd=1.0, max_rounds=1, case_timeout_s=5.0, cell_estimate_usd=0.05),
+            budget=Budget(cap_usd=1.0, max_epochs=1, case_timeout_s=5.0, cell_estimate_usd=0.05),
             clock=lambda: 0.0,
         )
         variant = Variant(arm_id="base", root=str(tmp_path))
@@ -351,3 +449,33 @@ class TestLabFactory:
         )
         with pytest.raises(ClimbRefused, match="held_ot"):
             create(climb, METER)
+
+    def test_given_readable_copies_when_created_then_it_must_be_true_or_false(
+        self, tmp_path: Path
+    ) -> None:
+        def made(value: object) -> LabBenchmark:
+            climb = make_climb(tmp_path).model_copy(
+                update={
+                    "benchmark": "lab",
+                    "benchmark_options": {
+                        "tasks": [TASK_ID],
+                        "root": str(make_lab_root(tmp_path / str(value))),
+                        "readable_copies": value,
+                    },
+                }
+            )
+            return create(climb, METER)
+
+        assert made(True).content_hash() != made(False).content_hash()
+        with pytest.raises(ClimbRefused, match="readable_copies must be true or false"):
+            made("yes")
+
+
+class TestLabBenchmarkContract(BenchmarkContract):
+    @pytest.fixture
+    def kit(self, tmp_path: Path) -> BenchmarkKit:
+        root = make_lab_root(tmp_path)
+        return BenchmarkKit(
+            make=lambda: LabBenchmark(root, (TASK_ID,), make_judge(None)),
+            workdirs=tmp_path / "cells",
+        )

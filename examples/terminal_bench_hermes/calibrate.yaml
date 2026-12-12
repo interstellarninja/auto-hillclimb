@@ -11,7 +11,7 @@ target: hermes
 benchmark: terminal_bench
 proposer: fake
 reward_id: task_pass
-arms_per_round: 1
+arms_per_epoch: 1
 noise_reading: none
 control: false
 
@@ -22,7 +22,7 @@ surface:
 
 budget:
   cap_usd: 2.40
-  max_rounds: 1
+  max_epochs: 1
   case_timeout_s: 960
   trials: 1
   concurrency: 1

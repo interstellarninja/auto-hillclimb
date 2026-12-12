@@ -1,4 +1,4 @@
-"""A reward: one number per case result. Adapted from deepgym core/rewards/base.py.
+"""A reward: one number per case result.
 
 A reward is a declared, frozen view over per-criterion results. It reads criteria only: hard
 gates stay beside it in the case result and are never folded in.

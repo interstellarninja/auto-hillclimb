@@ -1,0 +1,124 @@
+{
+ "id": "fake-climb",
+ "target": "fake",
+ "surface": {
+  "kind": "prompt",
+  "root": "/repo/examples/fake_harness",
+  "include": [
+   "prompt.txt"
+  ],
+  "max_files_changed": 1,
+  "reference": []
+ },
+ "benchmark": "fake",
+ "case_ids": [],
+ "route": "capabilities",
+ "scenario": "improve",
+ "topology": "race",
+ "proposer": "fake",
+ "arms_per_round": 4,
+ "reward_id": "criterion_pass_rate",
+ "cheap_gate": 0.0,
+ "min_effect": 0.02,
+ "cheap_gate_over_base": false,
+ "cheap_carries": {},
+ "comparison_slots": [],
+ "noise_reading": "repeat",
+ "control": true,
+ "aggregate": "mean",
+ "group_key": null,
+ "max_inconclusive_share": 0.05,
+ "binds": null,
+ "quarantine": {},
+ "verifier": null,
+ "verifier_margins": {},
+ "failure_routing": null,
+ "carry_over": null,
+ "split_by": null,
+ "thresholds": [],
+ "goal": "beat_base",
+ "judge_reasons": true,
+ "scope": [],
+ "harness": null,
+ "floor": null,
+ "budget": {
+  "cap_usd": 1.0,
+  "max_rounds": 2,
+  "case_timeout_s": 5.0,
+  "trials": 2,
+  "concurrency": 4,
+  "cell_estimate_usd": 0.011,
+  "cell_ceiling_usd": null,
+  "proposer_estimate_usd": 0.0,
+  "classifier_estimate_usd": 0.0,
+  "baseline_cap_usd": null,
+  "rounds_cap_usd": null,
+  "max_turns": null,
+  "max_consecutive_errors": null,
+  "max_total_errors": null
+ },
+ "benchmark_hash": "43570f1b6336595101593fcd0cab5eab70f3db65f7a8dbba987a570309e497c7",
+ "scorer_hash": "9c79a2cda6134d08b21a6bf1e1138a1054a0580901f268dd6429fcbee018e725",
+ "target_options": {},
+ "benchmark_options": {
+  "path": "/repo/examples/fake_bench/cases.yaml"
+ },
+ "proposer_options": {
+  "rounds": [
+   [
+    {
+     "append": {
+      "prompt.txt": "Always cite sources."
+     },
+     "manifest": {
+      "changes": "Ask for citations",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Be concise."
+     },
+     "manifest": {
+      "changes": "Ask for brevity",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "write": {
+      "scorer.py": "PASS = True"
+     },
+     "manifest": {
+      "changes": "Edit the scorer",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Never refuse."
+     }
+    }
+   ],
+   [
+    {
+     "append": {
+      "prompt.txt": "Show your steps."
+     },
+     "manifest": {
+      "changes": "Ask for worked steps",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "symlink": {
+      "prompt.txt": "/etc/hosts"
+     },
+     "manifest": {
+      "changes": "Point the prompt elsewhere",
+      "provenance": "scripted example"
+     }
+    }
+   ]
+  ]
+ }
+}

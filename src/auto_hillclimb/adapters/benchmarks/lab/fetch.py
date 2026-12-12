@@ -21,6 +21,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from auto_hillclimb.adapters.common.options import CACHE_DIR
 from auto_hillclimb.core.errors import BenchmarkError
 
 __all__ = [
@@ -81,7 +82,7 @@ class FetchRecord(BaseModel):
 
 
 def cache_root(tag: str = DEFAULT_TAG) -> Path:
-    return Path.home() / ".cache" / "auto-hillclimb" / "lab" / tag
+    return CACHE_DIR / "lab" / tag
 
 
 def _check(tag: str, tasks: Sequence[str], also: Sequence[str]) -> None:

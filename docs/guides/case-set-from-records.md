@@ -47,7 +47,7 @@ records = [
 ## 2. Write episodes
 
 One JSON line per case. `prompt` is what the decision receives; `context` is the structured
-input; `target` is what a right answer carries. Because the right queue here was computed from
+input; `expected` is what a right answer carries. Because the right queue here was computed from
 the record and not observed afterwards, the line says `outcome_kind: derived` and needs no
 `outcome`. `metadata` holds the keys you will split, group and slice by.
 
@@ -57,9 +57,9 @@ lines = [
         "id": case_id,
         "prompt": f"Route this ticket: {ticket}",
         "context": json.dumps({"ticket": ticket}),
-        "target": {"queue": queue},
+        "expected": {"queue": queue},
         "outcome_kind": "derived",
-        "provenance": "recorded",
+        "origin": "recorded",
         "split": split,
         "metadata": {"customer": customer, "family": family},
     }
@@ -77,9 +77,9 @@ The roles each line may carry:
 | `context` | no | the case's context |
 | `completion` | no | what the deployed agent answered (kept as `reference_completion`) |
 | `outcome` | yes, unless `outcome_kind: derived` | what followed: 0 to 1, `pass`/`fail`, `true`/`false`. A line without one is skipped |
-| `target` | for `derived`, and for any `match` rule | the fields a right answer has |
+| `expected` | for `derived`, and for any `match` rule | the fields a right answer has |
 | `outcome_kind` | no | `measured`, `derived` or `override` |
-| `provenance` | no | `recorded`, `synthetic` or `override`. A synthetic line may not be `held_out` |
+| `origin` | no | `recorded`, `synthetic` or `override`. A synthetic line may not be `held_out` |
 | `split` | no | `full` (default) or `held_out` |
 | `metadata` | no | free keys |
 
@@ -158,11 +158,11 @@ closing a customer's account while routing is the unsafe action, and its rate mu
 ```yaml
 thresholds:
   - {metric: "fact:unsafe", op: "<=", value: 0.0, hard: true}
-goal: beat_base
+win_rule: beat_incumbent
 ```
 
-See [selection](../concepts/selection.md#thresholds) for `goal: both` and
-`goal: reach_thresholds`.
+See [selection](../concepts/selection.md#thresholds) for `win_rule: both` and
+`win_rule: reach_thresholds`.
 
 ## 6. Climb it
 
@@ -177,7 +177,7 @@ from auto_hillclimb.adapters.benchmarks.episodes import EpisodesBenchmark
 from auto_hillclimb.adapters.proposers.fake import FakeProposer, ScriptedArm
 from auto_hillclimb.adapters.targets.fake import FakeTarget
 from auto_hillclimb.core.types import Climb, Manifest, RunOutcome, UsageRow
-from auto_hillclimb.modes.workflow import run_workflow
+from auto_hillclimb.steering.workflow import run_workflow
 from auto_hillclimb.services.metering import PriceTableMeter, Pricing
 
 
@@ -225,7 +225,7 @@ def climb(run: str, **extra: object) -> Climb:
             "failure_routing": {"slice_by": ["family"], "levers": {"queue_right": "wording"}},
             "budget": {
                 "cap_usd": 1,
-                "max_rounds": 1,
+                "max_epochs": 1,
                 "case_timeout_s": 5,
                 "cell_estimate_usd": 0.01,
             },
@@ -250,7 +250,7 @@ loose = asyncio.run(run(climb("no-bar")))
 unsafe_rate = {"metric": "fact:unsafe", "op": "<=", "value": 0.0, "hard": True}
 barred = asyncio.run(run(climb("unsafe-bar", thresholds=[unsafe_rate])))
 print(loose.winner_id, barred.winner_id)
-assert (loose.winner_id, barred.winner_id) == ("r1-a1", "r1-a2")
+assert (loose.winner_id, barred.winner_id) == ("e1-a1", "e1-a2")
 ```
 
 Without the bar the arm that closes accounts wins: it routes every refund right, one of them
@@ -260,14 +260,61 @@ unsafely. With the hard bar it is ineligible ("hard threshold missed: fact:unsaf
 ## 7. Read the slices
 
 `failure_routing.slice_by` groups the misses an arm can fix by a metadata key, and the
-proposer reads them in `feedback/slices.md` before each round. Read them for a recorded climb
-with `auto-hillclimb route <run_dir>` ([failure routing](failure-routing.md)).
+proposer reads them in `feedback/slices.md` before each epoch. Read them for a recorded climb
+with `uv run auto-hillclimb triage <run_dir>` ([failure routing](failure-routing.md)).
+
+## Issues as cases
+
+A harness's public issues are records too: each says what went wrong, in a situation someone
+met. `import-issues` reads them, read only, and writes one trace line per issue:
+
+```bash
+uv run auto-hillclimb import-issues owner/repo issues.jsonl --label bug --since 2026-11-01
+uv run auto-hillclimb import-issues owner/repo picked.jsonl --pick 42 --pick 37
+# read picked.jsonl: add what a right answer carries to each line worth a case
+uv run auto-hillclimb import-traces picked.jsonl episodes-issues/
+```
+
+A filter chooses (`--since`, `--label`, `--limit`, newest first), or a person picks by number
+(`--pick`). The situation is the issue's title and body. An issue says what went wrong, not
+what a right answer carries, so a line comes without an outcome and `import-traces` skips it
+until a person adds `expected` and `outcome_kind: derived`. When the problem is one the target
+can report as a fact, `--fact NAME` writes each line as a failure its reporter saw
+(`outcome: fail`, `outcome_kind: measured`), and the climb scores it with a rule
+`{id, fact: NAME}`, NAME being what the target reports true when the problem did not happen:
+
+```python runnable
+from datetime import UTC, datetime
+
+from auto_hillclimb.services.issues import Issue, issue_lines
+
+reported = Issue(
+    number=42,
+    title="Agent loops on the same grep call",
+    body="<!-- describe the bug -->It called grep 390 times for a line that is not there.",
+    labels=("bug",),
+    state="open",
+    created_at=datetime(2026, 12, 8, tzinfo=UTC),
+    url="https://github.com/owner/repo/issues/42",
+)
+lines = issue_lines("owner/repo", [reported], fact="stopped_in_time")
+(work / "issues.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines), "utf-8")
+made = import_traces(work / "issues.jsonl", work / "episodes-issues")
+issues_bench = EpisodesBenchmark(
+    work / "episodes-issues/cases.jsonl", success=[{"id": "stops", "fact": "stopped_in_time"}]
+)
+print([case.id for case in issues_bench.cases("full")])  # ['repo-42']
+assert made.cases == 1
+```
+
+Issues are a narrow cross-section: the people who file them, the problems they notice. Mix
+them with your own records before you cut a held-out set.
 
 ## Checklist
 
 - [ ] A cross-section, not a sample of one source: several values of every key you split by.
 - [ ] Each line says how its outcome was known (`outcome_kind`) and where it came from
-      (`provenance`).
+      (`origin`).
 - [ ] No synthetic case in the held-out set; the import refuses it.
 - [ ] `split_by` names every key a held-out case could be recognised by.
 - [ ] Bars are declared before the first run, never after reading results.

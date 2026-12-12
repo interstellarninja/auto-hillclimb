@@ -24,7 +24,7 @@ NOTE = Manifest(changes="what", provenance="where from")
 
 def arm(*paths: str, manifest: Manifest | None = NOTE, **extra: tuple[str, ...]) -> Arm:
     return Arm(
-        id="r1-a1",
+        id="e1-a1",
         parent_id="base",
         kind="candidate",
         files=tuple(FileChange(path=p, content="x") for p in paths),
@@ -84,10 +84,10 @@ class TestCheckArm:
 
 class TestControlArm:
     def test_given_a_parent_when_the_control_is_made_then_it_has_no_change(self) -> None:
-        parent = Arm(id="r1-a1", parent_id="base", kind="candidate", fingerprint="pf")
-        assert control_arm(parent, 2) == Arm(
-            id="r2-control",
-            parent_id="r1-a1",
+        parent = Arm(id="e1-a1", parent_id="base", kind="candidate", fingerprint="pf")
+        assert control_arm(parent, "e2") == Arm(
+            id="e2-control",
+            parent_id="e1-a1",
             kind="control",
             fingerprint=arm_fingerprint("pf", ()),
         )

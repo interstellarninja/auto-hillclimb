@@ -1,0 +1,2 @@
+{"id":"e1","prompt":"Which city is the capital of France?","context":null,"route":"capabilities","split":"full","metadata":{"outcome":1.0,"outcome_kind":"measured","provenance":"recorded","source_line":1,"target":{"answer":"Paris"}}}
+{"id":"e2","prompt":"Name the largest planet.","context":null,"route":"capabilities","split":"full","metadata":{"outcome":0.0,"provenance":"synthetic","source_line":2,"target":{"answer":"Jupiter"}}}

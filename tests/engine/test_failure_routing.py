@@ -27,7 +27,7 @@ WITH_DEFECT = (
 
 
 def routed_climb(tmp_path: Path, routing: FailureRouting) -> Climb:
-    climb = make_climb(tmp_path, max_rounds=2, cases=WITH_DEFECT)
+    climb = make_climb(tmp_path, max_epochs=2, cases=WITH_DEFECT)
     return climb.model_copy(update={"failure_routing": routing})
 
 
@@ -43,7 +43,7 @@ def queue(run: Path, route: str) -> list[dict[str, object]]:
 
 
 class TestFailureRoutingInAClimb:
-    async def test_given_a_case_every_arm_fails_alike_when_routed_then_round_2_does_not_see_it(
+    async def test_given_a_case_every_arm_fails_alike_when_routed_then_epoch_2_does_not_see_it(
         self, tmp_path: Path
     ) -> None:
         run = tmp_path / "run"
@@ -52,11 +52,11 @@ class TestFailureRoutingInAClimb:
         assert "c4" in cases_seen(proposer.seen[0])
         assert "c4" not in cases_seen(proposer.seen[1])
         assert [
-            (e["round"], e["stage"], e["case_id"], e["signal"], e["arms"])
+            (e["epoch"], e["stage"], e["case_id"], e["signal"], e["arms"])
             for e in queue(run, "case_defect")
         ] == [
-            (2, "propose", "c4", "same_failure_on_every_arm", ["base", "r1-a1", "r1-a2"]),
-            (2, "finalise", "c4", "same_failure_on_every_arm", ["base", "r1-a1", "r1-a2", "r2-a1"]),
+            (2, "propose", "c4", "same_failure_on_every_arm", ["base", "e1-a1", "e1-a2"]),
+            (2, "finalise", "c4", "same_failure_on_every_arm", ["base", "e1-a1", "e1-a2", "e2-a1"]),
         ]
         assert queue(run, "train") == queue(run, "context") == []
 
@@ -65,7 +65,7 @@ class TestFailureRoutingInAClimb:
     ) -> None:
         run = tmp_path / "run"
         proposer = SpyProposer([[CITES, CONCISE], [STEPS]])
-        climb = make_climb(tmp_path, max_rounds=2, cases=WITH_DEFECT)
+        climb = make_climb(tmp_path, max_epochs=2, cases=WITH_DEFECT)
         await run_climb(climb, run, proposer=proposer)
         assert "c4" in cases_seen(proposer.seen[1])
         assert not (run / "queues").exists()
@@ -78,7 +78,7 @@ class TestFailureRoutingInAClimb:
         climb = routed_climb(tmp_path, FailureRouting(classifier="fake"))
         await run_climb(climb, run, proposer=proposer, classifier=FakeClassifier({"c2": "train"}))
         assert "c2" not in cases_seen(proposer.seen[0])
-        assert [(e["round"], e["stage"], e["signal"]) for e in queue(run, "train")][:1] == [
+        assert [(e["epoch"], e["stage"], e["signal"]) for e in queue(run, "train")][:1] == [
             (1, "propose", "classifier")
         ]
         lines = (run / "queues" / "train-rollouts.jsonl").read_text("utf-8").splitlines()
@@ -135,7 +135,7 @@ class TestClassifierSpend:
         assert len(calls) == len(classifier.asked) > 0
         assert {(c.cost_usd, c.error) for c in calls} == {(0.05, None)}
         assert (1, "propose", "c2", "train") in [
-            (c.round, c.stage, c.case_id, c.route) for c in calls
+            (c.epoch, c.stage, c.case_id, c.route) for c in calls
         ]
 
     async def test_given_a_cap_the_classifier_would_pass_when_climbed_then_the_climb_stops(

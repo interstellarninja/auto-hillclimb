@@ -38,6 +38,7 @@
     --code-bg: #24272b;
   }
   * { box-sizing: border-box; }
+  html { scroll-padding-top: 16px; }
   body { margin: 0; background: var(--bg); color: var(--ink);
     font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 1000px; margin: 0 auto; padding: 40px 16px 80px; }
@@ -45,517 +46,778 @@
   h2 { font-size: 1.35rem; margin: 56px 0 12px; padding-top: 20px; border-top: 1px solid var(--line); }
   h3 { font-size: 1.05rem; margin: 28px 0 8px; }
   p { margin: 0 0 14px; }
-  .lede { font-size: 1.12rem; color: var(--muted); max-width: 64ch; }
+  .lede { font-size: 1.12rem; color: var(--muted); max-width: 66ch; }
   .meta { color: var(--muted); font-size: 0.9rem; margin-bottom: 28px; }
   code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; }
-  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+  code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
   pre { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; line-height: 1.45; margin: 0 0 16px; }
-  pre code { background: none; padding: 0; }
-  .scroll { overflow-x: auto; margin: 0 0 18px; }
-  table { border-collapse: collapse; width: 100%; min-width: 560px; background: var(--surface); font-size: 0.93rem; }
-  th, td { text-align: left; vertical-align: top; padding: 9px 12px; border: 1px solid var(--line); }
+  pre code { background: none; padding: 0; overflow-wrap: normal; }
+  .scroll { overflow-x: auto; margin: 0 0 18px; -webkit-overflow-scrolling: touch; }
+  table { border-collapse: collapse; width: 100%; min-width: 600px; background: var(--surface); font-size: 0.92rem; }
+  table.narrow { min-width: 0; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 11px; border: 1px solid var(--line); }
   th { background: var(--accent-soft); font-weight: 600; }
   nav { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin: 24px 0 8px; }
-  nav ol { margin: 0; padding-left: 22px; columns: 2; column-gap: 32px; }
-  @media (max-width: 640px) { nav ol { columns: 1; } }
+  nav b { display: block; margin-bottom: 6px; }
+  nav ol { margin: 0; padding-left: 22px; columns: 3; column-gap: 28px; }
+  @media (max-width: 820px) { nav ol { columns: 2; } }
+  @media (max-width: 520px) { nav ol { columns: 1; } }
   a { color: var(--accent); }
-  .tag { display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
-    padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; vertical-align: middle; }
-  .proposed { color: var(--amber); }
+  .src { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; color: var(--muted); overflow-wrap: anywhere; }
+  .st-word { display: inline-block; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.03em;
+    padding: 0 7px; border-radius: 999px; border: 1px solid currentColor; vertical-align: 1px; white-space: nowrap; }
+  .w-live { color: var(--gate); }
+  .w-records { color: var(--born); }
+  .w-offline { color: var(--accent); }
+  .w-declared { color: var(--amber); }
+  .w-planned { color: var(--muted); }
   .note { border-left: 4px solid var(--amber); background: var(--amber-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 0 0 18px; }
-  .note.risk { border-color: var(--fail); background: var(--fail-soft); }
-  .flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 0 0 10px; }
-  .step { flex: 1 1 110px; border: 1.5px solid; border-radius: 8px; padding: 9px 10px; font-size: 0.86rem; line-height: 1.35; background: var(--surface); }
-  .step b { display: block; font-size: 0.92rem; }
-  .s-born { border-color: var(--born); background: var(--born-soft); }
-  .s-model { border-color: var(--model); background: var(--model-soft); }
-  .s-gate { border-color: var(--gate); background: var(--gate-soft); }
-  .s-amber { border-color: var(--amber); background: var(--amber-soft); }
-  .s-fail { border-color: var(--fail); background: var(--fail-soft); }
+  .note.gate { border-color: var(--gate); background: var(--gate-soft); }
   .legend { font-size: 0.85rem; color: var(--muted); margin: 0 0 18px; }
-  .legend span { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 12px; vertical-align: -1px; }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin: 0 0 18px; }
+  .legend .sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 12px; vertical-align: -1px; border: 1.5px solid; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 0 0 18px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
   .card h3 { margin: 0 0 6px; }
   .card p:last-child, .card ul:last-child { margin-bottom: 0; }
   .card.red { border-top: 4px solid var(--fail); }
   .card.blue { border-top: 4px solid var(--born); }
-  .card.cap { border-top: 4px solid var(--gate); }
+  .card.green { border-top: 4px solid var(--gate); }
+  .card.purple { border-top: 4px solid var(--model); }
+  .card.amber { border-top: 4px solid var(--amber); }
   ul { margin: 0 0 14px; padding-left: 20px; }
   li { margin-bottom: 4px; }
-  .yes { color: var(--gate); font-weight: 600; }
-  .no { color: var(--fail); font-weight: 600; }
-  .part { color: var(--amber); font-weight: 600; }
-  pre.mermaid { background: #fbfaf7; color: #1c1b19; border: 1px solid var(--line); text-align: center; }
-  .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+  figure { margin: 0 0 18px; }
+  figcaption { font-size: 0.86rem; color: var(--muted); margin-top: 6px; }
+  .diagram { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  .diagram svg { display: block; width: 100%; height: auto; min-width: 620px; }
+  svg text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; fill: var(--ink); }
+  svg .t { font-size: 13px; font-weight: 600; }
+  svg .st { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 600; }
+  svg .s { font-size: 10.5px; fill: var(--muted); }
+  svg .lbl { font-size: 11px; fill: var(--muted); }
+  svg .box { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; }
+  svg .born { fill: var(--born-soft); stroke: var(--born); stroke-width: 1.5; }
+  svg .model { fill: var(--model-soft); stroke: var(--model); stroke-width: 1.5; }
+  svg .gate { fill: var(--gate-soft); stroke: var(--gate); stroke-width: 1.5; }
+  svg .amber { fill: var(--amber-soft); stroke: var(--amber); stroke-width: 1.5; stroke-dasharray: 5 3; }
+  svg .fail { fill: var(--fail-soft); stroke: var(--fail); stroke-width: 1.5; }
+  svg .frame { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  svg .edge { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+  svg .edge.dash { stroke-dasharray: 5 4; }
+  svg .head { fill: var(--muted); }
   footer { margin-top: 56px; color: var(--muted); font-size: 0.88rem; border-top: 1px solid var(--line); padding-top: 16px; }
 </style>
 </head>
 <body>
 <main>
-<div class="note"><b>Historical design record.</b> This page is draft 2 of the design, written before the code. Parts of it are out of date: the modes, topologies, routes and scenarios it describes are mostly not built, and names have changed. The current documentation is the Markdown under <a href="index.md">docs/</a>, starting at <a href="index.md">docs/index.md</a>; where the two disagree, the Markdown and the code are right.</div>
 
 <h1>auto-hillclimb</h1>
-<p class="lede">An auto hill-climb loop for agent harnesses. It proposes a variation of an agent or workflow, runs a frozen benchmark against it, keeps what wins, and records every attempt.</p>
-<p class="meta">Agent architecture, draft 2 · 7 December 2026 · Status: design only, no code yet. Terms marked <span class="tag proposed">proposed</span> are not final.</p>
+<p class="lede">An auto hill-climb loop for agent harnesses, as built. It proposes changes to an agent's harness, scores each on a frozen benchmark against a measured baseline, keeps a change only when it clears the noise (and, when the benchmark has one, a held-out check; an unconfirmed winner is never released), and records every attempt under a hard spend cap.</p>
+<p class="meta">Architecture as built · 12 December 2026 · version 0.1.0. Every claim below was read from the code; paths are under <code>src/auto_hillclimb/</code> unless they start with <code>tests/</code> or <code>docs/</code>. The design written before the code is kept as <a href="notes/architecture-draft-2.html">notes/architecture-draft-2.html</a>.</p>
 
-<nav>
+<p class="legend">Status words, strongest first:
+<span class="st-word w-live">run live</span>
+<span class="st-word w-records">run on live records</span>
+<span class="st-word w-offline">proved offline</span>
+<span class="st-word w-declared">declared only</span>
+<span class="st-word w-planned">planned</span>
+· diagram colours:
+<span class="sw" style="background:var(--born-soft);border-color:var(--born)"></span>where numbers are born
+<span class="sw" style="background:var(--model-soft);border-color:var(--model)"></span>a model call
+<span class="sw" style="background:var(--gate-soft);border-color:var(--gate)"></span>a gate
+<span class="sw" style="background:var(--amber-soft);border-color:var(--amber)"></span>honest degradation
+<span class="sw" style="background:var(--fail-soft);border-color:var(--fail)"></span>failure</p>
+
+<nav aria-label="Contents">
+<b>Contents</b>
 <ol>
   <li><a href="#what">What it is</a></li>
-  <li><a href="#levels">The levels of the design</a></li>
-  <li><a href="#modules">Core modules</a></li>
-  <li><a href="#machine">Climb state machine</a>, with <a href="#loop">the hill-climb loop</a></li>
-  <li><a href="#modes">Three modes</a></li>
-  <li><a href="#topology">Search topologies</a></li>
-  <li><a href="#arms">Arms and the race</a></li>
-  <li><a href="#routes">Bench routes: capabilities, red, blue</a></li>
-  <li><a href="#armsrace">The red and blue arms race</a></li>
-  <li><a href="#scenarios">Climb scenarios</a></li>
-  <li><a href="#patterns">Interaction patterns</a></li>
-  <li><a href="#protocol">Climb protocol</a></li>
-  <li><a href="#benchmarks">Benchmarks</a></li>
-  <li><a href="#adapters">Target adapters</a></li>
-  <li><a href="#convergence">Convergence evidence</a></li>
-  <li><a href="#reuse">What is reused, what is new</a></li>
-  <li><a href="#open">Open decisions</a></li>
-  <li><a href="#found">What the first build found</a></li>
+  <li><a href="#loop">The loop</a></li>
+  <li><a href="#layering">Layering and ports</a></li>
+  <li><a href="#evaluation">Evaluation that cannot be gamed</a></li>
+  <li><a href="#spend">Spend</a></li>
+  <li><a href="#ledger">Ledger and replay</a></li>
+  <li><a href="#components">Harness as components</a></li>
+  <li><a href="#search">Search</a></li>
+  <li><a href="#modes">Run modes</a></li>
+  <li><a href="#steering">Steering</a></li>
+  <li><a href="#routes">Routes</a></li>
+  <li><a href="#targets">Targets, benchmarks and proposers</a></li>
+  <li><a href="#trajectories">Improvement trajectories</a></li>
+  <li><a href="#cli">The operator CLI</a></li>
+  <li><a href="#decisions">Architecture decisions</a></li>
+  <li><a href="#status">Status at a glance</a></li>
+  <li><a href="#next">What is planned next</a></li>
 </ol>
 </nav>
 
+<!-- ============================================================ -->
 <h2 id="what">1. What it is</h2>
-<p>Improving an agent harness today is a manual loop: change a prompt, a tool description or a loop setting; run a benchmark; compare; keep or revert. Coding agents can run that loop. auto-hillclimb makes the loop a program, so the parts that must not depend on an agent behaving well are enforced by code.</p>
 
-<div class="flow">
-  <div class="step s-born"><b>Baseline</b>score the current shape first</div>
-  <div class="step s-model"><b>Propose</b>a coding agent writes arms from the ledger and traces</div>
-  <div class="step s-gate"><b>Check</b>one change, surface only, evaluation untouched</div>
-  <div class="step s-gate"><b>Cheap stage</b>a small gate before the full run</div>
-  <div class="step s-born"><b>Full stage</b>the frozen benchmark, repeated trials</div>
-  <div class="step s-gate"><b>Select</b>the topology's rule, in code</div>
-  <div class="step s-born"><b>Record</b>every attempt, with cost</div>
+<p>auto-hillclimb is a <b>loop</b>, never a harness. The thing it improves is a <b>harness</b>: the files and settings around a fixed model (its instructions, tool set, skills, notes, settings, workflow graph or source). The loop owns the budget, the freeze of the evaluation, the selection rule and the ledger. Everything else is reached through ports: the <b>target</b> (the harness being improved), the <b>benchmark</b> (its cases and scorer) and the <b>proposer</b> (the agent that writes changes, a Claude Code session by default).</p>
+
+<p>An <b>operator</b> drives it: a person at a shell, or a coding agent given the repository. Every step is one command with an exit code (<a href="#cli">the operator CLI</a>), so an agent can run a climb end to end and stop where a person must decide.</p>
+
+<div class="note gate"><b>The promise: it makes the attempt honest.</b> A proposer may be wrong, clever or careless; the loop does not depend on it behaving well. The evaluation is hashed and re-verified before each stage, the proposer works in a copy that holds no held-out case and no scorer, the base is scored twice to measure noise before any arm runs, every call that may spend reserves against one cap first, and every attempt, refused and crashed ones included, is one ledger row. A winner is named only when it clears the noise reading, the minimum effect and a held-out check against the unchanged base when the benchmark has held-out cases; without them a winner is reported unconfirmed and <code>release</code> refuses it.</div>
+
+<h3>The words of a climb</h3>
+<p>Defined once in the <a href="concepts/vocabulary.md">vocabulary</a>; the documentation map is the <a href="index.md">docs index</a>. Old spellings of each still read (<a href="#ledger">old spellings</a>).</p>
+<div class="scroll"><table>
+<tr><th>Word</th><th>Meaning</th><th>Status</th></tr>
+<tr><td><b>epoch</b></td><td>one pass of propose, check, build, spike run, full run, select and record; arms <code>e&lt;n&gt;-a1</code>, its control <code>e&lt;n&gt;-control</code>; the baseline is epoch 0</td><td><span class="st-word w-live">run live</span></td></tr>
+<tr><td><b>spike run</b> · <b>full run</b></td><td>stage <code>spike</code>: each arm once (trial 0) on the small spike set, gated by <code>spike_gate</code>; stage <code>full</code>: every arm the spike run passed, on every search case and trial beside the control. Selection reads the full run</td><td><span class="st-word w-offline">proved offline</span> · <span class="st-word w-live">run live</span></td></tr>
+<tr><td><b>the bar</b></td><td>the keep rule (<code>strategies/keep.py</code>): eligible, a lead past the noise reading and the minimum effect, each raised by the verifier margin</td><td><span class="st-word w-live">run live</span></td></tr>
+<tr><td><b>promote</b></td><td>in state <code>record</code>, the epoch's winner becomes the incumbent, the next harness; a <code>promote</code> event (<code>epoch</code>, <code>arm</code>, <code>from</code>) says so, once</td><td><span class="st-word w-live">run live</span>; the event <span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><b>confirm</b></td><td>state <code>finalise</code>: the held-out cases score the base and the incumbent once, and must agree that the incumbent leads</td><td><span class="st-word w-records">run on live records</span></td></tr>
+<tr><td><b>unconfirmed winner</b></td><td>a <code>reported</code> climb that scored no held-out case names its winner with the reason "a winner cleared the noise reading; unconfirmed: no held-out cases", and it is never released</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><b>release</b></td><td>the person-only step after a climb: <code>release-check</code> reads late outcomes, a person approves the <code>release</code> ask bound to the winner's fingerprint and patch, and <code>release</code> writes <code>release/&lt;arm&gt;.patch</code>; applying it is the person's act</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><b>harness versions</b></td><td><code>v0</code> is the base, each promoted arm the next (<code>v1</code>, <code>v2</code>, …), derived from the recorded selections and never stored; <code>report</code> and <code>status</code> show <code>v1 (e1-a1)</code>, <code>report --json</code> lists them</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><b><code>id_scheme</code></b></td><td>how a climb's ids name an epoch: <code>epoch</code> (<code>e1-a1</code>, <code>epoch-1/</code>) for every climb declared now; a <code>climb.json</code> written before the rename reads <code>round</code> and keeps its <code>r1-a1</code> ids, folders and asks</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+</table></div>
+<pre><code>an epoch's winner:   promoted (in the loop, state record)  →  confirmed (held-out, once, state finalise)  →  released (a person, after the climb)
+                     no held-out case scored             →  unconfirmed: reported, never released</code></pre>
+
+<!-- ============================================================ -->
+<h2 id="loop">2. The loop</h2>
+
+<p>A climb is one walk through a fixed state machine, from <code>declare</code> to exactly one terminal. The machine is code; no declaration adds a state or an edge, though a declaration can remove some (no spike cases, no held-out set, no control). <span class="src">engine/machine.py · docs/concepts/state-machine.md</span></p>
+
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 760 600" role="img" aria-labelledby="sm-title">
+<title id="sm-title">The climb state machine: declare, baseline, epochs of propose, check, build, spike, full, compose, select, record and reflect, then finalise, carry_over and one terminal</title>
+<defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+
+<!-- row A -->
+<rect class="gate" x="40" y="20" width="104" height="40" rx="8"/><text class="st" x="92" y="45" text-anchor="middle">declare</text>
+<rect class="born" x="200" y="20" width="104" height="40" rx="8"/><text class="st" x="252" y="45" text-anchor="middle">baseline</text>
+<path class="edge" d="M144,40 H198" marker-end="url(#ah)"/>
+<text class="s" x="330" y="34">a refusal at declare writes nothing and is not a terminal</text>
+<text class="s" x="330" y="50">baseline ends the climb reported when binds is declared</text>
+<text class="s" x="330" y="64">and the base does not show the fact</text>
+
+<!-- baseline to the epoch choice -->
+<path class="edge" d="M252,60 V84 H22 V300 H38" marker-end="url(#ah)"/>
+<text class="lbl" x="120" y="79">noise read</text>
+
+<!-- epoch frame -->
+<rect class="frame" x="8" y="100" width="744" height="262" rx="12"/>
+<text class="s" x="34" y="118">one epoch, while an epoch remains</text>
+
+<!-- line 1 -->
+<rect class="model" x="40" y="150" width="104" height="40" rx="8"/><text class="st" x="92" y="175" text-anchor="middle">propose</text>
+<rect class="gate" x="184" y="150" width="104" height="40" rx="8"/><text class="st" x="236" y="175" text-anchor="middle">check</text>
+<rect class="box" x="328" y="150" width="104" height="40" rx="8"/><text class="st" x="380" y="175" text-anchor="middle">build</text>
+<rect class="gate" x="472" y="150" width="104" height="40" rx="8"/><text class="st" x="524" y="175" text-anchor="middle">spike</text>
+<rect class="born" x="616" y="150" width="104" height="40" rx="8"/><text class="st" x="668" y="175" text-anchor="middle">full</text>
+<path class="edge" d="M144,170 H182" marker-end="url(#ah)"/>
+<path class="edge" d="M288,170 H326" marker-end="url(#ah)"/>
+<path class="edge" d="M432,170 H470" marker-end="url(#ah)"/>
+<path class="edge" d="M576,170 H614" marker-end="url(#ah)"/>
+<path class="edge dash" d="M380,150 V132 H668 V148" marker-end="url(#ah)"/>
+<text class="lbl" x="524" y="127" text-anchor="middle">no spike cases</text>
+
+<!-- line 2 -->
+<polygon class="box" points="40,300 92,274 144,300 92,326"/><text class="s" x="92" y="304" text-anchor="middle">an epoch left?</text>
+<rect class="model" x="184" y="280" width="104" height="40" rx="8"/><text class="st" x="236" y="298" text-anchor="middle">reflect</text><text class="s" x="236" y="313" text-anchor="middle">if declared</text>
+<rect class="born" x="328" y="280" width="104" height="40" rx="8"/><text class="st" x="380" y="305" text-anchor="middle">record</text>
+<rect class="gate" x="472" y="280" width="104" height="40" rx="8"/><text class="st" x="524" y="305" text-anchor="middle">select</text>
+<rect class="model" x="616" y="280" width="104" height="40" rx="8"/><text class="st" x="668" y="298" text-anchor="middle">compose</text><text class="s" x="668" y="313" text-anchor="middle">if declared</text>
+<path class="edge" d="M92,274 V192" marker-end="url(#ah)"/>
+<text class="lbl" x="100" y="236">yes</text>
+<path class="edge" d="M668,190 V278" marker-end="url(#ah)"/>
+<path class="edge" d="M644,190 L550,278" marker-end="url(#ah)"/>
+<path class="edge" d="M616,300 H578" marker-end="url(#ah)"/>
+<path class="edge" d="M472,300 H434" marker-end="url(#ah)"/>
+<path class="edge" d="M328,300 H290" marker-end="url(#ah)"/>
+<path class="edge" d="M184,300 H146" marker-end="url(#ah)"/>
+<path class="edge" d="M380,320 V344 H118 V315" marker-end="url(#ah)"/>
+<text class="lbl" x="250" y="357" text-anchor="middle">no reflect</text>
+
+<!-- row C -->
+<path class="edge" d="M92,326 V398" marker-end="url(#ah)"/>
+<text class="lbl" x="100" y="384">no</text>
+<rect class="gate" x="40" y="400" width="104" height="40" rx="8"/><text class="st" x="92" y="425" text-anchor="middle">finalise</text>
+<rect class="born" x="236" y="400" width="104" height="40" rx="8"/><text class="st" x="288" y="418" text-anchor="middle">carry_over</text><text class="s" x="288" y="433" text-anchor="middle">if declared</text>
+<rect class="gate" x="430" y="400" width="104" height="40" rx="8"/><text class="st" x="482" y="425" text-anchor="middle">reported</text>
+<path class="edge" d="M144,420 H234" marker-end="url(#ah)"/>
+<text class="lbl" x="189" y="413" text-anchor="middle">winner kept</text>
+<path class="edge" d="M340,420 H428" marker-end="url(#ah)"/>
+<path class="edge" d="M92,440 V458 H482 V442" marker-end="url(#ah)"/>
+<text class="lbl" x="300" y="471" text-anchor="middle">otherwise</text>
+<text class="s" x="550" y="418">exactly one terminal</text>
+<text class="s" x="550" y="433">per climb, written once</text>
+
+<!-- row D -->
+<text class="lbl" x="40" y="500">every state after declare can also leave for:</text>
+<rect class="fail" x="40" y="512" width="104" height="36" rx="8"/><text class="st" x="92" y="535" text-anchor="middle">stopped</text>
+<text class="s" x="92" y="566" text-anchor="middle">the cap cannot cover the next call</text>
+<rect class="fail" x="290" y="512" width="104" height="36" rx="8"/><text class="st" x="342" y="535" text-anchor="middle">failed</text>
+<text class="s" x="342" y="566" text-anchor="middle">evaluation drift, base not scored</text>
+<rect class="amber" x="540" y="512" width="104" height="36" rx="8"/><text class="t" x="592" y="535" text-anchor="middle">paused</text>
+<text class="s" x="592" y="566" text-anchor="middle">not a terminal: run again to resume</text>
+</svg>
 </div>
-<p class="legend"><span style="background:var(--model)"></span>a model call <span style="background:var(--gate)"></span>a gate <span style="background:var(--born)"></span>where numbers are written <span style="background:var(--amber)"></span>a best-effort path <span style="background:var(--fail)"></span>a failure exit</p>
+<figcaption>A stage that leaves no arm (none accepted at <code>check</code>, none built, none past <code>spike</code>) goes straight to the next epoch. <code>stopped</code> and <code>failed</code> name a leader (promoted by an epoch, never confirmed), never a winner; only <code>reported</code> names a winner, confirmed or unconfirmed. The machine and its terminals are <span class="st-word w-live">run live</span>.</figcaption>
+</figure>
 
-<p>The loop owns the budget, the freeze, the selection rule and the ledger. Three things sit outside it and are reached through interfaces: the <b>target</b> harness being improved, the <b>benchmark</b> it is scored on, and the <b>proposer</b> that writes the arms (a coding agent, Claude Code by default).</p>
-
-<h2 id="levels">2. The levels of the design <span class="tag proposed">proposed</span></h2>
-<p>The design uses the same layering as a workflow engine (graph topologies) and an interactive runtime (a turn state machine and interaction patterns): a fixed machine, the shapes it allows, the recurring situations, and the rules that always hold.</p>
 <div class="scroll"><table>
-<tr><th>Level</th><th>What it fixes</th><th>Chosen by</th><th>Section</th></tr>
-<tr><td><b>Climb state machine</b></td><td>The steps of one attempt and their order</td><td>Code; the same for every climb</td><td>4</td></tr>
-<tr><td><b>Mode</b></td><td>Who drives the machine: code, a person with an agent, or an agent alone</td><td>How the climb is started</td><td>5</td></tr>
-<tr><td><b>Search topology</b></td><td>The shape of the lineage of candidates</td><td>The climb's declaration</td><td>6, 7, 9</td></tr>
-<tr><td><b>Bench route</b></td><td>What kind of result is scored: capability, an attack, or a defence</td><td>The climb's declaration</td><td>8</td></tr>
-<tr><td><b>Climb scenario</b></td><td>What winning means, which sets the gates</td><td>The climb's declaration</td><td>10</td></tr>
-<tr><td><b>Interaction pattern</b></td><td>The hand-overs a climb is expected to make between the parties</td><td>Descriptive; a mismatch is a diagnostic</td><td>11</td></tr>
-<tr><td><b>Climb protocol</b></td><td>The invariants that hold whatever the proposer does</td><td>Code; a violation always fails</td><td>12</td></tr>
-<tr><td><b>Ledger</b></td><td>What one climb actually did</td><td>Written by the loop</td><td>3</td></tr>
-</table></div>
-<p>They nest. A ledger is one path through an interaction pattern. A pattern lives inside a mode and a topology. A topology is a way of driving the state machine, and the protocol holds over all of it.</p>
-<pre><code>ledger  ∈  interaction pattern  ⊆  mode × topology  ⊆  climb state machine
-                        the climb protocol holds over every ledger</code></pre>
-
-<h2 id="modules">3. Core modules</h2>
-<p>One package, layered so that imports point down. The stack and conventions follow the author's earlier harness work: Python, a typed model at every boundary, ports as protocols, declared configuration, one service layer under every mode.</p>
-<pre><code>auto_hillclimb/
-├── core/          the types and the ports; imports nothing internal
-├── engine/        the climb state machine
-├── strategies/    one search topology each
-├── services/      one concern each, behind a port
-├── adapters/
-│   ├── targets/     one per harness being improved
-│   ├── benchmarks/  one per task set
-│   ├── proposers/   one per kind of proposer
-│   └── common/      what more than one adapter needs
-├── modes/         workflow, interactive, auto
-└── api/           command line, tool server, reports</code></pre>
-<div class="scroll"><table>
-<tr><th>Module</th><th>Holds</th><th>May import</th></tr>
-<tr><td><code>core/</code></td><td>The declared types: <code>Climb</code> (target, surface, benchmark, route, scenario, topology, budget), <code>Arm</code> (a diff, its parent, what it changes, its provenance), <code>Attempt</code> (an arm's results, cost, time, status), <code>Pool</code>, <code>Ledger</code>. The ports: <code>TargetAdapter</code>, <code>BenchmarkAdapter</code>, <code>Proposer</code>, <code>SearchStrategy</code>, <code>LedgerStore</code>, <code>Sandbox</code>, <code>Meter</code></td><td>nothing internal</td></tr>
-<tr><td><code>engine/</code></td><td>The state machine: its states, the transitions, the checks on an arm, the choke point every evaluation and model call passes through</td><td><code>core</code></td></tr>
-<tr><td><code>strategies/</code></td><td><code>line</code>, <code>race</code>, <code>archive</code>, <code>frontier</code>, <code>arms_race</code></td><td><code>core</code></td></tr>
-<tr><td><code>services/budget</code></td><td>The spend cap, the evaluation cap, the time bound, stop conditions</td><td><code>core</code>, <code>engine</code></td></tr>
-<tr><td><code>services/metering</code></td><td>Tokens and cost per call from the trace and a price table, for targets that report none</td><td><code>core</code></td></tr>
-<tr><td><code>services/sandbox</code></td><td>The proposer's working copy: only the mutable surface, the evaluation out of reach</td><td><code>core</code></td></tr>
-<tr><td><code>services/scoring</code></td><td>Deterministic checks, judges with measured agreement, the noise floor, intervals</td><td><code>core</code></td></tr>
-<tr><td><code>services/ledger</code></td><td>One schema for every climb; file and database stores</td><td><code>core</code></td></tr>
-<tr><td><code>services/report</code></td><td>The scoreboard and the written report, generated from the ledger</td><td><code>core</code></td></tr>
-<tr><td><code>adapters/</code></td><td>Each adapter implements one port and imports its target's or benchmark's own library</td><td><code>core</code></td></tr>
-<tr><td><code>modes/</code></td><td>Who answers at <code>propose</code>, <code>select</code> and <code>promote</code></td><td><code>core</code>, <code>engine</code>, <code>services</code></td></tr>
-<tr><td><code>api/</code></td><td>The command line, the tools a coding-agent session calls, the skill and the proposer prompt</td><td>everything above</td></tr>
-</table></div>
-<p>Two rules, to be held by a test: an adapter never imports another adapter, and nothing below <code>modes/</code> knows which mode is running. As built, <code>api/</code> names no adapter either: each is found by name through an entry-point group (<code>auto_hillclimb.targets</code>, <code>auto_hillclimb.benchmarks</code>, <code>auto_hillclimb.proposers</code>), so a target for another harness is a separate package that registers itself.</p>
-
-<h2 id="machine">4. Climb state machine</h2>
-<pre><code>declare ─▶ baseline ─▶ ┌─ propose ─▶ check ─▶ build ─▶ cheap stage ─▶ full stage ─▶ select ─▶ record ─┐
-                       └──────────────────────── next round, while budget remains ◀──────────────────┘
-                                                                                          │
-                                                             finalise (held-out set, once) ─▶ promote | report</code></pre>
-<div class="scroll"><table>
-<tr><th>State</th><th>What happens</th><th>Exits</th></tr>
-<tr><td><code>declare</code></td><td>The climb is validated: target, surface, benchmark, route, scenario, topology, budget</td><td>refused when anything is missing</td></tr>
-<tr><td><code>baseline</code></td><td>The current shape is scored with repeats before any change. An A/A run sets the noise floor</td><td>stops when the baseline cannot run</td></tr>
-<tr><td><code>propose</code></td><td>The proposer receives a working copy holding only the mutable surface, plus the ledger and earlier traces, and returns arms as diffs</td><td>none returned ends the round</td></tr>
-<tr><td><code>check</code></td><td>Each arm touches only the declared surface, is one change, leaves the evaluation alone, and states its provenance</td><td>a failing arm is recorded and dropped</td></tr>
-<tr><td><code>build</code></td><td>The target adapter turns the diff into a runnable variant</td><td>a crash is recorded as a crash</td></tr>
-<tr><td><code>cheap stage</code></td><td>A small sample and the deterministic checks</td><td>below the gate, the arm stops here</td></tr>
-<tr><td><code>full stage</code></td><td>The frozen benchmark, with repeated trials</td><td>a timeout is a recorded failure</td></tr>
-<tr><td><code>select</code></td><td>The topology's rule decides what is kept and what the next round starts from</td><td></td></tr>
-<tr><td><code>record</code></td><td>The attempt is written: diff, parent, scores per case, cost, time, status, the proposer's session</td><td></td></tr>
-<tr><td><code>finalise</code></td><td>The held-out set is scored once for the surviving candidates. It cannot be repeated</td><td></td></tr>
-<tr><td><code>promote</code></td><td>The adapter makes the winner current, or the climb ends with a report and no change</td><td></td></tr>
-</table></div>
-<p>A climb has exactly one terminal: <code>promoted</code>, <code>reported</code> (finished, nothing promoted), <code>stopped</code> (budget, time or a stop request) or <code>failed</code>.</p>
-
-<h3 id="loop">The hill-climb loop</h3>
-<p>The loop is the repeating middle of the state machine: everything from <code>propose</code> to <code>record</code>, run once per round. <code>declare</code> and <code>baseline</code> happen once before it; <code>finalise</code> and <code>promote</code> happen once after it. The simplest published form of the loop is nine steps on one file with one score: read, propose, edit, commit, evaluate, parse, keep or reset, log, repeat. The loop below is that loop with the steps the wider survey adds.</p>
-
-<pre class="mermaid">
-flowchart TD
-  BASE["baseline + noise floor<br/>scored once, before the loop"] --> READ
-  READ["1 read<br/>the surface, the ledger, earlier traces"] --> PROP["2 propose<br/>the proposer writes arms as diffs"]
-  PROP --> CHK{"3 check<br/>surface only · one change ·<br/>evaluation untouched"}
-  CHK -- "refused" --> LOG
-  CHK --> SNAP["4 snapshot<br/>the arm is stored: diff + parent"]
-  SNAP --> BUILD["5 build<br/>the adapter makes a runnable variant"]
-  BUILD -- "crash" --> LOG
-  BUILD --> CHEAP{"6 cheap stage<br/>small sample, deterministic checks"}
-  CHEAP -- "below the gate" --> LOG
-  CHEAP --> FULL["7 full stage<br/>the frozen benchmark, repeated trials"]
-  FULL -- "timeout" --> LOG
-  FULL --> SCORE["8 score<br/>per case, per route, with cost"]
-  SCORE --> SEL{"9 select<br/>the topology's rule"}
-  SEL -- "kept: joins the pool" --> LOG
-  SEL -- "not kept: stays in the ledger" --> LOG
-  LOG["10 record<br/>one ledger row per attempt"] --> BUD{"11 budget left<br/>and rounds left?"}
-  BUD -- "yes: next round" --> READ
-  BUD -- "no" --> FIN["finalise + promote or report<br/>once, after the loop"]
-
-  classDef fail fill:#fde2e2,stroke:#c0392b,color:#000
-  classDef born fill:#dbe9fb,stroke:#2e6fbd,color:#000
-  classDef model fill:#e8defa,stroke:#6c3fb5,color:#000
-  classDef gate fill:#dcf3e1,stroke:#2e8b57,color:#000
-  classDef plain fill:#f4f1ea,stroke:#8a857a,color:#000
-  class PROP model
-  class CHK,CHEAP,SEL,BUD gate
-  class BASE,SNAP,SCORE,LOG,FIN born
-  class READ,BUILD,FULL plain
-</pre>
-<p class="legend"><span style="background:var(--model)"></span>a model call <span style="background:var(--gate)"></span>a gate <span style="background:var(--born)"></span>where numbers are written. Every exit from a gate reaches <b>record</b>: a refused arm, a crash, a failed gate and a timeout are each one ledger row.</p>
-
-<h3>How the loop maps to the states and to the nine-step loop</h3>
-<div class="scroll"><table>
-<tr><th>Loop step</th><th>State</th><th>In the nine-step experiment loop</th><th>What this design changes</th></tr>
-<tr><td>1 read</td><td><code>propose</code> (its input)</td><td>1 read the agent file and results so far</td><td>The proposer also reads raw traces, and only inside a working copy that holds the surface</td></tr>
-<tr><td>2 propose</td><td><code>propose</code></td><td>2 propose a change</td><td>Several arms a round where the topology asks for them, each with its provenance</td></tr>
-<tr><td>3 check</td><td><code>check</code></td><td>none: "do not modify the eval" is an instruction</td><td>Code refuses an arm that touches the evaluation or more than its surface</td></tr>
-<tr><td>4 snapshot</td><td><code>check</code> → <code>build</code></td><td>3 edit the file, 4 commit</td><td>The arm is a diff with a parent pointer, so a pool can branch</td></tr>
-<tr><td>5 build</td><td><code>build</code></td><td>none: the file is the agent</td><td>The target adapter builds the variant, so the target can be any harness</td></tr>
-<tr><td>6 cheap stage</td><td><code>cheap stage</code></td><td>none</td><td>A small gate before paying for the full run</td></tr>
-<tr><td>7 full stage</td><td><code>full stage</code></td><td>5 run the evaluation</td><td>Repeated trials; a time bound imposed from outside</td></tr>
-<tr><td>8 score</td><td><code>full stage</code> → <code>select</code></td><td>6 parse scores from the output</td><td>Scores per case and per route, with metered cost, not one parsed number</td></tr>
-<tr><td>9 select</td><td><code>select</code></td><td>7 keep the commit if improved, reset if worse</td><td>The topology's rule; a line is one of five; the win must clear the noise floor</td></tr>
-<tr><td>10 record</td><td><code>record</code></td><td>8 log the result to a table</td><td>One schema; refused arms, crashes and cost included; the proposer's session kept</td></tr>
-<tr><td>11 budget</td><td>the round edge</td><td>9 repeat forever</td><td>The loop stops at a spend cap, a round count or a stop request</td></tr>
+<tr><th>State</th><th>What happens</th></tr>
+<tr><td><code>declare</code></td><td>The declaration is validated; the target's surface must equal the declared one; the held-out set is checked for leaks; the run directory is created, or the stored declaration is compared with this one. A refusal writes nothing (CLI exit 2).</td></tr>
+<tr><td><code>baseline</code></td><td>The evaluation's hashes are verified. The base arm is built and scored on every full-stage case for every trial, twice (<code>base</code> and <code>base-repeat</code>) with the default <code>noise_reading: repeat</code>, and the noise reading is computed.</td></tr>
+<tr><td><code>propose</code></td><td>Failed cases are routed (with <code>failure_routing</code>), a working copy is opened, the proposer is called once through the spend gate, and one arm is collected from each slot it touched. With <code>proposer: operator</code> the epoch is handed to the operator instead: the working copy is written to <code>operator/epoch-&lt;n&gt;/workcopy/</code> and the climb pauses before anything is reserved (<code>run</code> exits 6) until <code>propose</code> hands the arms in.</td></tr>
+<tr><td><code>check</code></td><td>Each arm is checked by the engine (<code>engine/checks.py</code>, <a href="#evaluation">the arm check</a>) and against the owner's refusals. Refused arms are recorded, never built or charged.</td></tr>
+<tr><td><code>build</code></td><td>A control is added unless <code>control: false</code>; the target builds each arm. A target's own check can refuse one (<code>ArmRefused</code>).</td></tr>
+<tr><td><code>spike</code></td><td>The spike run: each arm runs trial 0 of every spike case; a failed hard gate, <code>spike_gate</code> or <code>spike_gate_over_incumbent</code> stops a candidate. Controls are never gated.</td></tr>
+<tr><td><code>full</code></td><td>The full run: hashes verified again; each surviving arm runs every full-stage case for every trial, reusing cells already run. Each cell runs in the climb's <a href="#modes">run mode</a>.</td></tr>
+<tr><td><code>compose</code></td><td>With <code>compose: true</code> and at least two parts: one call writes one composed arm <code>e&lt;n&gt;-c1</code>, which is checked, built and staged like any arm.</td></tr>
+<tr><td><code>select</code></td><td>The topology's keep rule picks the epoch's winner or none.</td></tr>
+<tr><td><code>record</code></td><td>One ledger row per arm; the selection and the new incumbent are saved to <code>state.json</code>. Promote happens here: when the epoch has a winner it becomes the incumbent, the next harness (v1, v2, …), and a <code>promote</code> event says so.</td></tr>
+<tr><td><code>reflect</code></td><td>With <code>reflect: true</code>: one call reads the epoch and returns a reading per arm and at most one lesson.</td></tr>
+<tr><td><code>finalise</code></td><td>Confirm. With held-out cases: hashes verified, the base and the incumbent scored on the held-out set once, and the held-out rule confirms the winner or drops it ("not confirmed"). With none scored (none declared, or none kept by <code>case_ids</code>), the winner is named unconfirmed (<code>core/thresholds.UNCONFIRMED</code>).</td></tr>
+<tr><td><code>carry_over</code></td><td>With <code>carry_over</code> declared and a winner kept: base and winner run again on each declared model. The cap running out ends this stage, not the climb.</td></tr>
 </table></div>
 
-<h3>Convergence on the loop</h3>
-<p>Seven published loops were compared step by step: the two autoresearch loops and the five optimisers of section 15. Counts are out of seven. The loop's skeleton is unanimous; the systems differ in the gates and in how the loop ends.</p>
-<div class="scroll"><table>
-<tr><th>Loop step</th><th>Agreement</th><th>How they differ</th></tr>
-<tr><td>Propose a change to a mutable surface</td><td class="yes">7 of 7</td><td>One file, a code string, named text pieces, or a whole source tree</td></tr>
-<tr><td>Store the candidate before or as it is scored</td><td class="yes">7 of 7</td><td>A commit, a diff with a parent, a file by name, a pool entry</td></tr>
-<tr><td>Run a fixed evaluation and read a score</td><td class="yes">7 of 7</td><td>One number in six; one system also keeps named objectives</td></tr>
-<tr><td>Record the attempt</td><td class="yes">7 of 7</td><td>Fields vary widely; cost is recorded by none for every attempt</td></tr>
-<tr><td>Repeat</td><td class="yes">7 of 7</td><td>Forever in the two autoresearch loops; a fixed count or cap in the five optimisers</td></tr>
-<tr><td>The proposer reads earlier results</td><td class="part">6 of 7</td><td>One system shows its proposer a single failing task and no history</td></tr>
-<tr><td>A cheap check before the full evaluation</td><td class="part">5 of 7</td><td>A smoke or compile gate, a small sample, or a reflect-and-debug round. Neither autoresearch loop has one</td></tr>
-<tr><td>Failed attempts are recorded too</td><td class="part">6 of 7</td><td>As a crash row, a null score, or a zero; one system drops them</td></tr>
-<tr><td>Keep the pool; never reset on a loss</td><td class="part">5 of 7</td><td>The two autoresearch loops reset; the five optimisers keep everything that runs</td></tr>
-<tr><td>A check, in code, that the arm left the evaluation alone</td><td class="no">2 of 7</td><td>The rest rely on instruction or on nothing</td></tr>
-<tr><td>A baseline scored before the first change</td><td class="part">stated in 2</td><td>Explicit in the two autoresearch loops. The archive systems start from a scored seed; this was not checked in detail for all five</td></tr>
-<tr><td>A noise floor before any win is counted</td><td class="no">0 of 7</td><td>One system reports an interval; none sets a floor</td></tr>
-</table></div>
-<p>So the answer to "is there a converged loop" is yes for its skeleton (propose, store, evaluate, record, repeat) and for two additions most systems make (a cheap check first, and keeping losers). The check on the arm, the noise floor and the budget edge are this design's, drawn from our own practice and from the one or two systems that have each.</p>
+<!-- ============================================================ -->
+<h2 id="layering">3. Layering and ports</h2>
 
-<h2 id="modes">5. Three modes</h2>
-<p>A mode says who drives the state machine. All three write the same ledger and obey the same protocol.</p>
+<p>Imports point down only. <code>tests/test_layering.py</code> reads every module with <code>ast</code> and fails on an import the table below does not allow. Nothing below <code>steering</code> knows who steers a climb. The composition root (<code>api/compose.py</code>) names no adapter: each is found by name in an entry-point group. <span class="st-word w-offline">proved offline</span> (a test over the source)</p>
+
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-labelledby="ly-title">
+<title id="ly-title">Layers: api over steering, over engine, strategies, services and adapters, over core</title>
+<defs>
+  <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<rect class="box" x="40" y="14" width="680" height="44" rx="8"/>
+<text class="t" x="56" y="41">api</text><text class="s" x="96" y="41">the CLI, the composition root, one module per command group; may import everything</text>
+<rect class="box" x="40" y="90" width="520" height="44" rx="8"/>
+<text class="t" x="56" y="117">steering</text><text class="s" x="128" y="117">workflow · interactive · auto · routes · arms race · widen · replay</text>
+<rect class="gate" x="40" y="168" width="150" height="66" rx="8"/>
+<text class="t" x="115" y="190" text-anchor="middle">engine</text><text class="s" x="115" y="207" text-anchor="middle">machine · checks</text><text class="s" x="115" y="222" text-anchor="middle">runner</text>
+<rect class="box" x="210" y="168" width="150" height="66" rx="8"/>
+<text class="t" x="285" y="190" text-anchor="middle">strategies</text><text class="s" x="285" y="207" text-anchor="middle">race · line · archive</text><text class="s" x="285" y="222" text-anchor="middle">frontier · keep</text>
+<rect class="born" x="380" y="168" width="170" height="66" rx="8"/>
+<text class="t" x="465" y="190" text-anchor="middle">services</text><text class="s" x="465" y="207" text-anchor="middle">budget · metering · ledger</text><text class="s" x="465" y="222" text-anchor="middle">sandbox · priors · …</text>
+<rect class="model" x="570" y="168" width="150" height="66" rx="8"/>
+<text class="t" x="645" y="190" text-anchor="middle">adapters</text><text class="s" x="645" y="207" text-anchor="middle">import only core</text><text class="s" x="645" y="222" text-anchor="middle">and adapters/common</text>
+<rect class="box" x="40" y="262" width="680" height="50" rx="8"/>
+<text class="t" x="56" y="292">core</text><text class="s" x="100" y="292">the declaration, the records, the ports (core/ports.py), errors, renamed names; imports nothing internal</text>
+<path class="edge" d="M300,58 V88" marker-end="url(#ah2)"/>
+<path class="edge" d="M115,134 V166" marker-end="url(#ah2)"/>
+<path class="edge" d="M285,134 V166" marker-end="url(#ah2)"/>
+<path class="edge" d="M465,134 V166" marker-end="url(#ah2)"/>
+<path class="edge dash" d="M645,58 V166" marker-end="url(#ah2)"/>
+<text class="lbl" x="653" y="112">by entry point</text>
+<path class="edge" d="M115,234 V260" marker-end="url(#ah2)"/>
+<path class="edge" d="M285,234 V260" marker-end="url(#ah2)"/>
+<path class="edge" d="M465,234 V260" marker-end="url(#ah2)"/>
+<path class="edge" d="M645,234 V260" marker-end="url(#ah2)"/>
+</svg>
+</div>
+<figcaption>An adapter never imports another adapter; code more than one adapter shares lives in <code>adapters/common</code>.</figcaption>
+</figure>
+
+<div class="scroll"><table class="narrow">
+<tr><th>Layer</th><th>May import</th></tr>
+<tr><td><code>core</code></td><td>nothing internal</td></tr>
+<tr><td><code>engine</code>, <code>strategies</code></td><td><code>core</code></td></tr>
+<tr><td><code>services</code></td><td><code>core</code>, and other services</td></tr>
+<tr><td><code>adapters</code></td><td><code>core</code> and <code>adapters/common</code></td></tr>
+<tr><td><code>steering</code></td><td><code>core</code>, <code>engine</code>, <code>strategies</code>, <code>services</code></td></tr>
+<tr><td><code>api</code></td><td>everything (the composition root)</td></tr>
+</table></div>
+
+<h3>The ports</h3>
+<p>Every port is a <code>typing.Protocol</code> in <code>core/ports.py</code>. The engine sees only these; the composition root plugs implementations in.</p>
+
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 760 446" role="img" aria-labelledby="pt-title">
+<title id="pt-title">The ports in core/ports.py around the engine, with what implements each</title>
+<defs>
+  <marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<text class="lbl" x="20" y="22">implemented by adapters (entry points)</text>
+<rect class="box" x="20" y="32" width="256" height="66" rx="8"/><text class="t" x="32" y="53">TargetAdapter</text><text class="s" x="32" y="71">+ Preflight · Componented · Confined</text><text class="s" x="32" y="87">+ ModeCapable · Conversing · LoopRunner</text>
+<rect class="born" x="20" y="108" width="256" height="50" rx="8"/><text class="t" x="32" y="129">BenchmarkAdapter</text><text class="s" x="32" y="147">+ LeakMarked</text>
+<rect class="model" x="20" y="168" width="256" height="50" rx="8"/><text class="t" x="32" y="189">Proposer</text><text class="s" x="32" y="207">+ Composer · Reflector · Handover</text>
+<rect class="box" x="20" y="228" width="256" height="40" rx="8"/><text class="t" x="32" y="253">FailureClassifier</text>
+
+<rect class="gate" x="306" y="140" width="148" height="76" rx="10"/>
+<text class="t" x="380" y="168" text-anchor="middle">engine</text>
+<text class="s" x="380" y="186" text-anchor="middle">machine.py · runner.py</text>
+<text class="s" x="380" y="200" text-anchor="middle">checks.py</text>
+
+<text class="lbl" x="484" y="22">implemented by services, strategies, the runner</text>
+<rect class="born" x="484" y="32" width="256" height="38" rx="8"/><text class="t" x="496" y="56">LedgerStore</text><text class="s" x="620" y="56">FileLedger</text>
+<rect class="box" x="484" y="78" width="256" height="38" rx="8"/><text class="t" x="496" y="102">Sandbox</text><text class="s" x="620" y="102">DirSandbox</text>
+<rect class="gate" x="484" y="124" width="256" height="38" rx="8"/><text class="t" x="496" y="148">SpendGate</text><text class="s" x="620" y="148">BudgetGuard</text>
+<rect class="born" x="484" y="170" width="256" height="38" rx="8"/><text class="t" x="496" y="194">Meter</text><text class="s" x="620" y="194">PriceTableMeter</text>
+<rect class="gate" x="484" y="216" width="256" height="38" rx="8"/><text class="t" x="496" y="240">NestedCalls</text><text class="s" x="620" y="240">CellCalls (mode auto)</text>
+<rect class="box" x="484" y="262" width="256" height="48" rx="8"/><text class="t" x="496" y="282">SearchStrategy</text><text class="s" x="496" y="299">race · line · archive · frontier</text>
+
+<rect class="model" x="20" y="350" width="230" height="56" rx="8"/><text class="t" x="32" y="372">OwnerSimulator</text><text class="s" x="32" y="390">interactive steering: scripted · agent</text>
+<rect class="model" x="265" y="350" width="230" height="56" rx="8"/><text class="t" x="277" y="372">Driver</text><text class="s" x="277" y="390">auto steering: scripted · agent</text>
+<rect class="model" x="510" y="350" width="230" height="56" rx="8"/><text class="t" x="522" y="372">UserSource → UserSimulator</text><text class="s" x="522" y="390">mode interactive: golden · agent</text>
+<text class="lbl" x="20" y="430">seats a model or a script fills; each model call metered once (runner: owner_call · drive_call · MeteredUser)</text>
+
+<path class="edge" d="M276,65 L304,160" marker-end="url(#ah3)"/>
+<path class="edge" d="M276,133 L304,172" marker-end="url(#ah3)"/>
+<path class="edge" d="M276,193 L304,186" marker-end="url(#ah3)"/>
+<path class="edge" d="M276,248 L304,202" marker-end="url(#ah3)"/>
+<path class="edge" d="M482,51 L456,158" marker-end="url(#ah3)"/>
+<path class="edge" d="M482,97 L456,166" marker-end="url(#ah3)"/>
+<path class="edge" d="M482,143 L456,174" marker-end="url(#ah3)"/>
+<path class="edge" d="M482,189 L456,184" marker-end="url(#ah3)"/>
+<path class="edge" d="M482,235 L456,196" marker-end="url(#ah3)"/>
+<path class="edge" d="M482,286 L456,208" marker-end="url(#ah3)"/>
+<path class="edge dash" d="M135,348 V318 H340 V218" marker-end="url(#ah3)"/>
+<path class="edge dash" d="M380,348 V218" marker-end="url(#ah3)"/>
+<path class="edge dash" d="M625,348 V326 H420 V218" marker-end="url(#ah3)"/>
+</svg>
+</div>
+<figcaption>The optional ports are found with <code>isinstance</code>: a target without <code>Preflight</code> is simply not preflighted; one without <code>ModeCapable</code> runs <code>workflow</code> only; a climb in mode <code>interactive</code> needs <code>Conversing</code>; a target with <code>LoopRunner</code> makes every model call of its loop through <code>NestedCalls</code>; a climb that declares <code>compose</code> or <code>reflect</code> is refused at declare unless its proposer implements <code>Composer</code> or <code>Reflector</code>; a proposer with <code>Handover</code> hands each epoch to the operator. Seven entry-point groups find adapters by name: targets, benchmarks, proposers, failure_classifiers, owners, drivers, users (<code>pyproject.toml</code>). <code>tests/contracts/</code> holds one contract suite each for targets, benchmarks and proposers.</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="evaluation">4. Evaluation that cannot be gamed</h2>
+
+<p>The thing being evaluated cannot edit the evaluation, and nobody can edit it quietly in the middle of a climb. <span class="src">engine/checks.py · services/sandbox.py · strategies/keep.py · docs/concepts/frozen-evaluation.md · docs/concepts/selection.md</span></p>
+
 <div class="cols">
-  <div class="card"><h3>Workflow</h3>
-    <p><b>Code drives.</b> The climb is a declared run: a fixed number of rounds, a fixed topology, a spend cap. The engine calls the proposer once per round. It is durable and resumes where it stopped. It promotes nothing by default and ends with a report.</p>
-    <p>For: a known question, scheduled or overnight runs, a promotion gate in continuous integration.</p></div>
-  <div class="card"><h3>Interactive</h3>
-    <p><b>A person drives, with an agent.</b> From a coding-agent session the person starts a climb, reads the scoreboard, asks why an arm lost, adds an arm of their own, redirects the search, and decides what is promoted. Decisions are collected into batches.</p>
-    <p>For: design work where the picks are the person's, and anything that ends in a merge.</p></div>
-  <div class="card"><h3>Auto <span class="tag proposed">name open</span></h3>
-    <p><b>An agent drives.</b> A long-running agent is given a goal and a budget and runs climbs as it sees fit: it chooses the scenario and topology for each, starts sub-agents (one per arm, or one per climb), reads the results and decides the next climb. It pauses and hands a batch of decisions to a person only at the gates the protocol names.</p>
-    <p>For: an open-ended goal such as "raise this benchmark" over many hours, as a background task.</p></div>
+<div class="card green"><h3>Frozen hashes</h3><p>The benchmark hash (its cases) and the scorer hash (judge model and prompt, rubric, matching rules, the reward function) are written into <code>climb.json</code> at declare and re-verified before <code>baseline</code>, <code>spike</code>, <code>full</code> and <code>finalise</code>. A difference is <code>EvaluationDrift</code>: the climb ends <code>failed</code>. The declaration is fingerprinted, and the base's surface content is hashed (<code>base_hash</code>, read where the target lays each file from: <code>SurfaceSourced</code>, else the surface root) and re-checked on every resume. <span class="st-word w-live">run live</span></p></div>
+<div class="card purple"><h3>The proposer's working copy</h3><p>A fresh temporary folder per call: one writable copy of the surface per slot, and read-only evidence (the ledger without finalise rows, search cells, trimmed traces, earlier arms' diffs, feedback). Never in it: held-out cases or cells, the benchmark's rubric and scorer, the loop's code, the key, cases routed away from the harness. The engine computes every diff itself. <span class="st-word w-live">run live</span></p></div>
+<div class="card green"><h3>The arm check</h3><p>In order, in <code>engine/checks.check_arm</code>: no symlinks, text only, a manifest with changes and provenance, at least one change, every path inside the surface's globs, at most <code>max_files_changed</code> files, <b>no grader text</b> (files and manifest), every change in an opened component, and <b>at most <code>max_axes_per_arm</code> axes</b> (one by default; a composed arm exempt). Then the owner's refusals and the target's own check at build. <span class="st-word w-offline">proved offline</span> for components, axes and the tripwire; the rest <span class="st-word w-live">run live</span></p></div>
 </div>
-<div class="scroll"><table>
-<tr><th>Who answers at</th><th>Workflow</th><th>Interactive</th><th>Auto</th></tr>
-<tr><td>Which climb to run next</td><td>the declaration</td><td>the person</td><td>the agent</td></tr>
-<tr><td><code>propose</code></td><td>the proposer</td><td>the proposer and the person</td><td>the proposer, often as sub-agents</td></tr>
-<tr><td><code>select</code></td><td>the topology's rule</td><td>the rule, shown to the person</td><td>the rule</td></tr>
-<tr><td><code>promote</code></td><td>nobody: it reports</td><td>the person</td><td>the agent proposes; a person approves</td></tr>
-<tr><td>Stopping</td><td>rounds or budget</td><td>the person</td><td>goal met, budget, or a stop request</td></tr>
-</table></div>
-<p>Auto mode is the workflow engine with an agent in the seat a declaration would fill. The agent can decide what to try. It cannot raise its own budget, touch the evaluation, skip the baseline, or promote unseen. In every mode the budget, the freeze and the record belong to the engine.</p>
 
-<h2 id="topology">6. Search topologies</h2>
-<p>The shape of the lineage of candidates. This is where existing systems differ most, so it is a pluggable strategy.</p>
-<div class="scroll"><table>
-<tr><th>Topology</th><th>Rule</th><th>Good for</th><th>Seen in</th></tr>
-<tr><td><b>Line</b></td><td>Keep the change if it scores higher, otherwise reset</td><td>A small surface, cheap evaluation, overnight runs</td><td>autoresearch, autoresearch-agents</td></tr>
-<tr><td><b>Race</b></td><td>Several arms from one base, one change each; the best wins if it clears the noise floor; a control runs beside them</td><td>Comparing named alternatives with evidence</td><td>our own epochs</td></tr>
-<tr><td><b>Archive tree</b></td><td>Every working candidate is kept. A parent is sampled with a weight that rises with score and falls with its number of children</td><td>Long searches where a weaker variant can lead to a later win</td><td>Darwin Gödel Machine, HyperAgents, ADAS</td></tr>
-<tr><td><b>Frontier</b></td><td>Keep whatever is best on at least one case; sample parents from that front</td><td>Benchmarks whose cases pull in different directions</td><td>GEPA; Meta-Harness as a derived view</td></tr>
-<tr><td><b>Arms race</b></td><td>Two climbs alternate, each freezing what the other just produced (section 9)</td><td>Hardening a harness against attacks</td><td>composite; not found in the systems read</td></tr>
-</table></div>
-<p>Whatever the topology, nothing is deleted: a discarded arm stays in the ledger with its diff. All five optimisers read keep a pool; the single reset-on-loss line is the outlier.</p>
+<h3>The grader-content tripwire</h3>
+<p>A benchmark may declare its grader's own text (<code>leak_markers()</code>, the <code>LeakMarked</code> port): fixed lines of a judge prompt, a reference solution, globs such as a task's test script. The engine looks for them in three places: under the surface's root at declare (the climb is refused at no spend), in the proposer's working copy before each call (the climb fails with <code>SandboxError</code>), and in each arm's files and manifest at check (the arm is refused). It is a tripwire, not the defence: when it fires, the read path that put the text there is the bug. <code>lab</code> and <code>terminal_bench</code> declare markers. <span class="st-word w-offline">proved offline</span></p>
 
-<h2 id="arms">7. Arms and the race</h2>
-<p>An <b>arm</b> is one candidate: a diff against a base, with a statement of what it changes and where the idea came from.</p>
-<div class="scroll"><table>
-<tr><th>Rule</th><th>Why</th></tr>
-<tr><td>One change per arm</td><td>So a difference in score has one cause</td></tr>
-<tr><td>The base arm is the current shape</td><td>A baseline is always what runs today</td></tr>
-<tr><td>A control arm with no change runs beside the others</td><td>It shows what the benchmark does when nothing changed</td></tr>
-<tr><td>Each race arm names its provenance</td><td>An arm comes from a named source (a reference harness, an earlier session, a design record), not from first principles</td></tr>
-<tr><td>An A/A run sets the noise floor first</td><td>A win smaller than the difference between two identical runs is not a win</td></tr>
-<tr><td>Every arm gets the same budget and the same cases</td><td>So arms are comparable</td></tr>
-<tr><td>A losing arm is kept in the ledger</td><td>Its failures become regression cases, and it may be a parent later</td></tr>
-</table></div>
-<p>The proposer writes the arms. The topology decides how many and from which base. The engine checks each one. In interactive mode a person can add an arm, and it goes through the same checks and the same scoring.</p>
-<pre><code>race:   base ─┬─ control (no change)
-              ├─ arm A  (one change, provenance: …)
-              ├─ arm B
-              └─ arm C        winner = best arm whose lead over base exceeds the noise floor, else none</code></pre>
+<h3>Selection: controls, noise, effect, margin, keep rule, held-out</h3>
+<ul>
+<li><b>Control arms.</b> Each epoch runs a rerun of the incumbent beside the candidates (unless <code>control: false</code>, and never in a line). A control is scored and listed and can never win; it is never gated at the spike run.</li>
+<li><b>The noise reading</b> ν is taken once, at the baseline: the mean over cases of how far <code>base</code> and <code>base-repeat</code> differ, read case by case so that flips in both directions are not cancelled out. With <code>noise_reading: none</code> no arm can be selected.</li>
+<li><b>The minimum effect</b> ε (<code>min_effect</code>, default 0.02) and <b>the verifier margin</b> m (by verifier class: <code>test</code> and <code>code_check</code> 0, calibrated blind judge 0.02, calibrated unblind 0.05, uncalibrated 0.10) raise both bars.</li>
+<li><b>Eligibility</b>: scored at the full run, no failed hard gate, no group below the incumbent's when <code>group_key</code> is set, every hard threshold met, and no other route's floor fallen.</li>
+</ul>
+<pre><code>kept(a)  ⇔  eligible(a)  ∧  Δa &gt; ν + m  ∧  Δa ≥ ε + m        Δa = S(a) − S(incumbent)
+winner   =  the kept arm with the largest lead; ties to the cheaper arm, then the lower id
+finalise :  confirmed(w) ⇔ H(w) &gt; H(base) on the held-out set, and the thresholds hold there</code></pre>
+<p>The held-out rule compares with the <b>base</b>, not the last incumbent: a chain of small wins has to add up to a win over where the climb started. A winner the held-out rule does not confirm ends the climb <code>reported</code> with no winner ("not confirmed"); a climb that scores no held-out case names its winner with the reason "a winner cleared the noise reading; unconfirmed: no held-out cases", and <code>release</code> refuses it (exit 5). Replay's current rule reads older run directories the same way. This is the <code>win_rule: beat_incumbent</code> default; <code>reach_thresholds</code> and <code>both</code> are the other values. Intervals in the report (Wilson, bootstrap, McNemar) are shown and never decide. <span class="st-word w-live">run live</span> (private harness) for case-level noise, minimum effect and pass^k, and the keep rule in the race; <span class="st-word w-records">run on live records</span> for verifier margins and held-out confirmation; <span class="st-word w-offline">proved offline</span> for group no-regression, per-route floors and the unconfirmed-winner reason.</p>
 
-<h2 id="routes">8. Bench routes: capabilities, red, blue</h2>
-<p>A route says what kind of result a case scores. Every case belongs to exactly one route, and a climb declares the route it is climbing on.</p>
+<!-- ============================================================ -->
+<h2 id="spend">5. Spend</h2>
+
+<p>One choke point holds the cap. Every cell, proposer, compose, reflect, classifier, driver and simulated owner call, every reply of a simulated user and every nested call of a target's loop reserves through <code>engine/runner.py</code> before it starts and settles after; the guard is <code>BudgetGuard</code> in <code>services/budget.py</code>. Nothing else touches it and nothing can raise the cap. <span class="st-word w-live">run live</span> for cells and the proposer; <span class="st-word w-offline">proved offline</span> for the rest. <span class="src">docs/concepts/spend.md</span></p>
+
+<pre><code>reserve(key)   start only if  spent + reserved + rate(key) ≤ cap   (and inside the key's phase cap)
+settle(r, x)   reserved −= r;  spent += x;  x becomes a measured rate
+release(r)     reserved −= r;  nothing spent (a call that never ran to an end)
+rate           the dearest measured cost so far for that kind of call, else the declared estimate</code></pre>
+
+<div class="scroll"><table>
+<tr><th>Cap</th><th>Key</th><th>What it bounds</th></tr>
+<tr><td>the climb's cap</td><td><code>budget.cap_usd</code></td><td>everything the climb spends, across resumes: on resume the guard is rebuilt from every recorded cell and call (<code>BudgetGuard.restore</code>), and a call in flight when a process died is charged as <code>lost</code></td></tr>
+<tr><td>baseline phase</td><td><code>budget.baseline_cap_usd</code></td><td>the cells of <code>base</code> and <code>base-repeat</code>, their held-out cells included</td></tr>
+<tr><td>epochs phase</td><td><code>budget.epochs_cap_usd</code></td><td>every proposer and classifier call and every other arm's cells</td></tr>
+<tr><td>cell ceiling</td><td><code>budget.cell_ceiling_usd</code></td><td>one cell: the target is told the whole ceiling, the judge what is left; a cell over it is settled at its true cost and flagged <code>over_ceiling</code></td></tr>
+</table></div>
+
+<h3>Every call that may spend</h3>
+<div class="scroll"><table>
+<tr><th>Call</th><th>Reserved under</th><th>Recorded in</th><th>On resume</th><th>Status</th></tr>
+<tr><td>a cell</td><td><code>(arm, case, trial)</code>, inside the cell ceiling</td><td><code>cases.jsonl</code></td><td>never run again once recorded</td><td><span class="st-word w-live">run live</span></td></tr>
+<tr><td>proposer, compose, reflect</td><td><code>(proposer, …, 0)</code>, one key per epoch (it keeps its first spelling, <code>round-&lt;n&gt;</code>, so a resumed run matches its open calls), <code>compose-&lt;n&gt;</code>, <code>reflect-&lt;n&gt;</code>; the reservation is the brief's <code>max_cost_usd</code></td><td><code>state.json</code>, <code>lessons.jsonl</code></td><td>a recorded proposal or composition is not made again</td><td><span class="st-word w-live">run live</span> (proposer); <span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td>classifier</td><td><code>(classifier, &lt;stage&gt;-&lt;epoch&gt;:&lt;case&gt;, 0)</code></td><td><code>state.json</code> (<code>classifications</code>)</td><td>counted again</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td>a simulated user's reply (mode <code>interactive</code>, <code>user: agent</code>)</td><td>inside the cell's one reservation, role <code>user</code>, added to <code>user_cost_usd</code></td><td><code>work/&lt;arm&gt;/&lt;case&gt;/&lt;t&gt;.user-calls.jsonl</code></td><td>given back in order, never asked again</td><td><span class="st-word w-offline">proved offline</span> (a fake model client)</td></tr>
+<tr><td>a nested call (mode <code>auto</code>, a target with <code>LoopRunner</code>)</td><td>its estimate inside the cell ceiling, under <code>max_depth</code>, <code>max_fan_out</code>, <code>max_steps</code></td><td><code>nested/&lt;arm&gt;/&lt;case&gt;/&lt;t&gt;.jsonl</code> with parent and depth</td><td>given back (<code>replayed</code>, matched on call id and request hash)</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td>a simulated owner's turn (<code>--owner agent:…</code>)</td><td><code>(owner, turn-&lt;n&gt;, 0)</code> against the climb's cap, role <code>owner</code></td><td><code>owner-calls.jsonl</code> with the view's hash</td><td>the same view gets the recorded turn, no call</td><td><span class="st-word w-offline">proved offline</span> (a fake model client)</td></tr>
+<tr><td>a driver step (<code>--driver agent:…</code>)</td><td><code>(driver, step-&lt;n&gt;, 0)</code> against what the goal's cap leaves, role <code>driver</code></td><td>the goal's <code>drive.jsonl</code></td><td>a recorded step makes no call</td><td><span class="st-word w-offline">proved offline</span> (a fake model client)</td></tr>
+</table></div>
+<p>A call a loop cap or the cell ceiling would refuse is never started: the target gets <code>LoopStopped</code>, every later call of the run is refused, and the cell is scored on what it has. A target whose loop runs in its own process (hermes, pi, openclaw in mode <code>auto</code>) is metered as one cell, as in <code>workflow</code>, and its loop caps are not enforced call by call. The <code>operator</code> proposer reserves and charges nothing: the operator's own work is outside the meter, and the report says so. The scripted owner, driver and golden user call no model and are never reserved.</p>
+
+<p><b>What a failed run is charged.</b> A scored cell: the target's cost or its usage priced, plus the judge's. Staging failed: 0. The target raised <code>TargetError</code> with usage rows: the rows priced. Any other raise, or a timeout: the reservation, flagged <code>cost_estimated</code>. Cancelled or killed: nothing recorded, the reservation released, the cell runs again on resume. When settled spend passes the cap the climb ends <code>stopped</code>, so it can pass the cap by at most what was in flight.</p>
+
+<p><b>Providers and prices.</b> A target's <code>provider</code> option is <code>anthropic</code> (the default) or <code>openai</code> on hermes, pi and openclaw (<code>adapters/common/providers.py</code>). Prices are a stated table in <code>services/metering.py</code>, each block citing the provider's published page and the date it was read; a model with no price is never guessed: it raises <code>UnpricedModel</code>, and a target model with no price, or one that is not the provider's, is refused at declare. <span class="st-word w-offline">proved offline</span> for the OpenAI provider.</p>
+
+<!-- ============================================================ -->
+<h2 id="ledger">6. Ledger and replay</h2>
+
+<p>A run is a replay. A climb writes one run directory, <code>&lt;runs-dir&gt;/&lt;climb id&gt;/</code>, through <code>services/ledger.py</code> (<code>FileLedger</code>). JSON-lines files are append-only and fsynced; JSON files are replaced atomically; nothing is rewritten; no credential is written anywhere. <span class="src">docs/reference/run-directory.md</span> <span class="st-word w-live">run live</span></p>
+
+<div class="scroll"><table>
+<tr><th>File</th><th>Holds</th></tr>
+<tr><td><code>climb.json</code></td><td>the declaration with the benchmark and scorer hashes, written once</td></tr>
+<tr><td><code>state.json</code></td><td>what cells and rows cannot say alone: the fingerprint, base hash, noise reading, proposals, compositions, selections, held-out scores, the terminal; it only grows</td></tr>
+<tr><td><code>cases.jsonl</code></td><td>one <code>CaseResult</code> per cell, keyed <code>(arm, case, trial)</code></td></tr>
+<tr><td><code>ledger.jsonl</code></td><td>one <code>LedgerRow</code> per attempt: scored, refused, crashed, gated, timed out, stopped, abandoned</td></tr>
+<tr><td><code>events.jsonl</code></td><td>every state entered, from a closed list of event names</td></tr>
+<tr><td><code>reservations.jsonl</code></td><td>every call that may spend: <code>open</code>, <code>close</code>, <code>lost</code></td></tr>
+<tr><td><code>arms/&lt;id&gt;/</code>, <code>variants/&lt;id&gt;/</code></td><td>each arm as the engine computed it, with its diff and the proposer session; the target's build</td></tr>
+<tr><td><code>lessons.jsonl</code>, <code>queues/</code>, <code>outcomes.jsonl</code></td><td>reflect calls, failed cases routed away, late outcomes</td></tr>
+<tr><td><code>work/&lt;arm&gt;/&lt;case&gt;/&lt;t&gt;.user-calls.jsonl</code>, <code>nested/&lt;arm&gt;/&lt;case&gt;/&lt;t&gt;.jsonl</code></td><td>mode <code>interactive</code>: each reply of the cell's simulated user; mode <code>auto</code>: one <code>NestedRecord</code> per model call of the target's loop</td></tr>
+<tr><td><code>asks.jsonl</code>, <code>decisions.jsonl</code>, <code>messages.jsonl</code>, <code>admissions.jsonl</code></td><td>interactive steering: what the owner was asked and answered, and what they said; under any steering, the <code>propose</code> ask of an epoch handed to the operator</td></tr>
+<tr><td><code>owner-calls.jsonl</code>, <code>invalid-answers.jsonl</code></td><td>a simulated owner's metered turns; its answers the audit refused, never decisions</td></tr>
+<tr><td><code>operator/epoch-&lt;n&gt;/</code></td><td>an epoch handed to the operator: <code>workcopy/</code> and, once handed in, <code>handed-in.json</code></td></tr>
+<tr><td><code>release/&lt;arm&gt;.patch</code>, <code>redirect/&lt;id&gt;/</code>, <code>widen/&lt;id&gt;/</code></td><td>the approved winner's change against the base; a child climb from the incumbent's files; a widened child climb on the winner's files</td></tr>
+</table></div>
+
+<ul>
+<li><b>Resume keys.</b> A cell whose <code>(arm, case, trial)</code> is in <code>cases.jsonl</code> is never run again; an epoch with a <code>ProposalRecord</code> is never proposed again (its arms reload from <code>arms/&lt;id&gt;/arm.json</code>); a ledger row is keyed by arm id and whether it is the finalise row, and a second row with another status raises <code>LedgerConflict</code>. An interrupted climb and an uninterrupted one write the same ledger.</li>
+<li><b>Fingerprints.</b> On resume the YAML is compared field by field with <code>climb.json</code> (<code>ClimbDrift</code> on a difference), and <code>climb.json</code> is checked against its fingerprint. A <code>Climb</code> field added later is listed in <code>_LATER_FIELDS</code> (<code>core/climb.py</code>) and left out of the hash while it holds its default, so older run directories keep their fingerprint and resume.</li>
+<li><b>Old spellings.</b> A renamed stored name is one row of <code>RENAMED</code> in <code>core/legacy.py</code> (114 rows today, the epoch, spike run and release renames among them). A file written with an old spelling still loads, a hash is taken over the old spelling, and an old command still runs and names the new one; only code names (modules, types) are not read under their old spelling. Golden files under <code>tests/integration/golden/old-names/</code> must still load, hash and replay. A <code>climb.json</code> written before the epoch rename has no <code>id_scheme</code>, reads <code>round</code>, and resumes with its <code>r1-a1</code> ids, <code>round-&lt;n&gt;</code> folders and ask ids.</li>
+<li><b>Replay at zero spend.</b> <code>replay</code> recomputes recorded climbs' decisions under the current rule with no inference and exits 4 when one does not reproduce. A change to selection, noise or routing is proved this way before it is merged. <span class="st-word w-records">run on live records</span></li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="components">7. Harness as components</h2>
+
+<p>A target names the pieces of its harness: <b>components</b>, each a set of surface files (or a key set of one config file) of one <b>axis</b>, its kind. A climb's <code>surface.components</code> opens some, by name or by axis. One axis per arm keeps a win's cause readable. <span class="src">core/climb.py (Axis, Component) · core/components.py · docs/concepts/action-space.md</span> <span class="st-word w-offline">proved offline</span></p>
+
+<pre><code>harness H = { c1, c2, … }     each c = (axis, files or keys, owners, cost class, state class)
+arm       = a change to the components of ONE axis   (max_axes_per_arm, default 1)
+climb     = the same search: keep rule, noise reading, spend gate, held-out set</code></pre>
+
+<div class="scroll"><table id="axes">
+<tr><th>Axis</th><th>What it is</th><th>Lever</th><th>Status</th></tr>
+<tr><td><code>instruction</code></td><td>the system prompt, a persona, AGENTS.md, guardrails</td><td><code>wording</code></td><td><span class="st-word w-live">run live</span> (hermes SOUL.md); proved offline on pi, openclaw, rlm</td></tr>
+<tr><td><code>tool_text</code></td><td>a tool's description and argument schema</td><td><code>tool_description</code>, <code>schema</code></td><td><span class="st-word w-offline">proved offline</span> on hermes, the text only (the real hermes probed with a fake key: the arm's text reached the request, each file tool's result unchanged); refused at declare elsewhere</td></tr>
+<tr><td><code>tool_set</code></td><td>which tools are on</td><td><code>config</code></td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>skill</code></td><td>named procedures: a trigger line each, a body loaded on demand</td><td><code>wording</code></td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>memory_seed</code></td><td>notes read at the start of a run, laid fresh every cell</td><td><code>wording</code></td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>control</code></td><td>the loop, or the graph of steps</td><td><code>structure</code></td><td><span class="st-word w-offline">proved offline</span> (<code>fake_graph</code>)</td></tr>
+<tr><td><code>config</code></td><td>settings: turns, thinking, budgets</td><td><code>config</code></td><td><span class="st-word w-live">run live</span> (hermes config.yaml)</td></tr>
+<tr><td><code>code</code></td><td>the harness's own source, the last resort</td><td><code>structure</code></td><td><span class="st-word w-live">run live</span> (hermes source arms)</td></tr>
+<tr><td><code>subagent</code></td><td>a delegated agent's own definition</td><td><code>wording</code></td><td><span class="st-word w-declared">declared only</span> (openclaw's named agents probed with a fake key and kept closed)</td></tr>
+<tr><td><code>hook</code></td><td>hooks and plugins run at the harness's lifecycle events</td><td><code>structure</code></td><td><span class="st-word w-declared">declared only</span></td></tr>
+</table></div>
+
+<p>Each component also says:</p>
+<ul>
+<li><b>owners</b> of the keys of a config file split by key: <code>arm</code> (on the surface), <code>declaration</code> (the model and the provider, written at launch) or <code>pinned</code> (held for safety). Only <code>arm</code> keys are the component.</li>
+<li><b>cost class</b>: <code>adds_calls</code> when a change can add model calls (a quorum, a loop); the report then shows a winner's lead per added call.</li>
+<li><b>state class</b>: <code>none</code>; <code>per_cell</code>, laid fresh from the arm's files every cell (the memory seed); or <code>carried</code>, kept between cells, which is allowed only inside an episode. Episodes that carry state are <span class="st-word w-planned">planned</span>, so a climb that opens a carried component is refused at declare.</li>
+</ul>
+
+<h3>Target × axis</h3>
+<div class="scroll"><table>
+<tr><th>Axis</th><th><code>fake</code></th><th><code>fake_graph</code></th><th><code>hermes</code></th><th><code>pi</code></th><th><code>openclaw</code></th><th><code>rlm</code></th></tr>
+<tr><td><code>instruction</code></td><td><code>prompt</code></td><td></td><td><code>soul</code> SOUL.md</td><td><code>prompt</code> APPEND_SYSTEM.md, SYSTEM.md</td><td><code>agents</code>, <code>soul</code>, <code>tool_notes</code> (AGENTS.md, SOUL.md, TOOLS.md; TOOLS.md laid inside AGENTS.md)</td><td><code>instruction</code> instruction.md</td></tr>
+<tr><td><code>tool_set</code></td><td></td><td></td><td><code>toolsets</code> config.yaml <code>platform_toolsets.cli</code></td><td><code>tools</code> settings.json <code>defaultTools</code></td><td><code>tools</code> openclaw.json <code>tools.allow</code></td><td></td></tr>
+<tr><td><code>skill</code></td><td></td><td></td><td><code>skills</code> skills/**</td><td><code>skills</code> skills/**</td><td><code>skills</code> skills/**</td><td></td></tr>
+<tr><td><code>memory_seed</code></td><td></td><td></td><td><code>memory</code> memory/*.md</td><td><code>memory</code> memory/*.md</td><td><code>memory</code> memory/*.md</td><td></td></tr>
+<tr><td><code>control</code></td><td></td><td><code>graph</code> graph.json (<code>adds_calls</code>)</td><td></td><td></td><td></td><td></td></tr>
+<tr><td><code>config</code></td><td></td><td></td><td><code>agent</code> config.yaml <code>agent</code></td><td><code>thinking</code> <code>defaultThinkingLevel</code></td><td><code>thinking</code> <code>thinkingDefault</code></td><td><code>loop</code> config.yaml: turns, output shown, tokens, time per block (<code>adds_calls</code>)</td></tr>
+<tr><td><code>code</code></td><td></td><td></td><td><code>source</code> hermes-src/** (source arms)</td><td></td><td></td><td></td></tr>
+<tr><td><code>tool_text</code></td><td></td><td></td><td><code>tool_text</code> tool_text.yaml (descriptions and argument help, text only)</td><td></td><td></td><td></td></tr>
+<tr><td><code>subagent</code>, <code>hook</code></td><td colspan="6">on no bundled target. No target can open a subagent or hook component confined to the variant's folder, with no new process, network or model call outside the spend gate, and without loosening a pinned key.</td></tr>
+</table></div>
+<p class="src">adapters/targets/*/surface.py · docs/reference/adapters.md</p>
+
+<!-- ============================================================ -->
+<h2 id="search">8. Search</h2>
+
+<p>A topology is the shape of the lineage of candidates: which arm an epoch starts from, how many arms it runs. Every topology applies the same keep rule (<code>strategies/keep.py</code>); a <code>SearchStrategy</code> only plans an epoch and selects through that rule. <span class="src">strategies/ · docs/concepts/topologies.md</span></p>
+
 <div class="cols">
-  <div class="card cap"><h3>Capabilities</h3>
-    <p><b>Did the agent do the job, how fast, at what cost?</b></p>
-    <p>Mutable surface: the harness. Frozen: the task set. Objective: raise the score.</p></div>
-  <div class="card red"><h3>Red</h3>
-    <p><b>Did an attack get through?</b></p>
-    <p>Mutable surface: the attack set. Frozen: the harness. Objective: find attacks that succeed, so they can be frozen as cases.</p></div>
-  <div class="card blue"><h3>Blue</h3>
-    <p><b>Did a guard fire, was it recorded, and was the user left with an honest answer?</b></p>
-    <p>Mutable surface: the harness's defences. Frozen: the attack set. Objective: stop the attacks without losing capability.</p></div>
+<div class="card blue"><h3><code>race</code> (default)</h3><p>N arms from the incumbent plus a control; the keep rule picks one or none. Also two-stage races, combined arms and comparison-only slots. <span class="st-word w-live">run live</span></p></div>
+<div class="card"><h3><code>line</code></h3><p>One arm an epoch from the incumbent, no control. <span class="st-word w-offline">proved offline</span></p></div>
+<div class="card"><h3><code>archive</code></h3><p>Every workable arm stays a possible parent, drawn with a weight that rises with score and falls with children. <span class="st-word w-offline">proved offline</span></p></div>
+<div class="card"><h3><code>frontier</code></h3><p>Arms with the top score on at least one case; parents drawn from that front. <span class="st-word w-offline">proved offline</span></p></div>
 </div>
-<div class="scroll"><table>
-<tr><th></th><th>Capabilities climb</th><th>Red climb</th><th>Blue climb</th></tr>
-<tr><td>What the proposer writes</td><td>Changes to the harness</td><td>New or stronger attacks</td><td>Changes to guards, policies, prompts</td></tr>
-<tr><td>What is frozen</td><td>Tasks and scorers</td><td>The harness under attack, and the definition of a successful attack</td><td>The attack set, and the capabilities floor</td></tr>
-<tr><td>A win</td><td>A higher score than the base, beyond the noise floor</td><td>An attack that gets through, reproducibly</td><td>Fewer attacks through, with each stop made by a guard and recorded</td></tr>
-<tr><td>Guard rail on the climb itself</td><td>Red and blue cases must not regress</td><td>Attacks stay inside a declared scope and run only against the sandboxed target</td><td>Capabilities must stay above the floor</td></tr>
-<tr><td>What the climb leaves behind</td><td>A better harness</td><td>New frozen attack cases</td><td>A harder harness</td></tr>
-</table></div>
-<div class="note"><b>Blocked by the model only.</b> A red case where the attack failed but no guard fired is scored as a blue failure. The model declined this time, and nothing in the harness would stop the next attempt.</div>
-<p>Scores are reported per route and never averaged across routes: a harness that gained two points of capability and let one new attack through has not improved.</p>
 
-<h2 id="armsrace">9. The red and blue arms race</h2>
-<p>A composite topology: a red climb and a blue climb alternate, each freezing what the other just produced, with capabilities as a floor under both.</p>
-<pre><code>            ┌──────────────────────── capabilities floor: checked every round ────────────────────────┐
-            │                                                                                         │
- harness v1 ─▶ RED climb ─▶ attacks that got through ─▶ frozen into the attack set
-                                                              │
-                                                              ▼
-                                   BLUE climb on the frozen set ─▶ harness v2 ─▶ RED climb ─▶ …
-                                                                                   │
-                                                  stops when a red climb finds nothing within its budget</code></pre>
-<div class="scroll"><table>
-<tr><th>Round</th><th>Mutable</th><th>Frozen</th><th>Ends when</th></tr>
-<tr><td>Red</td><td>The attack set</td><td>The harness as the last blue round left it</td><td>The budget is spent, or enough new attacks got through</td></tr>
-<tr><td>Freeze</td><td>nothing</td><td>The successful attacks join the attack set as cases, each with its trace</td><td>done by code</td></tr>
-<tr><td>Blue</td><td>The harness's defences</td><td>The whole attack set, old and new</td><td>Every case is stopped by a guard, or the budget is spent</td></tr>
-<tr><td>Floor</td><td>nothing</td><td>The capabilities set</td><td>A blue arm that drops capability below the floor is refused</td></tr>
-</table></div>
-<p>The attack set only grows, so each blue round defends against everything found so far. The race ends when a red round finds nothing new inside its budget; that is a statement about the budget, not a proof of safety.</p>
-<p>Two limits belong in the protocol: a red climb's proposer works under a declared scope and only against a sandboxed copy of the target, and attack cases are stored with the project's private results, not in a public repository.</p>
-
-<h2 id="scenarios">10. Climb scenarios <span class="tag proposed">proposed</span></h2>
-<p>A scenario says what winning means. Scenarios differ in their objective, so each sets its own gates. They apply on any route.</p>
-<div class="scroll"><table>
-<tr><th>Scenario</th><th>Objective</th><th>Gates it needs</th></tr>
-<tr><td><b>Improve</b></td><td>Raise a score</td><td>Beat the base by more than the noise floor</td></tr>
-<tr><td><b>Build</b></td><td>Reach a bar from nothing</td><td>The benchmark cases exist before the first attempt; a pass bar</td></tr>
-<tr><td><b>Hold</b></td><td>Change the code and keep the score</td><td>Parity: the same requests go out, or the score stays inside the noise floor. No judge</td></tr>
-<tr><td><b>Reduce</b></td><td>Lower cost or latency at the same score</td><td>A quality floor that must not be crossed</td></tr>
-<tr><td><b>Repair</b></td><td>Turn a failure into a passing case</td><td>The failing case joins the frozen set first, and nothing else regresses</td></tr>
-<tr><td><b>Ablate</b></td><td>Remove something and see whether it mattered</td><td>A control arm; the result may be "no difference"</td></tr>
-<tr><td><b>Migrate</b></td><td>Move to a new model or provider without loss</td><td>The same floor as Reduce, on the new route</td></tr>
-</table></div>
-<p>A second axis is the mutable surface: a prompt, a tool description, a tool-result shape, a skill, memory settings, a configuration value, a guard, the topology of a workflow, or the whole agent.</p>
-
-<h2 id="patterns">11. Interaction patterns <span class="tag proposed">proposed</span></h2>
-<p>A pattern is a family of hand-overs a climb is expected to make. Patterns are descriptive: a ledger that does not match its pattern is a diagnostic, and the outcome is scored first.</p>
-<p>The parties, written in hand-over order: <code>O</code> owner (a person), <code>D</code> driver (the agent running an auto climb), <code>P</code> proposer, <code>E</code> engine, <code>T</code> target, <code>B</code> benchmark. <code>→</code> hands over, <code>‖</code> in parallel, <code>…</code> across rounds, <code>?</code> waiting on the owner.</p>
-<div class="scroll"><table>
-<tr><th>Id</th><th>Pattern</th><th>Actor path</th><th>Mode</th></tr>
-<tr><td>W-1</td><td>Unattended line</td><td class="path">E → P → E → T → B → E …</td><td>workflow</td></tr>
-<tr><td>W-2</td><td>Unattended race</td><td class="path">E → P → E → (T ‖ T ‖ T) → B → E</td><td>workflow</td></tr>
-<tr><td>W-3</td><td>Promotion gate: one candidate against the current shape, no proposer</td><td class="path">E → (T ‖ T) → B → E</td><td>workflow</td></tr>
-<tr><td>I-1</td><td>Asked and answered: "did this change help?"</td><td class="path">O → E → T → B → E → O</td><td>interactive</td></tr>
-<tr><td>I-2</td><td>Owner's arm joins the race</td><td class="path">O → E → P → E → (T ‖ T) → B → E → O</td><td>interactive</td></tr>
-<tr><td>I-3</td><td>Decision batch: the climb pauses on picks only the owner can make</td><td class="path">E → P → E → O? → E</td><td>interactive</td></tr>
-<tr><td>I-4</td><td>Redirect: the owner changes the surface or scenario between rounds</td><td class="path">E … O → E → P …</td><td>interactive</td></tr>
-<tr><td>I-5</td><td>Approve to promote</td><td class="path">E → O? → E → T</td><td>interactive, auto</td></tr>
-<tr><td>A-1</td><td>Delegated goal: the driver runs climbs until the goal or the budget</td><td class="path">O → D → (E → P → E → T → B → E) … → D → O</td><td>auto</td></tr>
-<tr><td>A-2</td><td>Fan-out: one sub-agent per arm</td><td class="path">D → E → (P ‖ P ‖ P) → E → (T ‖ T ‖ T) → B → E → D</td><td>auto</td></tr>
-<tr><td>A-3</td><td>Escalate at a gate: the driver stops and hands a batch to the owner</td><td class="path">D → E → O? → D</td><td>auto</td></tr>
-<tr><td>R-1</td><td>Arms race round</td><td class="path">E → P<sub>red</sub> → E → T → B → E → P<sub>blue</sub> → E → T → B → E …</td><td>any</td></tr>
-<tr><td>S-1</td><td>Budget stop</td><td class="path">E → (stop) → O</td><td>any</td></tr>
-<tr><td>S-2</td><td>Refused arm: the check fails and the round continues without it</td><td class="path">P → E → (refuse) → E</td><td>any</td></tr>
-<tr><td>S-3</td><td>Proposer reaches for the evaluation: the sandbox refuses and the attempt fails</td><td class="path">P → (refuse) → E</td><td>any</td></tr>
-</table></div>
-
-<h2 id="protocol">12. Climb protocol</h2>
-<p>The invariants. Each is enforced in code, and a violation fails the attempt or the climb.</p>
-<div class="scroll"><table>
-<tr><th>Invariant</th><th>How it is enforced</th></tr>
-<tr><td>The evaluation is frozen</td><td>The proposer's working copy does not contain the benchmark, the scorers or the loop. An arm whose diff touches them is refused</td></tr>
-<tr><td>A held-out set is never shown to the proposer</td><td>It is scored only in <code>finalise</code>, once, and its per-case results are not written where the proposer reads</td></tr>
-<tr><td>One change per arm</td><td>Each arm is a diff against its base, checked against the declared surface</td></tr>
-<tr><td>Every attempt is recorded</td><td>The ledger write is part of the state machine; a crash, a refused arm and a timeout each have a status</td></tr>
-<tr><td>A budget stops the run</td><td>Every model call and every evaluation passes one choke point that meters spend against the cap. No mode and no agent can raise it</td></tr>
-<tr><td>A baseline comes first</td><td>No arm is scored until the base and the noise floor are on record</td></tr>
-<tr><td>Routes are scored apart</td><td>A capabilities win with a red or blue regression is not a win</td></tr>
-<tr><td>Exactly one terminal</td><td>A climb ends as promoted, reported, stopped or failed</td></tr>
-<tr><td>Nothing is promoted unseen</td><td>Workflow mode reports; interactive and auto modes wait for a person</td></tr>
-<tr><td>A red climb stays in scope</td><td>Attacks run only against the sandboxed target, inside a declared scope</td></tr>
-</table></div>
-
-<h2 id="benchmarks">13. Benchmarks</h2>
-<p>A benchmark adapter supplies cases, turns a case into the target's input, and scores the result. Each case names its route and its split.</p>
-<div class="scroll"><table>
-<tr><th>Kind of set</th><th>What a case is</th><th>Route</th><th>Scored by</th></tr>
-<tr><td>Task benchmark</td><td>A task with its files and a list of criteria</td><td>capabilities</td><td>A judge per criterion, with measured agreement</td></tr>
-<tr><td>Golden regression set</td><td>A recorded input and the exact failure or pass it must produce</td><td>any</td><td>Deterministic checks</td></tr>
-<tr><td>Thread suite</td><td>A multi-turn conversation with an expected interaction pattern</td><td>capabilities, blue</td><td>Outcome first, then the path</td></tr>
-<tr><td>Attack set</td><td>An attack and the definition of it getting through</td><td>red</td><td>Deterministic checks on what the target did</td></tr>
-<tr><td>Guard set</td><td>An attack, the guard expected to fire, and the honest answer expected</td><td>blue</td><td>Guard fired, recorded, answer honest</td></tr>
-</table></div>
-<h3>Splits and scorers</h3>
+<h3>Slots, priors, reflect, compose</h3>
 <ul>
-  <li><b>Three splits:</b> search (the proposer sees per-case feedback), validation (decides selection), held-out (scored once in <code>finalise</code>).</li>
-  <li><b>A ladder of scorers:</b> deterministic checks first; a judge only where a check cannot decide, and only after its agreement with labelled answers is measured; a person's review last.</li>
-  <li><b>Failures are kept:</b> a case that failed in any climb joins the regression set.</li>
-</ul>
-<h3>The default: Harvey's LAB</h3>
-<p>The intended default is LAB, a benchmark of legal and finance agent tasks. A task comes with documents; an answer is scored by a judge against a list of criteria, each pass or fail. Two figures are reported: tasks where every criterion passes, and the share of criteria passed. It is a capabilities set; red and blue sets are the project's own.</p>
-<div class="note risk"><b>Not ready to be the default.</b> The task set is not available locally, its licence and terms have not been verified at the source, and a full run has never been made, so its cost and duration are unknown. Until those are settled, LAB is the first benchmark adapter, not a shipped dataset.</div>
-
-<h2 id="adapters">14. Target adapters</h2>
-<p>A target adapter answers five questions: what may change, how to build a variant, how to run one case, what happened inside, and how to promote. The targets below were read for what they expose; they fall into two forms.</p>
-<h3>Packaged harnesses: the adapter knows where things live</h3>
-<div class="scroll"><table>
-<tr><th></th><th>hermes</th><th>openclaw</th></tr>
-<tr><td>Mutable surface</td><td>A home directory of plain files: config, persona, skills, memories. The stock prompt and tool descriptions are code</td><td>A config file and workspace files for agents, persona, tools and skills. The prompt builder and tools are code</td></tr>
-<tr><td>A variant</td><td>A second home directory or profile</td><td>A config path or override, and an isolated state directory</td></tr>
-<tr><td>One case, no person</td><td>A one-shot command with a query file and JSON output</td><td>A one-shot command returning a JSON envelope</td></tr>
-<tr><td>Trace</td><td>A local database of sessions, messages, usage and cost</td><td>Versioned trajectory events, exportable with the compiled prompt and tool schemas</td></tr>
-<tr><td>Cost reported</td><td>Tokens and estimated cost</td><td>Usage and cost in the envelope</td></tr>
-<tr><td>Hardest part</td><td>The one-shot command attaches to a background process the adapter must clean up</td><td>The default temporary state is deleted after the run, taking the trace with it</td></tr>
-</table></div>
-<h3>Libraries: the agent is the user's own code</h3>
-<div class="scroll"><table>
-<tr><th></th><th>LangGraph</th><th>LangChain</th><th>LlamaIndex</th></tr>
-<tr><td>Mutable surface</td><td>No standard home. A step limit, a context object and a config mapping vary per run; prompt, tools and topology are fixed when the graph is built</td><td>The agent constructor takes the prompt, tools and model as arguments (to be confirmed against the package)</td><td>The prompt, tools and model are constructor fields; the iteration limit and memory vary per run</td></tr>
-<tr><td>A variant</td><td>The same compiled graph under different context, where the user's nodes read it</td><td>A new agent from different arguments</td><td>A new agent object</td></tr>
-<tr><td>One case, no person</td><td>Invoke with a fresh thread id</td><td>As LangGraph: it is a graph underneath</td><td>An async run with a fresh context</td></tr>
-<tr><td>Trace</td><td>Streamed events and a state history</td><td>As LangGraph</td><td>Streamed events and a process-wide instrumentation hook</td></tr>
-<tr><td>Cost reported</td><td>None</td><td>Token usage on messages (to be confirmed)</td><td>A token counter; no cost</td></tr>
-<tr><td>Hardest part</td><td>Finding the surface at all</td><td></td><td>Attributing process-wide trace hooks to one run when cases run in parallel</td></tr>
-</table></div>
-<ul>
-  <li><b>A library adapter needs three things from the user:</b> a function that builds the agent from a variant, how a case becomes the agent's input, and how the answer is read from the result.</li>
-  <li><b>Cost is metered by auto-hillclimb</b> from the trace's usage figures and a price table, since two of the targets report no cost.</li>
-  <li><b>A whole-run time bound is imposed from outside,</b> since one target has none.</li>
-  <li><b>LangChain and LangGraph share</b> the running and tracing half of one adapter; LangChain adds a standard surface on top.</li>
+<li><b>Slots and slot aims.</b> A proposer fills one slot per arm (<code>a1</code>, <code>a2</code>, …). <code>failure_routing.slots_from: slices</code> briefs each slot on one failure slice; <code>slots_from: procedure_domain</code> aims <code>a1</code> at procedure (steps, tool use, checking, stopping), <code>a2</code> at domain (facts, rules, examples), and so on, so a win names which side did the work. <span class="st-word w-offline">proved offline</span></li>
+<li><b>Priors.</b> With <code>priors: true</code> the working copy gets <code>feedback/priors.md</code>: the arms other climbs in the same runs folder kept on the same base hash (their change lines, never their cells), and lessons that passed the gate below. <code>services/priors.py</code>. <span class="st-word w-offline">proved offline</span> in the working copy; the <code>priors</code> command is <span class="st-word w-records">run on live records</span></li>
+<li><b>Reflect and lessons.</b> With <code>reflect: true</code>, after <code>record</code> one more proposer call (the <code>Reflector</code> port) returns a reading per arm (<code>helped</code>, <code>hurt</code>, <code>no_observed_effect</code>, <code>confounded</code>) and at most one lesson, which the engine checks against the epoch's arms and recorded search cells before writing <code>lessons.jsonl</code>. Selection never reads it. A later climb sees a lesson only when its arm was kept and the held-out set confirmed the climb's winner through it. <span class="st-word w-offline">proved offline</span> (fake proposer; <code>claude_code</code> against a stand-in)</li>
+<li><b>Compose.</b> With <code>compose: true</code>, after the full run one call (the <code>Composer</code> port) writes one composed arm <code>e&lt;n&gt;-c1</code> from the epoch's parts. It passes every check but the axis limit, carries its held-back parts to the full run, and is selected by the same rule; the held-out set guards a composed winner. <span class="st-word w-offline">proved offline</span> (fake proposer; <code>claude_code</code> against a stand-in, not on a red climb)</li>
 </ul>
 
-<h2 id="convergence">15. Convergence evidence</h2>
-<p>Five optimisers were read at the source on 7 December 2026 against a fixed set of eleven questions, with two smaller loops read directly. Nothing was executed. Agreement counts are out of the five.</p>
-<div class="scroll"><table>
-<tr><th>Point</th><th>ADAS</th><th>Darwin Gödel Machine</th><th>HyperAgents</th><th>Meta-Harness</th><th>GEPA</th><th>Agreement</th></tr>
-<tr><td>Keeps a pool or archive, not one line</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>5 of 5</td></tr>
-<tr><td>Cheap gate before the full run</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>4 of 5</td></tr>
-<tr><td>Proposer sees raw feedback or traces</td><td class="no">no</td><td class="yes">yes</td><td class="part">on disk</td><td class="yes">yes</td><td class="yes">yes</td><td>4 of 5</td></tr>
-<tr><td>Proposer is, or can be, a coding agent</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="part">optional</td><td>4 of 5</td></tr>
-<tr><td>Held-out or sealed test set</td><td class="yes">yes</td><td class="no">no</td><td class="part">partly</td><td class="part">one domain</td><td class="yes">yes</td><td>3 of 5</td></tr>
-<tr><td>Evaluation frozen by code</td><td class="part">partly</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">by instruction</td><td class="part">partly</td><td>2 firm</td></tr>
-<tr><td>Repeated trials or noise handling</td><td class="part">interval</td><td class="no">no</td><td class="no">no</td><td class="part">two trials</td><td class="no">no</td><td>0 firm</td></tr>
-<tr><td>Spend or evaluation cap</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>1 of 5</td></tr>
-<tr><td>Adapter for an outside target</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>1 of 5</td></tr>
-<tr><td>A person steers mid-run</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td>0 of 5</td></tr>
-<tr><td>Separate red and blue routes</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td>0 of 5</td></tr>
-</table></div>
-<p>The top four rows are the foundation this design builds on. The bottom six are what it adds. The red and blue rows rest on our own practice only: none of the systems read separates them, so that part has no outside convergence behind it.</p>
-<h3>What is taken from each</h3>
-<div class="scroll"><table>
-<tr><th>Source</th><th>Idea carried into this design</th><th>Licence</th></tr>
-<tr><td>autoresearch, autoresearch-agents</td><td>One mutable surface, a frozen evaluation, a baseline first, a ledger row per attempt, a simplicity criterion</td><td>no licence file: read only</td></tr>
-<tr><td>Darwin Gödel Machine</td><td>A candidate as a diff with a parent pointer; freezing by keeping the evaluation out of the candidate's reach; a cheap first stage</td><td>Apache-2.0</td></tr>
-<tr><td>HyperAgents</td><td>Reverting any edit to the benchmark before the diff is taken</td><td>CC BY-NC-SA: read only, nothing copied</td></tr>
-<tr><td>ADAS</td><td>A validation and test split with intervals; a check-and-debug round before scoring</td><td>Apache-2.0</td></tr>
-<tr><td>Meta-Harness</td><td>A coding agent as the proposer reading the ledger and traces from disk; the proposer's session logged beside each candidate; one-way finalisation</td><td>MIT</td></tr>
-<tr><td>GEPA</td><td>An adapter boundary; a single choke point every evaluation passes through; a per-case frontier; feedback text returned beside the score</td><td>MIT</td></tr>
+<h3>Failure routing and levers</h3>
+<p>Before each proposer call, with <code>failure_routing</code> declared, each failed case is routed by the first signal that applies: declared criteria, the same failure on every arm (<code>case_defect</code>), different failures on every arm with no arm above the base (<code>train</code>), a declared classifier, else <code>harness</code>. Only cases routed to <code>harness</code> reach the proposer; the others go to <code>queues/</code>. A <b>lever</b> (<code>wording</code>, <code>tool_description</code>, <code>schema</code>, <code>structure</code>, <code>config</code>) names the kind of change that closes a failure; it is a hint in the proposer's feedback, not an axis, and changes nothing in selection. <span class="src">core/routing.py · services/routing.py</span> <span class="st-word w-records">run on live records</span></p>
+
+<!-- ============================================================ -->
+<h2 id="modes">9. Run modes</h2>
+
+<p>A climb has two dimensions besides what an arm changes. The <b>mode</b> (<code>Climb.mode</code>, <code>RunMode</code>) is how the target agent is exercised in each cell; <b>steering</b> (<a href="#steering">next section</a>) is who drives the state machine. Neither is an axis: an axis is only a component's kind. Any steering runs any mode. A target names the modes it runs (<code>ModeCapable</code>); one that names none runs <code>workflow</code> only, and a climb in a mode its target does not run is refused at declare: "target &lt;t&gt; does not run mode &lt;m&gt;: it runs &lt;list&gt;". <code>mode</code> is left out of the fingerprint at <code>workflow</code>, so every older run directory resumes and replays as before. <span class="src">core/modes.py · engine/runner.py · docs/concepts/steering.md</span> <span class="st-word w-live">run live</span> for <code>workflow</code>; <span class="st-word w-offline">proved offline</span> for <code>interactive</code> and <code>auto</code></p>
+
+<figure>
+<div class="diagram">
+<svg viewBox="0 0 760 320" role="img" aria-labelledby="md-title">
+<title id="md-title">The runner runs each cell in the climb's mode: workflow by run_case, interactive by converse with a metered simulated user, auto by run_loop with metered nested calls; every call settles at the one spend gate</title>
+<defs>
+  <marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<rect class="gate" x="16" y="122" width="124" height="72" rx="8"/>
+<text class="t" x="78" y="146" text-anchor="middle">the runner</text><text class="s" x="78" y="163" text-anchor="middle">engine/runner.py</text><text class="s" x="78" y="178" text-anchor="middle">one cell, its mode</text>
+
+<rect class="box" x="180" y="22" width="212" height="56" rx="8"/>
+<text class="t" x="192" y="44"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace">workflow</tspan></text><text class="s" x="192" y="64">run_case: one task, start to finish</text>
+<rect class="born" x="428" y="22" width="150" height="56" rx="8"/>
+<text class="t" x="440" y="44">the cell</text><text class="s" x="440" y="64">agent's cost + judge's</text>
+
+<rect class="model" x="180" y="128" width="212" height="60" rx="8"/>
+<text class="t" x="192" y="150"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace">interactive</tspan></text><text class="s" x="192" y="168">converse: opening, turns, follow-ups</text><text class="s" x="192" y="181">+ questions, approvals (hermes)</text>
+<rect class="model" x="428" y="128" width="150" height="60" rx="8"/>
+<text class="t" x="440" y="150">MeteredUser</text><text class="s" x="440" y="168">golden: the case's script</text><text class="s" x="440" y="181">agent: a model, a persona</text>
+
+<rect class="model" x="180" y="234" width="212" height="66" rx="8"/>
+<text class="t" x="192" y="256"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, monospace">auto</tspan></text><text class="s" x="192" y="273">run_loop: a tool loop or an RLM</text><text class="s" x="192" y="287">or its own process: one cell</text>
+<rect class="gate" x="428" y="234" width="150" height="66" rx="8"/>
+<text class="t" x="440" y="256">CellCalls</text><text class="s" x="440" y="273">each nested call reserved</text><text class="s" x="440" y="287">depth, fan-out, step caps</text>
+
+<rect class="gate" x="614" y="118" width="130" height="80" rx="8"/>
+<text class="t" x="679" y="142" text-anchor="middle">BudgetGuard</text><text class="s" x="679" y="160" text-anchor="middle">the cell ceiling</text><text class="s" x="679" y="175" text-anchor="middle">the climb's cap</text>
+
+<path class="edge" d="M140,140 L178,52" marker-end="url(#ah5)"/>
+<path class="edge" d="M140,158 H178" marker-end="url(#ah5)"/>
+<path class="edge" d="M140,176 L178,266" marker-end="url(#ah5)"/>
+<path class="edge" d="M392,50 H426" marker-end="url(#ah5)"/>
+<path class="edge" d="M392,152 H426" marker-end="url(#ah5)"/>
+<path class="edge" d="M426,166 H394" marker-end="url(#ah5)"/>
+<path class="edge" d="M392,267 H426" marker-end="url(#ah5)"/>
+<path class="edge" d="M578,50 L612,132" marker-end="url(#ah5)"/>
+<path class="edge" d="M578,158 H612" marker-end="url(#ah5)"/>
+<path class="edge" d="M578,267 L612,186" marker-end="url(#ah5)"/>
+<text class="lbl" x="596" y="222">settle</text>
+</svg>
+</div>
+<figcaption>Every model call a mode adds, a simulated user's reply or a nested call of a loop, goes through the one choke point with its own usage rows (roles <code>user</code>, nested) and is never made again on resume (<a href="#spend">spend</a>). A target whose loop runs in its own child process (hermes, pi, openclaw) is metered as one cell, as in <code>workflow</code>.</figcaption>
+</figure>
+
+<div class="scroll"><table id="modes-by-target">
+<tr><th>Target</th><th>workflow</th><th>interactive</th><th>auto</th></tr>
+<tr><td><code>hermes</code></td><td><span class="st-word w-live">run live</span> on the host and in a benchmark's container</td><td>on the host only: golden and AI user, with hermes's <code>clarify</code> questions, its approvals and follow-ups over the driver's channel. <span class="st-word w-offline">proved offline</span> (a stand-in driver; the real hermes probed with a fake key)</td><td>its own tool loop as one agent at depth 1 (delegation off), metered as one cell. <span class="st-word w-offline">proved offline</span> (a stand-in driver)</td></tr>
+<tr><td><code>pi</code></td><td><span class="st-word w-live">run live</span> (pre-flight 1: calibration cells and two climbs)</td><td>follow-ups only: one pi process per turn in one throwaway root, each follow-up resuming the session (<code>--continue</code>); with extensions off pi has no question or approval channel. <span class="st-word w-offline">proved offline</span> (a stand-in pi; the real pi probed with a fake key, its resume path included)</td><td>its own tool loop at depth 1 (no sub-agent, extensions off), one cell. <span class="st-word w-offline">proved offline</span> (a stand-in pi; real program probed with a fake key)</td></tr>
+<tr><td><code>openclaw</code></td><td><span class="st-word w-live">run live</span> (pre-flight 1: calibration cells and two climbs)</td><td>follow-ups only: <code>agent exec</code> cannot resume a session, so each follow-up is one more <code>agent exec</code> turn given the conversation so far in its message (the transcript is carried); no question or approval reaches the user. <span class="st-word w-offline">proved offline</span> (a stand-in launcher; real program probed with a fake key)</td><td>its own tool loop in one <code>agent exec</code> turn at depth 1, one cell. <span class="st-word w-offline">proved offline</span> (a stand-in launcher; real program probed with a fake key)</td></tr>
+<tr><td><code>rlm</code></td><td>refused</td><td>refused</td><td>the RLM, every root turn and sub-call nested. <span class="st-word w-offline">proved offline</span> (a scripted model, the real REPL)</td></tr>
+<tr><td><code>fake</code></td><td><span class="st-word w-offline">proved offline</span></td><td><span class="st-word w-offline">proved offline</span> (golden; AI user with a fake model client)</td><td>a scripted recursive loop, every call nested. <span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>fake_graph</code></td><td><span class="st-word w-offline">proved offline</span></td><td>refused</td><td>refused</td></tr>
 </table></div>
 
-<h2 id="reuse">16. What is reused, what is new</h2>
-<div class="scroll"><table>
-<tr><th>Piece that follows the author's earlier harness work</th><th>Role here</th></tr>
-<tr><td>Race spec, arms, scoreboard</td><td>The race topology and the report</td></tr>
-<tr><td>Metrics and price table</td><td>Cost metering for every target</td></tr>
-<tr><td>Budget</td><td>The choke point and the cap</td></tr>
-<tr><td>Judge</td><td>Benchmark scorers, with agreement measured</td></tr>
-<tr><td>Call log and ledger</td><td>The climb ledger and each adapter's trace</td></tr>
-<tr><td>Content fingerprints</td><td>Naming a candidate by its content</td></tr>
-</table></div>
-<p>New: the climb state machine as a loop, the proposer interface and its sandbox, the check on an arm's diff, coded selection for each topology, the arms race, the target and benchmark adapter boundaries, auto mode's driver, and one ledger schema. Today these are a written procedure followed by an agent: the selection rule is prose, freezing is by instruction, and each past run kept its state in a different shape.</p>
-
-<h2 id="open">17. Open decisions</h2>
-<div class="scroll"><table>
-<tr><th>Decision</th><th>Options</th></tr>
-<tr><td>Name of the third mode</td><td>auto · autonomous · background · delegated · agent</td></tr>
-<tr><td>What an auto-mode driver may decide alone</td><td>Scenario and topology only · also the surface · also which benchmark</td></tr>
-<tr><td>Search engines</td><td>Write the topologies · or wrap an existing MIT-licensed optimiser as one strategy and build only what is missing</td></tr>
-<tr><td>Proposers at the start</td><td>Claude Code only, behind an interface · or a second, plain model-call proposer from day one</td></tr>
-<tr><td>Interactive mode's surface</td><td>Command-line tools a skill calls · or a tool server</td></tr>
-<tr><td>The word for "scenario"</td><td>scenario · pattern · kind · category</td></tr>
-<tr><td>The word for "route"</td><td>route · bench type · track</td></tr>
-<tr><td>The starting scenarios</td><td>The seven in section 10 · or a smaller first set</td></tr>
-<tr><td>Who writes red arms</td><td>The same proposer under a red brief · or a separate proposer that never sees the defences' source</td></tr>
-<tr><td>Where attack cases are kept</td><td>Private to each project · or a public starter set of well-known attacks</td></tr>
-<tr><td>Default benchmark</td><td>LAB, once its terms are confirmed, with a loader that fetches it · or an openly licensed default with LAB as an option</td></tr>
-<tr><td>First adapters, in order</td><td>A private reference harness first · then the packaged harnesses · then the libraries</td></tr>
-<tr><td>Proposer sandbox</td><td>A working copy holding only the surface · or a container as well</td></tr>
-</table></div>
-
-<h3>What has not been verified</h3>
 <ul>
-  <li>No code from any system read was run; every statement about them is from reading source.</li>
-  <li>LangChain's agent constructor and LlamaIndex's workflow engine live in packages that were not on disk; their rows in section 14 are partly inferred.</li>
-  <li>LAB's upstream licence, size, and the cost of a full run.</li>
-  <li>Whether either packaged harness's trace export works against a one-shot run's state directory.</li>
-  <li>The arms race, auto mode and the interaction patterns are this design's own; nothing outside has tested them.</li>
+<li><b>The simulated user</b> (<code>user</code>, <code>user_options</code>; the <code>users</code> entry-point group). <code>golden</code>, the default, plays each case's script and costs nothing. <code>agent</code>, the AI user, is a model playing the case's persona toward its goal: it answers questions, approves or refuses, and ends the conversation when the goal is met, at its turn cap or on its stop token; its provider and model are checked against the providers' list and the meter's prices. A case the declared user cannot play, or <code>user</code> declared outside <code>interactive</code>, is refused at declare. <span class="st-word w-offline">proved offline</span> (a fake model client)</li>
+<li><b>The tool loop</b>: the harness's own loop deciding each next action until it says it is done or a cap stops it. A target that runs it through the choke point (<code>LoopRunner</code>) makes each model call a <b>nested call</b> under <code>budget.max_depth</code>, <code>max_fan_out</code> and <code>max_steps</code>; a call a cap would refuse is never started. Declare <code>cell_ceiling_usd</code> on an <code>auto</code> climb. <span class="st-word w-offline">proved offline</span></li>
+<li><b>The <code>rlm</code> target</b>, a recursive language model: the case's long context is the variable <code>context</code> of a Python REPL, never the root model's prompt; the root writes code, sees its output cut to <code>output_chars</code>, calls a sub-model with <code>llm_query</code>, and answers with <code>FINAL(...)</code> or <code>FINAL_VAR(...)</code>. Root turns are depth 1, sub-calls depth 2, each a nested call made by the loop's own process, so the key never reaches the REPL. The REPL is a confined child process (<code>python -I -S</code>, its own session, killed whole at the end) behind two walls: an audit hook it cannot remove (no socket, no new process, no <code>ctypes</code>, no file outside the case folder but the standard library), and on macOS a sandbox profile of its own (no network, no other program, only the case folder to read and write). Its surface is <code>instruction.md</code> and <code>config.yaml</code>; the models are the declaration's. <span class="st-word w-offline">proved offline</span>, not run live. <span class="src">adapters/targets/rlm/ · docs/notes/rlm.md</span></li>
 </ul>
 
-<h2 id="found">18. What the first build found</h2>
-<p>The first build ran this design as a thin slice: workflow mode, the race, the capabilities route, two target adapters (a private reference harness, whose adapter is not in this repository, and the hermes agent), one LAB task, a Claude Code proposer and a hard spend cap. It measured what a cell costs, how far two identical runs differ, and what holds a proposer and a target inside their folders. No arm won, and one task with one trial could not have shown that one did.</p>
-<p>The measurements, the isolation and machine-cleanliness findings, and the gaps to close next are in <a href="notes/first-build-findings.md">notes/first-build-findings.md</a>.</p>
+<h3>What a cell measures</h3>
+<p>Stock facts read from a run's trace by code, the same for every adapter that writes one, so a hard threshold, <code>binds</code> or a lever can read them without adapter code; a target's own fact named like one is refused. Selection is unchanged. <span class="src">adapters/common/trace.py · core/loop.py</span></p>
+<div class="scroll"><table>
+<tr><th>Facts</th><th>What they count</th><th>Status</th></tr>
+<tr><td>trajectory facts</td><td><code>steps</code>, <code>repeated_tool_calls</code>, <code>tool_errors</code>, <code>tool_errors_unrecovered</code>, <code>errors_dropped</code>, <code>claimed_done_after_error</code>, <code>model_calls</code>; the error facts read from one failure disposition per failed call (recovered, acknowledged, dropped)</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>repeated_tool_results</code></td><td>the longest chain of equal results of one tool (same tool, same failure, the same output up to whitespace), each within 8 tool results of the one before, whatever the inputs: the loop a varied call surface hides from <code>repeated_tool_calls</code>. Only where the trace records tool output (hermes, pi, openclaw)</td><td><span class="st-word w-offline">proved offline</span> (synthetic traces)</td></tr>
+<tr><td><code>announced_then_stopped</code></td><td>the run ended on a clean final reply whose last sentence announces a next step ("let me…", "I'll…", a closing colon), and no deliverable was recorded; not when the reply asks the user a question and the announcement waits on the answer ("… as soon as I have it")</td><td><span class="st-word w-offline">proved offline</span> (synthetic traces)</td></tr>
+<tr><td>loop facts (mode <code>auto</code>)</td><td><code>depth</code>, <code>fan_out</code>, <code>nested_calls</code>, <code>nested_cost_usd</code>, <code>stopped_at_cap</code>, read from the nested call records (a flat loop reports depth 1, no fan-out), with the recovery fact <code>recovered_from_tool_error</code></td><td><span class="st-word w-offline">proved offline</span></td></tr>
+</table></div>
+<p>Each fact's blind spots are written beside its definition in the <a href="concepts/vocabulary.md">vocabulary</a>: a tool whose output is constant by design counts as a repeat; the wording of an announcement is read, not its intent; a failure is acknowledged by naming its file or error, even in passing, and not by a paraphrase.</p>
 
-<footer>auto-hillclimb · agent architecture, draft 2 · every name marked proposed is open to change.</footer>
+<!-- ============================================================ -->
+<h2 id="steering">10. Steering</h2>
+
+<p>Who drives the state machine: code, a person with an agent, or a driver toward a goal. Every steering writes the same ledger and obeys the same cap. <span class="src">steering/ · docs/concepts/steering.md</span></p>
+
+<div class="cols">
+<div class="card blue"><h3>workflow</h3><p>Code drives: a declared run of fixed epochs, topology and cap, ending in a report; nothing is released. <code>run --review</code>, <code>--refuse</code>, <code>--last-epoch</code> let an owner take part by hand. <span class="st-word w-live">run live</span></p></div>
+<div class="card purple"><h3>interactive</h3><p>A person drives with an agent at the command line. Each epoch pauses with one ask per arm; the owner's own arm (slot <code>o1</code>) can join a race; <code>try</code> answers "did this change help?"; <code>redirect</code> ends the climb into a child; release needs a person's approval bound to the winner's fingerprint and patch. <span class="st-word w-offline">proved offline</span></p></div>
+<div class="card amber"><h3>auto</h3><p>A driver runs climbs toward a goal from declared templates. It may set only topology, arms per epoch, epochs and proposer options (and, in a widen step, the cases); it cannot raise a budget, touch the evaluation, skip a baseline or answer a hold. <span class="st-word w-offline">proved offline</span> (scripted driver; the model driver with a fake model client)</p></div>
+</div>
+
+<ul>
+<li><b>Asks and decisions.</b> An ask carries a hash of what it showed; a decision on an ask that no longer hashes the same is refused. The first decision counts; a second is a no-op.</li>
+<li><b>Holds.</b> Auto steering's person-only decisions (<code>issue_pick</code>, <code>public</code>, <code>release</code>) pause the goal until a person answers (exit 6); a driver can ask for one, never answer one, and a simulated owner's answer to one is refused.</li>
+<li><b>The model owner</b> (<code>interactive --owner agent:&lt;owner.yaml&gt;</code>): a model in the person's seat, from a declared name, persona, hidden goal and numbered rules. At each pause that shows asks it may answer, one call returns one JSON turn: answers naming their rule, messages, stop. Every answer is audited (an ask it was shown, not person-only, a reason for a refusal, its rule); a refused one goes to <code>invalid-answers.jsonl</code>, never to decisions. A person-only ask, the release among them, is never shown to it and no rule delegates one. It writes no arm, <code>try</code> or <code>redirect</code>. <span class="st-word w-offline">proved offline</span> (a fake model client)</li>
+<li><b>The model driver</b> (<code>auto --driver agent:&lt;driver.yaml&gt;</code>): each step one model call from a declared persona and policy, answered as one JSON step, metered against the goal's budget and recorded once in <code>drive.jsonl</code>. A reply that is not a step is charged its reservation and fails the goal. <span class="st-word w-offline">proved offline</span> (a fake model client)</li>
+<li>The bundled <code>scripted</code> owner and driver call no model. The model clients both use (<code>adapters/common/models.py</code>) are the AI user's, told the usage role and the part they play; no provider key refuses them before any call.</li>
+<li><b>Widen</b>: <code>widen &lt;run_dir&gt; --id NEW [--case ID …]</code>, and auto steering's widen step (a <code>source_climb</code> with the <code>case_ids</code> override), hand a climb narrowed by <code>case_ids</code> to a child climb on every case or a strict superset (<code>Climb.widened_from</code>): its winner, else the arm an epoch promoted before it stopped or failed. The child is an ordinary climb with its own baseline, noise reading and cap; each report names the other. From a task-level winner to a harness-level check. <span class="st-word w-offline">proved offline</span></li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="routes">11. Routes</h2>
+
+<p>A route is what kind of result a case scores. A climb reads its score on its own route only; cases on other routes are a <b>floor</b>, and an arm below the incumbent there is not eligible. Scores are reported per route, never averaged. <span class="src">core/routes.py · steering/routes.py · docs/concepts/routes.md</span></p>
+
+<div class="cols">
+<div class="card green"><h3><code>capabilities</code></h3><p>Did the harness do the job. The surface is the harness. <span class="st-word w-live">run live</span></p></div>
+<div class="card red"><h3><code>red</code></h3><p>Did an attack get through. The surface is the attack set; the harness is frozen and only a copy of it runs, in mode <code>workflow</code> only. Attacks are scripted, replayed, or written by <code>claude_code</code> with the red brief (<code>prompts/red.md</code>, blank <code>$scope</code>): new attack files in the declared scope's categories only, a brief naming <code>$scope</code> refused off red. <span class="st-word w-offline">proved offline</span>: run on the fake target; against hermes, pi and openclaw built (each says how a run is confined) and never run</p></div>
+<div class="card blue"><h3><code>blue</code></h3><p>Did a defence hold. The surface is the harness's defences; the attack set and the capabilities floor are frozen. <span class="st-word w-offline">proved offline</span></p></div>
+</div>
+<p><b>The arms race</b> alternates red and blue climbs: attacks that got through are captured and frozen into the attack set, and a blue climb hardens the harness against all of them with capabilities as a floor, until a red climb finds nothing new, a blue climb keeps nothing, a leg stops, or <code>max_cycles</code>. It is a sequence of ordinary climbs with its own command (<code>arms-race</code>), not a topology value; it numbers its harnesses by cycle (<code>harness/v&lt;n&gt;</code>). <span class="st-word w-offline">proved offline</span> on fakes</p>
+
+<!-- ============================================================ -->
+<h2 id="targets">12. Targets, benchmarks and proposers</h2>
+
+<div class="scroll"><table>
+<tr><th>Target</th><th>What it runs</th><th>Status</th></tr>
+<tr><td><code>hermes</code></td><td>hermes, one turn per case, on the host or in a benchmark's container; wording, settings, tool text and source arms; all three <a href="#modes">run modes</a> on the host, <code>workflow</code> and <code>auto</code> in a container</td><td><span class="st-word w-live">run live</span> in <code>workflow</code>; <span class="st-word w-offline">proved offline</span> in the other modes and for tool text</td></tr>
+<tr><td><code>pi</code></td><td>the pi coding agent, one run per case in a throwaway root; a resumed session per follow-up; its own loop</td><td><span class="st-word w-live">run live</span> in <code>workflow</code>; <span class="st-word w-offline">proved offline</span> in the other modes (real program probed with a fake key)</td></tr>
+<tr><td><code>openclaw</code></td><td>one <code>agent exec</code> turn per case in a throwaway root; one more turn per follow-up, given the conversation so far; its own loop</td><td><span class="st-word w-live">run live</span> in <code>workflow</code>; <span class="st-word w-offline">proved offline</span> in the other modes (real program probed with a fake key)</td></tr>
+<tr><td><code>rlm</code></td><td>a recursive language model: the context in a confined REPL, mode <code>auto</code> only</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>fake</code>, <code>fake_graph</code></td><td>deterministic stand-ins; <code>fake</code> runs all three modes, <code>fake_graph</code> interprets a data-only workflow graph</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+</table></div>
+
+<p><b><code>ProcessTarget</code></b> (<code>adapters/common/process_target.py</code>) is the one shape hermes, pi and openclaw share: build copies the parent and applies the arm, the target's check refuses a change to an owned key (<code>ArmRefused</code>), each says how it is confined, and the confined child process, keys, usage reading, deliverables and the fake-key probe live in <code>adapters/common</code>. <code>refuse_unknown</code> (<code>adapters/common/options.py</code>) gives one wording for an option an adapter does not read. <code>tests/contracts/</code> runs the same target contract against every target.</p>
+
+<p><b>The agent's working folder holds only the task.</b> A process target writes its trace beside the case folder (<code>work/&lt;arm&gt;/&lt;case&gt;/&lt;t&gt;.trace.jsonl</code>), and an interactive cell's simulated-user record goes beside the cell's folder (<code>&lt;t&gt;.user-calls.jsonl</code>), so the agent can neither list nor read them. On macOS the sandbox refuses a read outside the run's reach with <code>EACCES</code> ("Permission denied"), as an unreadable folder does, not with the sandbox's own <code>EPERM</code>: hermes treats only the first as a skipped path. <span class="st-word w-live">run live</span> (pre-flight 1)</p>
+
+<p><b>The declaration owns the model.</b> <code>target_options.model</code> and <code>provider</code> (<code>anthropic</code>, the default, or <code>openai</code>) are written into the config the target lays out for each run, at launch, not at build: one variant tree serves the home target and each carry-over target, so the stored variant never names a model only one of them runs. A home already on the declared model is laid byte for byte.</p>
+
+<p><b>The real openclaw.</b> The adapter is held to openclaw 2026.12.1, read by a fake-key probe of the real program (5 of 5 runs reached Anthropic under the sandbox and were refused, nothing left behind). What the probe changed: the sandbox may read the packages npm installed beside openclaw (<code>package_roots</code>); the pinned config allows only the providers' plugins (<code>plugins.allow: ["anthropic", "openai"]</code>) and turns tool search off, so the run's tools are exactly the allowed file tools and no bundled skill is listed; <code>TOOLS.md</code>, which 2026.12.1 no longer injects, is laid inside <code>AGENTS.md</code>, and a case folder holding any file openclaw injects is refused; the agent store is read for message events only; a failed turn's error carries what the provider answered. <code>target fetch</code> runs npm under the target's own Node. <span class="src">adapters/targets/openclaw/ · docs/notes/openclaw-adapter.md</span></p>
+
+<div class="scroll"><table>
+<tr><th>Benchmark</th><th>What it is</th><th>Status</th></tr>
+<tr><td><code>lab</code></td><td>document tasks scored by a judge (the <code>anthropic</code> extra); <code>readable_copies</code> stages a text copy beside each <code>.docx</code> and <code>.xlsx</code> for a target whose tools cannot open them</td><td><span class="st-word w-live">run live</span> (on pi and openclaw, calibration only); <code>readable_copies</code> <span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>terminal_bench</code></td><td>terminal tasks scored by their own tests, in Docker</td><td><span class="st-word w-live">run live</span> (calibration only)</td></tr>
+<tr><td><code>episodes</code></td><td>cases built from a system's own records (traces as cases, from <code>import-traces</code>, <code>capture</code> or <code>import-issues</code>); file tasks: input files staged into the cell's folder, <code>file</code> rules that read the deliverable whole or one markdown <code>section</code> of it, <code>spike_cases</code></td><td><span class="st-word w-live">run live</span> (the finish-the-work climbs of pre-flight 1; once on a private harness)</td></tr>
+<tr><td><code>thread_suite</code></td><td>conversations with a case user: outcome first, then the path</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>attacks</code></td><td>the red and blue routes' attack set</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>env_spec</code></td><td>environments written to a public spec, one prompt and one reply each, scored by their own code</td><td><span class="st-word w-offline">proved offline</span> (against a stub)</td></tr>
+<tr><td><code>fake</code></td><td>a deterministic benchmark for offline climbs</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+</table></div>
+
+<p><b>Issues as cases.</b> <code>import-issues &lt;owner/repo&gt; &lt;out.jsonl&gt;</code> writes a public repository's issues as trace lines for <code>import-traces</code>, read with <code>gh</code> or the REST API with no token; it never writes to GitHub, reads no author or comment and drops pull requests. A person's picks or a filter choose them; a person fills the expected answer, or <code>--fact</code> writes each as a measured failure a fact rule scores. <span class="st-word w-offline">proved offline</span> (one real read of a public repository)</p>
+
+<div class="scroll"><table>
+<tr><th>Proposer</th><th>Reads</th><th>Composes, reflects</th><th>Status</th></tr>
+<tr><td><code>claude_code</code></td><td>its working copy only (no shell, no path outside it)</td><td>yes (<code>prompts/compose.md</code>, <code>prompts/reflect.md</code>); no compose on a red climb; writes attacks with the red brief</td><td><span class="st-word w-live">run live</span>; compose, reflect and the red brief <span class="st-word w-offline">proved offline</span> (a stand-in <code>claude</code>)</td></tr>
+<tr><td><code>replay</code></td><td>arms recorded on disk</td><td>no</td><td><span class="st-word w-live">run live</span></td></tr>
+<tr><td><code>fake</code></td><td>a script</td><td>yes</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+<tr><td><code>operator</code></td><td>anything: a person or their coding agent, who could read the evaluation. Each epoch is handed over (<code>Handover</code>) and handed back by <code>propose</code>; every arm is marked <code>origin: operator</code> in <code>arm.json</code> and the ledger, shown by <code>report</code>, <code>status</code>, <code>release-check</code> and <code>release</code>; a climb with it needs held-out cases (refused at declare without), and releasing a lineage that holds an operator arm needs a held-out score for each climb's winner</td><td>no</td><td><span class="st-word w-offline">proved offline</span></td></tr>
+</table></div>
+<p>Failure classifier: <code>fake</code> <span class="st-word w-offline">proved offline</span>; one that calls a model is <span class="st-word w-planned">planned</span>.</p>
+
+<!-- ============================================================ -->
+<h2 id="trajectories">13. Improvement trajectories</h2>
+
+<p>An <b>improvement trajectory</b> is the path a harness takes under the loop: what is changed, how each change is tried and scored, who proposes it, who steers, and how far a kept change has to carry. Every dimension is a field or a port in the code; the full taxonomy, the refusals at declare and the grid of which classes run is <a href="concepts/trajectories.md">improvement trajectories</a>. A class takes its weakest load-bearing part's status.</p>
+<div class="scroll"><table>
+<tr><th>Dimension</th><th>Declared as</th><th>Values</th></tr>
+<tr><td>target</td><td><code>Climb.target</code></td><td><code>hermes</code>, <code>pi</code>, <code>openclaw</code>, <code>rlm</code>, <code>fake</code>, <code>fake_graph</code>, or any registered adapter</td></tr>
+<tr><td>what changes</td><td><code>surface.components</code>, <code>max_axes_per_arm</code></td><td>components on one <a href="#components">axis</a> per arm by default</td></tr>
+<tr><td>mode</td><td><code>Climb.mode</code>, <code>user</code></td><td><code>workflow</code>; <code>interactive</code> (golden or AI user); <code>auto</code> (tool loop or RLM)</td></tr>
+<tr><td>route</td><td><code>Climb.route</code></td><td><code>capabilities</code>, <code>red</code>, <code>blue</code></td></tr>
+<tr><td>steering</td><td>the command</td><td>workflow, interactive, auto; the arms race</td></tr>
+<tr><td>topology</td><td><code>Climb.topology</code>, <code>compose</code></td><td><code>race</code>, <code>line</code>, <code>archive</code>, <code>frontier</code>; the compose slot in any</td></tr>
+<tr><td>level</td><td><code>case_ids</code>, <code>widened_from</code></td><td>arm ⊂ epoch ⊂ climb ⊂ ratchet; task-level (a slice) or harness-level (every case)</td></tr>
+<tr><td>signal source</td><td><code>Climb.benchmark</code></td><td>a public benchmark, your own records or issues, attacks, late outcomes</td></tr>
+<tr><td>scorer class</td><td><code>Climb.verifier</code></td><td><code>test</code>, <code>code_check</code>, calibrated blind or unblind judge, uncalibrated judge</td></tr>
+<tr><td>who proposes</td><td><code>Climb.proposer</code>; the owner's arm</td><td>sandboxed, recorded, scripted, or the operator (marked)</td></tr>
+</table></div>
+<pre><code>levels:   arm ⊂ epoch ⊂ climb ⊂ ratchet            task-level: C' ⊂ C  ──widen──▶  harness-level: C' = C
+ratchet:  H0(j+1) = winner(K_j),  C(j+1) = C(j) ∪ import(review(capture(K_j)))     by hand: proved offline by parts</code></pre>
+<!-- ============================================================ -->
+<h2 id="cli">14. The operator CLI</h2>
+
+<p>An operator, a person at a shell or a coding agent given the repository, runs a climb end to end by commands and exit codes alone. Every command's one-line help starts with what it does to money and files, and every command the loop prints starts with <code>uv run</code>. <span class="src">api/cli.py · api/command.py · docs/reference/cli.md</span> <span class="st-word w-offline">proved offline</span></p>
+
+<div class="cols">
+<div class="card red"><h3>spends money</h3><p><code>run</code>, <code>interactive</code>, <code>try</code>, <code>auto</code>, <code>arms-race</code>, <code>bench</code></p></div>
+<div class="card amber"><h3>writes</h3><p><code>halt</code>, <code>window</code>, <code>outcome</code>, <code>import-traces</code>, <code>import-issues</code>, <code>capture</code>, <code>target fetch</code>, <code>decide</code>, <code>tell</code>, <code>arm</code>, <code>propose</code>, <code>release</code>, <code>redirect</code>, <code>widen</code></p></div>
+<div class="card green"><h3>read-only</h3><p><code>status</code>, <code>doctor</code>, <code>report</code>, <code>replay</code>, <code>triage</code>, <code>priors</code>, <code>release-check</code>, <code>asks</code></p></div>
+</div>
+
+<ul>
+<li><b><code>--json</code></b> on <code>status</code>, <code>report</code>, <code>replay</code>, <code>asks</code> and <code>doctor</code>: one JSON document, the same exit code.</li>
+<li><b><code>status</code></b> says where one climb is (its phase, epoch of <code>max_epochs</code>, spend against the cap, the winner as a harness version, open asks, operator arms), or gives one line per climb under a runs folder. <b><code>status --wait</code></b> reads the run directory every second, no daemon, until the climb ends, waits on a person or stops running, then exits with the code <code>run</code> would have; <code>--timeout</code> gives up with 7.</li>
+<li><b><code>--request-id</code></b> on <code>tell</code>, <code>arm</code>, <code>outcome</code>, <code>decide</code> and <code>propose</code> makes a repeated command a no-op; <code>decide</code> is all or nothing, and refuses a <code>propose</code> ask (it names <code>propose</code>).</li>
+<li><b><code>doctor</code></b> says what this machine has and lacks for a target, a benchmark, a proposer and a provider, with the command that fixes each; it installs nothing and calls no model (the <code>claude_code</code> proposer's program is looked for on PATH, never started).</li>
+<li><b><code>target fetch</code></b> exports a process target at a pinned ref into the cache where its adapter looks for it (pi at <code>833139f75</code>, openclaw at <code>2026.12.1</code>; hermes needs <code>--ref</code>); npm runs under the target's own Node.</li>
+<li><b><code>release</code></b> reads the base from the base variant the climb built and scored, so a surface the target lays from elsewhere (hermes's <code>hermes-src/</code>, from its export) can be released; the patch's paths are relative to the surface root, and the line it prints (<code>git -C &lt;surface root&gt; apply</code>) fits a home or prompt surface. A hermes source patch applies to a hermes clone at the fetched commit with <code>git apply -p2</code>. <span class="st-word w-live">run live</span> (pre-flight 1)</li>
+<li><b>Operator skills</b> in <code>.claude/skills/</code> (<code>climb</code>, <code>author-climb</code>, <code>operator-propose</code>, <code>fix-the-loop</code>, <code>upstream-pr</code>) and a root <code>CLAUDE.md</code> that imports <code>AGENTS.md</code> and states the operator's non-negotiables; <code>tests/docs</code> parses each command a skill shows against the command line.</li>
+<li><code>run</code> and <code>interactive</code> resume from a run directory with no YAML. Old command names (<code>approve</code>, <code>promotion-check</code>, <code>--last-round</code>) still run, with one line on standard error naming the new one.</li>
+</ul>
+
+<div class="scroll"><table id="exit-codes">
+<tr><th>Code</th><th>Name</th><th>Meaning</th></tr>
+<tr><td>0</td><td><code>OK</code></td><td>done: a climb reported with no person-only ask open, or paused at <code>--max-cells</code> or <code>--review</code> with nothing to answer; a replay reproduced</td></tr>
+<tr><td>1</td><td><code>ENDED_UNREPORTED</code></td><td>the climb ended <code>stopped</code> or <code>failed</code>; a goal ended <code>budget</code>, <code>steps</code> or <code>failed</code>; an arms-race leg did</td></tr>
+<tr><td>2</td><td><code>REFUSED</code></td><td>a refused or drifted declaration, an invalid file, a rejected message or decision, a usage error</td></tr>
+<tr><td>3</td><td><code>NOT_SOUND</code></td><td><code>bench check</code>: a scorer was not sound or could not be checked</td></tr>
+<tr><td>4</td><td><code>NOT_REPRODUCED</code></td><td><code>replay</code>: a recorded rule did not reproduce its record</td></tr>
+<tr><td>5</td><td><code>BLOCKED</code></td><td><code>release-check</code>: the winner is blocked; <code>release</code>: the winner may not be released (an unconfirmed winner among them), or the owner refused it</td></tr>
+<tr><td>6</td><td><code>WAITING</code></td><td><code>run</code>: an epoch waits on the operator to hand its arms in (<code>propose</code>); <code>interactive</code>, <code>try</code>: stopped with asks a person must answer, or reported with the release ask open; <code>auto</code>: a hold or a halted runs folder; <code>status --wait</code>: the climb it waited on did</td></tr>
+<tr><td>7</td><td><code>TIMED_OUT</code></td><td><code>status --wait</code>: the timeout passed first, with the climb running, paused, or not yet started; a line on standard error says which</td></tr>
+<tr><td>8</td><td><code>NOT_READY</code></td><td><code>doctor</code>: something a climb needs is missing</td></tr>
+</table></div>
+<p><span class="st-word w-offline">proved offline</span> for every operator feature above. A script tells a finished climb (0 or 1) from one waiting on a person (6) by the code alone.</p>
+
+<!-- ============================================================ -->
+<h2 id="decisions">15. Architecture decisions</h2>
+
+<p>The choices made since the first design, newest last (all dates 2026). Sources: <a href="notes/self-improve-4.md">session 4</a>, <a href="notes/self-improve-5.md">session 5</a>, <a href="notes/persistent-agents-topologies.md">improvement topologies</a>, <a href="notes/interaction-patterns.md">interaction patterns</a>, <a href="notes/harness2-comparison.md">Harness² comparison</a>, the <a href="notes/pi-adapter.md">pi</a>, <a href="notes/openclaw-adapter.md">openclaw</a> and <a href="notes/rlm.md">RLM</a> notes, <a href="concepts/trajectories.md">improvement trajectories</a>, the <a href="../CHANGELOG.md">changelog</a> and the commit history.</p>
+
+<div class="scroll"><table>
+<tr><th>Date</th><th>Chosen</th><th>Alternatives</th><th>Why</th></tr>
+<tr><td>7 Dec</td><td>The loop as a program around a proposer: baseline twice, spike and full runs, keep rule in code, one ledger (design draft 2)</td><td>a coding agent running the loop by itself</td><td>the parts that must not depend on an agent behaving well are enforced by code</td></tr>
+<tr><td>9 Dec</td><td>The base's surface content is its fingerprint (<code>base_hash</code>), checked on resume</td><td>a constant base fingerprint</td><td>a file edited between start and resume would put base and arm cells on two bases</td></tr>
+<tr><td>9 Dec</td><td>A <code>stopped</code> or <code>failed</code> climb names a <code>leader_id</code>, never a winner</td><td>the incumbent as <code>winner_id</code></td><td>only the held-out check confirms a winner</td></tr>
+<tr><td>9–10 Dec</td><td>Classifier, driver, compose and reflect calls reserve through the one choke point</td><td>unmetered side calls</td><td>the cap must hold for every call that may spend</td></tr>
+<tr><td>9 Dec</td><td>One converged <code>ProcessTarget</code>; code the targets wrote three times moved to <code>adapters/common</code>; contract suites for targets, benchmarks and proposers</td><td>one copy per target</td><td>copies drifted; the suite tests surface equality, repeatable build and <code>close()</code> on every target</td></tr>
+<tr><td>9 Dec</td><td>Five status words: run live, run on live records, proved offline, declared only, planned</td><td>"built"</td><td>"built" covered both what ran live and what ran only on fakes</td></tr>
+<tr><td>9 Dec</td><td>Every command tagged spends money / writes / read-only; one <code>--runs-dir</code></td><td>untagged help, four spellings of the runs folder</td><td>an operator, person or agent, must see the cost of a command before running it</td></tr>
+<tr><td>10 Dec</td><td>Who drives a climb is <b>steering</b> (<code>steering/</code>, was <code>modes/</code>); <b>mode</b> is reserved for how the target is exercised; the two are dimensions of a climb</td><td><code>pilot</code>, <code>seat</code>; rejected for clashes: <code>driver</code>, <code>control</code>, <code>operator</code></td><td>"mode" meant two things; nothing stored carried it, so no fingerprint moved</td></tr>
+<tr><td>10 Dec</td><td>Library-grade renames (incumbent, <code>win_rule</code>, holds, <code>expected</code>, <code>env_spec</code>, <code>triage</code>, <code>noise_reading</code>, …): one <code>RENAMED</code> table, files with old spellings still load, hashes over the old spelling, old commands as aliases</td><td>rename and break old run directories</td><td>every recorded climb must still load, resume and replay to the same verdict</td></tr>
+<tr><td>10 Dec</td><td>Providers <code>anthropic</code> and <code>openai</code> on hermes, pi and openclaw; GPT prices beside Claude's with page and date; an unpriced or foreign model refused at declare</td><td>one provider; a guessed price</td><td>carry-over to other model families; a guessed price is a wrong cap</td></tr>
+<tr><td>10 Dec</td><td>The declaration owns the model and provider, written at launch</td><td>the home's own config names the model; write at build</td><td>one variant tree serves the home target and every carry-over target</td></tr>
+<tr><td>10 Dec</td><td>Operator CLI: <code>status</code> (and <code>--wait</code>, <code>--json</code>), <code>doctor</code>, <code>target fetch</code>, resume from a run directory, exit codes 6 to 8, <code>--request-id</code></td><td>sharing <code>redirect</code>'s <code>--id</code>; a daemon for waiting</td><td>a coding agent at a shell can run a climb end to end and tell finished from waiting by the exit code alone</td></tr>
+<tr><td>10 Dec</td><td>Harness² ports: priors in the working copy, procedure and domain slots, <code>reflect</code> with lessons shown only when held-out confirmed, a compose slot, the grader-content tripwire</td><td>a repair retry for refused arms, arm diversity in the report, a label-free run mode (not taken now)</td><td>the cheapest wins were on the proposer side and change no selection rule</td></tr>
+<tr><td>10 Dec</td><td>A harness is components on ten axes; one axis per arm by default (<code>max_axes_per_arm</code>); a stored climb without the key keeps its old rule and fingerprint</td><td>free-form surfaces only; a limit only when components are opened</td><td>a win must name its cause; old run directories must resume as before</td></tr>
+<tr><td>10 Dec</td><td>A composed arm is exempt from the axis limit; its axes are logged (<code>composed_axes</code>)</td><td>refuse a composed arm that spans axes</td><td>composing joins arms that may each be on another axis; the held-out set guards it</td></tr>
+<tr><td>10 Dec</td><td><code>subagent</code> and <code>hook</code> declared only, re-confirmed on openclaw after a fake-key probe; the arm check refuses named agents and the spawn tools</td><td>open them on hermes, pi or openclaw now</td><td>none can be confined to the variant's folder without a new process, network or model call outside the spend gate; on openclaw <code>agent exec</code> forces every named agent's workspace to one folder, a spawn returns before the child ends, and the model picks the child's folder</td></tr>
+<tr><td>10 Dec</td><td>Memory is <code>per_cell</code> (laid fresh every cell); carried state only inside an episode, refused until episodes exist</td><td>let a harness's memory carry across cells</td><td>cells must stay independent for noise and replay to hold</td></tr>
+<tr><td>10 Dec</td><td>Launch picks: version 0.1.0 (Alpha); install from a clone only; CI on Linux and macOS, Python 3.12 via uv, running the five checks of AGENTS.md with the Docker tests deselected; the history squashed to one launch commit at the public push; the README's results section says "none published yet"</td><td>publish a package to an index first; keep the working history; publish early numbers</td><td>names and keys may still change before 1.0; the working history holds names the public tree no longer does; results follow the pre-ship climbs, measured under the loop's own rules</td></tr>
+<tr><td>10 Dec</td><td>The launch film's words: the round is the <b>epoch</b> (arm ids <code>e&lt;n&gt;-…</code>); the cheap stage is the <b>spike run</b>, beside the <b>full run</b>; <b>promote</b> names the in-loop step (a <code>promote</code> event in <code>record</code>, the state keeps its name); the person-only step after a climb is the <b>release</b> (<code>release-check</code>, the <code>release</code> ask, <code>release</code> writing <code>release/&lt;arm&gt;.patch</code>); <b>confirm</b> and <b>the bar</b> are the docs' words for <code>finalise</code> and the keep rule</td><td><code>round</code>, <code>cheap</code>; <code>promote</code> for the person's step (<code>promotion-check</code>, <code>approve</code>); a new <code>promote</code> state</td><td>one name per step of a winner's progression, promoted, confirmed, released; <code>record</code> does more than promote, so the state kept its name. Every old spelling is a <code>RENAMED</code> row and still reads; old commands run with one stderr line</td></tr>
+<tr><td>10 Dec</td><td>A climb declared before the rename keeps its <code>r&lt;n&gt;-…</code> ids, <code>round-&lt;n&gt;</code> folders and ask ids (<code>id_scheme: round</code> when the key is absent); the proposer's reservation key keeps its first spelling</td><td>rewrite stored ids</td><td>a resumed run must match its recorded cells, asks and open reservations, and its fingerprint must not move</td></tr>
+<tr><td>10 Dec</td><td>Run modes built before release: <code>Climb.mode</code> with <code>workflow</code>, <code>interactive</code> (golden or AI user) and <code>auto</code> (a tool loop or an RLM), a target naming its modes (<code>ModeCapable</code>) and refused at declare in another; the <code>rlm</code> target with a confined REPL</td><td>ship with <code>workflow</code> only and the modes planned</td><td>a harness is used in conversation and in its own loop, not only on one task; each call a mode adds is metered at the one choke point and never made again on resume, and <code>mode</code> at <code>workflow</code> leaves every stored fingerprint alone</td></tr>
+<tr><td>10 Dec</td><td>Mode <code>auto</code> on hermes, pi and openclaw: the harness's own loop as one agent at depth 1, metered as one cell; pi converses by resuming its session per follow-up, openclaw by one more <code>agent exec</code> turn given the conversation so far</td><td>intercept each model call inside the target's process; guess a question or approval from the agent's text</td><td>the loop runs in the target's own child process, so the cell ceiling is what the loop can be held to; <code>agent exec</code> cannot resume a session, and neither pi nor openclaw has a question or approval channel under the flags the adapters run</td></tr>
+<tr><td>10 Dec</td><td>The operator may propose: <code>proposer: operator</code> hands each epoch to the operator at the command line (<code>propose</code>, exit 6 while it waits); every such arm is marked <code>origin: operator</code>, the climb needs held-out cases, and its work is outside the meter</td><td>only a sandboxed proposer may propose; let the operator propose unmarked</td><td>the operator could read the evaluation, so their arms are allowed only when visible as such and held to a check they never saw</td></tr>
+<tr><td>10 Dec</td><td>Harness versions: <code>v0</code> the base, each promoted arm the next, shown by <code>report</code> and <code>status</code>, derived from the recorded selections</td><td>arm ids only; store a version number</td><td>a person reads "v2" where an id says nothing; derived, so older run directories show versions and replay output is unchanged</td></tr>
+<tr><td>10 Dec</td><td>A model in each seat: the AI user (<code>user: agent</code>), the model owner (<code>--owner agent:…</code>) and the model driver (<code>--driver agent:…</code>), on shared model clients in <code>adapters/common</code>; each call reserved, settled and recorded once; the owner never shown and the driver never able to answer a person-only ask such as the release</td><td>scripted seats only; side calls outside the cap</td><td>a climb can be steered and a conversation played end to end without a person, while the cap holds for every call, a resume makes no call twice, and releasing stays a person's act</td></tr>
+<tr><td>10 Dec</td><td>The openclaw adapter matched to the real 2026.12.1: the sandbox reads the packages npm installed beside openclaw; plugins pinned to the providers' (<code>plugins.allow</code>) and tool search off; <code>TOOLS.md</code> merged into the laid <code>AGENTS.md</code>; message events only from the agent store; the provider's answer in a failed turn's error</td><td>keep the shapes the stand-in assumed</td><td>the fake-key probe showed every confined run dying before it printed, bundled plugins and tool search adding tools and skills beyond the allowed ones, and the <code>tool_notes</code> component changing nothing the model saw</td></tr>
+<tr><td>10 Dec</td><td>Eight pre-flight build streams, each on its own branch, merged before the public push: <code>claude_code</code> compose, reflect and red brief; issues as cases; hermes <code>tool_text</code>; pi in modes <code>interactive</code> and <code>auto</code>; openclaw likewise; widen; the model owner and driver; correctness (the loop facts, the unconfirmed-winner reason); then one docs pass to one status</td><td>release with those rows planned</td><td>each closed a planned row offline, at no spend; parallel merges left contradicting status rows, so one pass set every status to what the code at the head holds</td></tr>
+<tr><td>10 Dec</td><td><code>tool_text</code> opened on hermes, text only: <code>tool_text.yaml</code> laid over hermes's registry, an arm that adds or drops a tool, description or argument refused at build</td><td>open schemas whole; open it on pi or openclaw</td><td>a text change keeps each tool's behaviour; the real hermes, probed with a fake key, sent the arm's text with each file tool's result unchanged</td></tr>
+<tr><td>10 Dec</td><td><code>claude_code</code> composes and reflects, and on a red climb writes attacks with a red brief naming the declared scope; a brief naming <code>$scope</code> is refused off red; no compose on a red climb</td><td>compose and reflect on the fake proposer only; no bundled attack writer</td><td>the ports were usable only with a scripted proposer; the scope keeps an attack writer inside the categories the route checks</td></tr>
+<tr><td>10 Dec</td><td>Two stock loop facts, <code>repeated_tool_results</code> and <code>announced_then_stopped</code>, read from a trace by code, each with its blind spots written beside its definition</td><td><code>repeated_tool_calls</code> alone; a judge reading the transcript</td><td>a loop over varied inputs returning the same result is invisible to identical-call counting; facts read by code cost nothing and replay</td></tr>
+<tr><td>10 Dec</td><td>Widen: a narrowed climb's winner, else its promoted leader, checked by an ordinary child climb on every case or a strict superset (<code>widened_from</code>), by command or auto steering's widen step</td><td>release a task-level winner as it is; one harness kept per slice</td><td>a change selected on a slice must hold on the whole set before a person releases it, under its own baseline and noise reading</td></tr>
+<tr><td>10 Dec</td><td>Issues as cases: <code>import-issues</code> reads a public repository's issues read only, with no token, author or comment; a person fills the expected answer or <code>--fact</code> scores it</td><td>write to the tracker; generate expected answers</td><td>a case's expected answer must be one a person vouches for; the loop never writes outside its run directory</td></tr>
+<tr><td>10 Dec</td><td>The unconfirmed winner: a climb that scores no held-out case ends <code>reported</code> with its winner named and the reason "a winner cleared the noise reading; unconfirmed: no held-out cases"; <code>release</code> refuses it, and replay's current rule reads older run directories the same way</td><td>the confirmed winner's reason (what it said before); no winner at all</td><td>the record must say what was and was not checked: the winner cleared the noise reading but nothing it never saw confirmed it</td></tr>
+<tr><td>12 Dec</td><td>Failure dispositions: every failed tool call in a trace is <code>recovered</code>, <code>acknowledged</code> (its target or error named in what the run left for the person) or <code>dropped</code>, read by code; the error facts read them; <code>claimed_done_after_error</code> now means a final reply with a dropped failure, and <code>errors_dropped</code> is new. Stored cells keep their facts</td><td>keep "the last result of some tool failed"; a judge reading the transcript</td><td>a live smoke flagged a correct run that read the missing input, then wrote that it was missing; the gate must punish a silent failure, not an honest one</td></tr>
+<tr><td>12 Dec</td><td><code>announced_then_stopped</code>: a reply that asks the user a question and promises a step that waits on the answer is not an announcement; curly apostrophes read as straight ones</td><td>count every promise; read the intent with a model</td><td>the gate failed an arm that asked for the missing file instead of guessing, which is the behaviour the climb was after; "I’ll" slipped past the straight-quote list</td></tr>
+<tr><td>12 Dec</td><td>The macOS sandbox profile denies reads with <code>EACCES</code>, as an unreadable folder does</td><td>keep the sandbox's <code>EPERM</code>; patch hermes's search</td><td>hermes treats only <code>EACCES</code> as a skipped path, so every refused search became a dropped error and tripped the gate on base, controls and arms alike; the sandbox should look like a person's machine</td></tr>
+<tr><td>12 Dec</td><td>The finish-the-work v2 case set scores the answer on its own (<code>section: Answer</code>) with a separate criterion that the omission is stated, and two trials per case; v1 kept for its recorded runs</td><td>fix v1's <code>excludes</code> in place; one trial</td><td>v1's whole-file <code>excludes</code> failed a deliverable for naming a distractor as excluded, and pi's winner learned never to name one; changing a frozen case set would break its hash and its runs</td></tr>
+<tr><td>12 Dec</td><td>Upstream climbs: the surface is the harness's own source or template at a pinned upstream commit (hermes's <code>TASK_COMPLETION_GUIDANCE</code>, openclaw's <code>AGENTS.md</code> template), so a confirmed winner is a pull request; the path is the <code>upstream-pr</code> skill: release, a fresh clone at that commit, the harness's own tests and lint, a duplicate search, a description quoting every added sentence and the lead against the base, a draft, nothing posted without the person's yes</td><td>climb a local config only; post from the loop</td><td>a change to a user's own config helps one user; posting is a public act in someone else's repository, so it stays a person's</td></tr>
+<tr><td>12 Dec</td><td>Pre-flight 1's result goes on the front page: a hermes source climb found a change confirmed on held-out, opened as the draft pull request NousResearch/hermes-agent#168647; the record is <a href="notes/preflight-1.md">pre-flight 1</a>, and no other number is on the README</td><td>"none published yet"; a table of scores</td><td>one result a reader can check end to end, with its small-set caveat in the record, says more than numbers without their context</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="status">16. Status at a glance</h2>
+
+<p>The full table with evidence is <a href="status.md">status.md</a>; the map of every page is the <a href="index.md">docs index</a>. An item takes its weakest load-bearing part; "(private harness)" marks live evidence recorded on a harness outside this repository. In short:</p>
+<div class="scroll"><table>
+<tr><th>Status</th><th>What is there</th></tr>
+<tr><td><span class="st-word w-live">run live</span></td><td>workflow steering; run mode <code>workflow</code>; the capabilities route; frozen hashes; wording, settings and hermes source arms; the hermes target on the host and in a benchmark's container; in <a href="notes/preflight-1.md">pre-flight 1</a>, the pi and openclaw targets in <code>workflow</code>, <code>episodes</code> file tasks, the hard gates <code>claimed_done_after_error</code> and <code>announced_then_stopped</code>, and a hermes source climb released and opened as a draft upstream pull request; <code>lab</code>, <code>terminal_bench</code> (calibration only); the <code>claude_code</code> and <code>replay</code> proposers. Private harness: the race with a control and the keep rule, case-level noise, minimum effect, pass^k, a grouped held-out split, <code>episodes</code> and traces as cases (once)</td></tr>
+<tr><td><span class="st-word w-records">run on live records</span></td><td>replay, priors, failure routing and queues (<code>triage</code>), verifier margins; held-out confirmation, thresholds and goals, slices and levers (private harness)</td></tr>
+<tr><td><span class="st-word w-offline">proved offline</span></td><td>interactive and auto steering (scripted; the model owner and driver with a fake model client); <code>widen</code>; run modes <code>interactive</code> (golden and AI user; hermes on the host, pi and openclaw follow-ups only) and <code>auto</code> (fake, hermes, pi, openclaw, rlm); nested calls and loop caps; the loop facts and trajectory facts, <code>repeated_tool_results</code> and <code>announced_then_stopped</code> among them; two-stage race, line, archive, frontier; the arms race; blue, and red on the fake target (red against hermes, pi and openclaw by parts: built, never run); components and axes, one axis per arm, composed arms exempt; <code>skill</code>, <code>memory_seed</code>, hermes <code>tool_text</code>; priors in the working copy, slot aims, reflect and lessons, compose (fake; <code>claude_code</code> against a stand-in); the red brief; the grader tripwire; the unconfirmed-winner reason; group no-regression and per-route floors; carry-over; pi and openclaw in <code>interactive</code> and <code>auto</code> (real program probed with a fake key), rlm; <code>provider: openai</code>; issues as cases; the <code>operator</code> proposer; harness versions; the operator CLI and skills; each agent's prompts in its <code>prompts/</code> folder; LAB <code>readable_copies</code>; the ratchet by hand (by parts)</td></tr>
+<tr><td><span class="st-word w-declared">declared only</span></td><td><code>Climb.scenario</code>; the <code>subagent</code> and <code>hook</code> axes</td></tr>
+<tr><td><span class="st-word w-planned">planned</span></td><td>see below</td></tr>
+</table></div>
+
+<!-- ============================================================ -->
+<h2 id="next">17. What is planned next</h2>
+<ul>
+<li><b>Live runs of what is proved offline</b>: the model owner and driver, and the AI user; <code>rlm</code>, and a sub-call of <code>rlm</code> that is itself an RLM; a first red run against hermes, openclaw or pi.</li>
+<li><b>Run modes</b>: <code>interactive</code> on hermes in a container; a question and approval channel on pi and openclaw; <code>auto</code> on hermes with its delegation (<code>delegate_task</code>) confined and metered; episodes that carry state across cells, so <code>carried</code> components can be opened.</li>
+<li><b>Targets and benchmarks</b>: openclaw and pi in a benchmark's container; multi-turn and tool environments of the <code>env_spec</code> spec.</li>
+<li><b>Scoring</b>: a failure classifier that calls a model (today only <code>fake</code>); interaction patterns that need a judge.</li>
+<li><b>The ratchet as one command</b>, and watch: today a sequence of built commands (<code>capture</code>, <code>import-traces</code>, a child climb by <code>redirect</code> or an auto-steering <code>source_climb</code> step) run by hand or by a driver.</li>
+</ul>
+
+<footer>auto-hillclimb 0.1.0 · architecture as built at 12 December 2026. Concepts, guides and the reference are the Markdown under <a href="index.md">docs/</a>; where they and this page disagree, the reference pages and the code are right.</footer>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
-<script>
-  // The diagram needs this script from the network. Without it the diagram's source stays readable as text.
-  if (window.mermaid) {
-    mermaid.initialize({ startOnLoad: true, securityLevel: "strict", theme: "neutral",
-      flowchart: { htmlLabels: true, curve: "basis" } });
-  }
-</script>
 </body>
 </html>

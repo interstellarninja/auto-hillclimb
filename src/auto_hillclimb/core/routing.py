@@ -10,7 +10,7 @@
 A cell failed when it was scored and its reward is below `fail_below` (one by default). Neither
 case_defect nor train is called on fewer than `min_cells` scored cells. "The same way" is the
 same set of failed criteria and failed hard gates; a judge's wording is not compared. The base arm's
-repeat and each round's control repeat an arm already counted, so they add cells and no arm.
+repeat and each epoch's control repeat an arm already counted, so they add cells and no arm.
 Unscored cells (crashed, timed out, inconclusive) are not failures of the case: a crash is the
 loop's or the target's, and an inconclusive cell is the judge's.
 
@@ -41,6 +41,7 @@ from auto_hillclimb.core.types import (
 __all__ = [
     "failed",
     "failed_criteria",
+    "render_procedure_domain",
     "render_slices",
     "render_slot_aims",
     "rollout_records",
@@ -327,4 +328,31 @@ def render_slot_aims(slices: Sequence[FailureSlice], slots: Sequence[str]) -> st
             )
         else:
             lines.append(f"- {slot}: no slice left; aim it where the evidence points")
+    return "\n".join(lines) + "\n"
+
+
+_PROCEDURE = (
+    "procedure: change how the agent works: the order of its steps, when and how it uses its "
+    "tools, how it checks its own work, when it stops. Leave what it knows as it is."
+)
+_DOMAIN = (
+    "domain: change what the agent knows: the facts, rules, definitions and worked examples "
+    "of the subject. Leave how it works as it is."
+)
+
+
+def render_procedure_domain(slots: Sequence[str], epoch: int) -> str:
+    """``feedback/slots.md`` for ``slots_from: procedure_domain``: ``a1`` aims at procedure,
+    ``a2`` at domain, and so on in turn. An epoch of one slot takes the aims in turn by epoch
+    instead (procedure in epoch 1), so a line climb tries both."""
+    lines = [
+        "# One aim per slot: procedure or domain",
+        "",
+        "Each slot changes one side of the harness, so a win names which side did the work. "
+        "Every arm is still scored on every case.",
+        "",
+    ]
+    for i, slot in enumerate(slots):
+        turn = epoch - 1 if len(slots) == 1 else i
+        lines.append(f"- {slot}: {_DOMAIN if turn % 2 else _PROCEDURE}")
     return "\n".join(lines) + "\n"

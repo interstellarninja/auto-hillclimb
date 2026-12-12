@@ -1,0 +1,10 @@
+# A terminal_bench climb declared before the cheap stage was renamed the spike run.
+id: tb-old
+target: hermes
+benchmark: terminal_bench
+proposer: fake
+reward_id: task_pass
+arms_per_round: 1
+surface: {kind: settings, root: home, include: ["config.yaml"], max_files_changed: 1}
+budget: {cap_usd: 1.0, max_rounds: 1, case_timeout_s: 60, cell_estimate_usd: 0.1}
+benchmark_options: {tasks: [hello-world], cheap_stage: true}

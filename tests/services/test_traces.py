@@ -93,8 +93,8 @@ class TestImportTraces:
 
 
 class TestEpisodeRoles:
-    """The same lines may carry the roles an episode needs: a target, an outcome kind, where
-    the line came from and a split."""
+    """The same lines may carry the roles an episode needs: an expected answer, an outcome kind,
+    where the line came from and a split."""
 
     def test_given_a_derived_episode_without_an_outcome_when_imported_then_it_is_a_case(
         self, tmp_path: Path
@@ -103,7 +103,7 @@ class TestEpisodeRoles:
             {
                 "id": "e1",
                 "prompt": "Check the ratio.",
-                "target": {"verdict": "breach"},
+                "expected": {"verdict": "breach"},
                 "outcome_kind": "derived",
                 "metadata": {"entity": "acme"},
             }
@@ -115,14 +115,14 @@ class TestEpisodeRoles:
             "entity": "acme",
             "outcome_kind": "derived",
             "source_line": 1,
-            "target": {"verdict": "breach"},
+            "expected": {"verdict": "breach"},
         }
 
     def test_given_a_measured_line_without_an_outcome_when_imported_then_it_is_skipped(
         self, tmp_path: Path
     ) -> None:
         rows: list[dict[str, object]] = [
-            {"prompt": "p", "target": {"verdict": "within"}, "outcome_kind": "measured"}
+            {"prompt": "p", "expected": {"verdict": "within"}, "outcome_kind": "measured"}
         ]
         assert import_traces(write(tmp_path, rows), tmp_path / "set").skipped == 1
 
@@ -130,7 +130,7 @@ class TestEpisodeRoles:
         self, tmp_path: Path
     ) -> None:
         rows: list[dict[str, object]] = [
-            {"prompt": "p", "outcome": 1, "provenance": "synthetic", "split": "held_out"}
+            {"prompt": "p", "outcome": 1, "origin": "synthetic", "split": "held_out"}
         ]
         with pytest.raises(
             ClimbRefused, match=r"line 1: (.|\n)*a synthetic case is never held out"
@@ -139,12 +139,12 @@ class TestEpisodeRoles:
 
     def test_given_a_split_when_imported_then_the_case_keeps_it(self, tmp_path: Path) -> None:
         rows: list[dict[str, object]] = [
-            {"id": "h", "prompt": "p", "outcome": 1, "provenance": "override", "split": "held_out"}
+            {"id": "h", "prompt": "p", "outcome": 1, "origin": "override", "split": "held_out"}
         ]
         import_traces(write(tmp_path, rows), tmp_path / "set")
         line = (tmp_path / "set" / "cases.jsonl").read_text("utf-8").splitlines()[0]
         case = Case.model_validate_json(line)
-        assert (case.split, case.metadata["provenance"]) == ("held_out", "override")
+        assert (case.split, case.metadata["origin"]) == ("held_out", "override")
 
     def test_given_lines_without_roles_when_imported_then_the_hash_is_unchanged(
         self, tmp_path: Path

@@ -1,0 +1,2 @@
+{"id": "e1", "prompt": "Which city is the capital of France?", "outcome": 1, "target": {"answer": "Paris"}, "outcome_kind": "measured", "provenance": "recorded"}
+{"id": "e2", "prompt": "Name the largest planet.", "outcome": 0, "target": {"answer": "Jupiter"}, "provenance": "synthetic", "split": "full"}

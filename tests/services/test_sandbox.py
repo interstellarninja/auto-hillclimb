@@ -22,18 +22,18 @@ from auto_hillclimb.services.sandbox import DirSandbox, surface_files, trimmed_t
 from tests.support import HARNESS, make_surface, make_world
 
 PARENT = Arm(id="base", kind="base", fingerprint="parent-print")
-IDS = {"a1": "r1-a1", "a2": "r1-a2"}
+IDS = {"a1": "e1-a1", "a2": "e1-a2"}
 ROW = LedgerRow(
     arm_id="base",
     parent_id=None,
     kind="base",
-    round=0,
+    epoch=0,
     stage="baseline",
     status="scored",
     fingerprint="f",
 )
 RESULT = CaseResult(
-    arm_id="base", case_id="c1", trial=0, route="capabilities", split="cheap", status="scored"
+    arm_id="base", case_id="c1", trial=0, route="capabilities", split="spike", status="scored"
 )
 
 
@@ -113,7 +113,7 @@ class TestDirSandboxCollect:
         change = FileChange(path="prompt.txt", content=HARNESS + "Cite sources.\n")
         assert sandbox.collect(workcopy, PARENT, IDS) == (
             Arm(
-                id="r1-a1",
+                id="e1-a1",
                 parent_id="base",
                 kind="candidate",
                 diff=(
@@ -320,10 +320,10 @@ class TestWhatMayOnlyBeRead:
     ) -> None:
         root, _ = make_world(tmp_path)
         earlier = Arm(
-            id="r1-a1", parent_id="base", kind="candidate", diff="+a line\n", fingerprint="f"
+            id="e1-a1", parent_id="base", kind="candidate", diff="+a line\n", fingerprint="f"
         )
         sandbox = DirSandbox(tmp_path / "tmp")
         workcopy = sandbox.open(root, make_surface(root), ("a1",), [ROW], [RESULT], [earlier])
-        kept = Path(workcopy.root) / "attempts" / "r1-a1.diff"
+        kept = Path(workcopy.root) / "attempts" / "e1-a1.diff"
         assert kept.read_text() == "+a line\n"
         assert not os.access(kept, os.W_OK)

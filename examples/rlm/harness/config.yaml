@@ -1,0 +1,4 @@
+max_iterations: 12
+output_chars: 4000
+max_output_tokens: 2000
+exec_timeout_s: 30

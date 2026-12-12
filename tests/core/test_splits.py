@@ -69,13 +69,13 @@ class TestCheckSplit:
     def test_given_a_synthetic_held_out_case_when_checked_then_it_is_refused_even_undeclared(
         self,
     ) -> None:
-        held = (case("h1", "held_out", provenance="synthetic"),)
+        held = (case("h1", "held_out", origin="synthetic"),)
         with pytest.raises(ClimbRefused, match="held-out case h1 is synthetic"):
             check_split(SEARCH, held, None)
 
     def test_given_synthetic_search_cases_when_checked_then_they_are_allowed(self) -> None:
-        search = (case("s1", provenance="synthetic"),)
-        check_split(search, (case("h1", "held_out", provenance="recorded"),), None)
+        search = (case("s1", origin="synthetic"),)
+        check_split(search, (case("h1", "held_out", origin="recorded"),), None)
 
 
 class TestAssignSplits:
@@ -105,6 +105,6 @@ class TestAssignSplits:
         assert sum(c.split == "held_out" for c in first) == 3
 
     def test_given_synthetic_cases_when_assigned_then_none_is_held_out(self) -> None:
-        cases = tuple(case(f"c{i}", entity=f"e{i}", provenance="synthetic") for i in range(6))
+        cases = tuple(case(f"c{i}", entity=f"e{i}", origin="synthetic") for i in range(6))
         out = assign_splits(cases, SplitBy(disjoint=("entity",)), held_out_share=0.5, seed=0)
         assert {c.split for c in out} == {"full"}

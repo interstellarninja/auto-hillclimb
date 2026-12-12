@@ -9,14 +9,20 @@
 <run>/arms/<id>/arm.json     the arm as the engine computed it
 <run>/arms/<id>/patch.diff   its diff, for people
 <run>/arms/<id>/session.jsonl   the proposer session that wrote it (also under
-                                <run>/proposals/round-<n>/)
+                                <run>/proposals/epoch-<n>/)
 <run>/variants/<id>/         the target's build of an arm
+<run>/operator/epoch-<n>/    an epoch a `Handover` proposer handed the operator: the working
+                             copy (workcopy/) and, once handed in, handed-in.json
 <run>/work/<arm>/<case>/<t>/ one cell's working folder
 <run>/outputs/<arm>/<case>/<t>.txt   what the target answered in that cell
+<run>/nested/<arm>/<case>/<t>.jsonl  mode auto: one `NestedRecord` per model call the
+                             target's loop made in that cell, every attempt of it
 <run>/queues/<route>.jsonl   failed cases routed away from the proposer, for a person
                              (`context`, `case_defect`, `train`), one `QueueEntry` per line
 <run>/outcomes.jsonl         late outcomes: what became of a cell after the climb
 <run>/queues/train-rollouts.jsonl   the training candidates' cells as rollout records
+<run>/lessons.jsonl          one `LessonRecord` per reflect call (`Climb.reflect`): the
+                             readings of an epoch's arms and at most one lesson
 <run>/reservations.jsonl     each call that may spend, opened before it starts and closed once
                              settled; one still open when a run resumes was in flight when a
                              process died, and is marked lost and charged its reservation
@@ -34,7 +40,10 @@ from typing import TypeVar
 
 from pydantic import BaseModel, JsonValue
 
+from auto_hillclimb.core.climb import stored_climb
 from auto_hillclimb.core.errors import ClimbDrift, LedgerConflict, TerminalAlreadyWritten
+from auto_hillclimb.core.legacy import EVENT, upgrade
+from auto_hillclimb.core.loop import NestedRecord
 from auto_hillclimb.core.types import (
     Arm,
     CaseResult,
@@ -43,13 +52,14 @@ from auto_hillclimb.core.types import (
     ClimbState,
     LateOutcome,
     LedgerRow,
+    LessonRecord,
     QueueEntry,
     Reservation,
     ReservationEntry,
     Terminal,
 )
 
-__all__ = ["FileLedger"]
+__all__ = ["FileLedger", "append_line", "atomic_write", "line", "whole_lines"]
 
 M = TypeVar("M", bound=BaseModel)
 
@@ -70,7 +80,7 @@ class FileLedger:
         return self._climb_path.exists()
 
     def load_climb(self) -> Climb:
-        return Climb.model_validate_json(self._climb_path.read_text("utf-8"))
+        return stored_climb(self._climb_path.read_text("utf-8"))
 
     def declare(self, climb: Climb, *, benchmark_hash: str, scorer_hash: str) -> Climb:
         if not self.exists():
@@ -95,6 +105,12 @@ class FileLedger:
                 "scorer_hash": climb.scorer_hash or stored.scorer_hash,
             }
         )
+        if stored.max_axes_per_arm is None and given.max_axes_per_arm == 1:
+            # Declared before the option: the run directory keeps the rule it began under.
+            given = given.model_copy(update={"max_axes_per_arm": None})
+        if stored.id_scheme != given.id_scheme and "id_scheme" not in climb.model_fields_set:
+            # Declared before the epoch was named: the run directory keeps its ids.
+            given = given.model_copy(update={"id_scheme": stored.id_scheme})
         if given != stored:
             before, after = stored.model_dump(mode="json"), given.model_dump(mode="json")
             moved = sorted(name for name in before if before[name] != after[name])
@@ -138,7 +154,8 @@ class FileLedger:
         path = self.root / "events.jsonl"
         if not path.exists():
             return []
-        return [json.loads(line) for line in self._lines(path)]
+        # A line written before a rename reads with the new names (`core.legacy.EVENT`).
+        return [upgrade(EVENT, json.loads(line)) for line in self._lines(path)]
 
     def save_arm(self, arm: Arm) -> None:
         folder = self.root / "arms" / arm.id
@@ -150,10 +167,10 @@ class FileLedger:
         path = self.root / "arms" / arm_id / "arm.json"
         return Arm.model_validate_json(path.read_text("utf-8"))
 
-    def save_session(self, round: int, arm_ids: Sequence[str], source: Path | None) -> None:
+    def save_session(self, epoch: int, arm_ids: Sequence[str], source: Path | None) -> None:
         if source is None or not source.is_file():
             return
-        folders = [self.root / "proposals" / f"round-{round}"]
+        folders = [self.root / "proposals" / self._epoch_label(epoch)]
         folders += [self.root / "arms" / arm_id for arm_id in arm_ids]
         for folder in folders:
             folder.mkdir(parents=True, exist_ok=True)
@@ -162,9 +179,10 @@ class FileLedger:
     def outcomes(self) -> list[LateOutcome]:
         return self._read(self.root / "outcomes.jsonl", LateOutcome)
 
-    def add_outcome(self, outcome: LateOutcome) -> None:
+    def add_outcome(self, outcome: LateOutcome) -> bool:
         """Attach a late outcome to a cell, or to an arm, of a finished climb. No row is
-        touched; a cell or arm the climb never ran, or a climb still running, is refused."""
+        touched; a cell or arm the climb never ran, or a climb still running, is refused.
+        False, with nothing written, when an outcome with its ``request_id`` is there."""
         state = self.load_state()
         if state.terminal is None:
             raise LedgerConflict(f"climb {state.climb_id} has not ended: no outcome is late yet")
@@ -176,8 +194,13 @@ class FileLedger:
                 f"climb {state.climb_id} has no cell {outcome.arm_id} "
                 f"{outcome.case_id}#{outcome.trial}"
             )
-        self._append(self.root / "outcomes.jsonl", outcome.model_dump_json())
-        self.event("outcome", outcome.model_dump(mode="json"))
+        if outcome.request_id is not None and any(
+            o.request_id == outcome.request_id for o in self.outcomes()
+        ):
+            return False
+        self._append(self.root / "outcomes.jsonl", line(outcome))
+        self.event("outcome", outcome.model_dump(mode="json", exclude=_unset_request(outcome)))
+        return True
 
     def _output_path(self, key: CellKey) -> Path:
         return self.root / "outputs" / key[0] / key[1] / f"{key[2]}.txt"
@@ -195,8 +218,8 @@ class FileLedger:
         return self._read(self.root / "queues" / f"{route}.jsonl", QueueEntry)
 
     def queue(self, entry: QueueEntry) -> bool:
-        key = (entry.round, entry.stage, entry.case_id)
-        if any((e.round, e.stage, e.case_id) == key for e in self.queued(entry.route)):
+        key = (entry.epoch, entry.stage, entry.case_id)
+        if any((e.epoch, e.stage, e.case_id) == key for e in self.queued(entry.route)):
             return False
         self._append(self.root / "queues" / f"{entry.route}.jsonl", entry.model_dump_json())
         return True
@@ -223,14 +246,38 @@ class FileLedger:
     def reservations(self) -> list[ReservationEntry]:
         return self._read(self.root / "reservations.jsonl", ReservationEntry)
 
+    def lessons(self) -> list[LessonRecord]:
+        return self._read(self.root / "lessons.jsonl", LessonRecord)
+
+    def add_lesson(self, record: LessonRecord) -> None:
+        self._append(self.root / "lessons.jsonl", record.model_dump_json())
+
     def journal(self, event: str, reservation: Reservation) -> None:
         entry = ReservationEntry.model_validate(
             {"event": event, "key": reservation.key, "amount": reservation.amount}
         )
         self._append(self.root / "reservations.jsonl", entry.model_dump_json())
 
+    def _nested_path(self, key: CellKey) -> Path:
+        return self.root / "nested" / key[0] / key[1] / f"{key[2]}.jsonl"
+
+    def nested(self, key: CellKey) -> list[NestedRecord]:
+        return self._read(self._nested_path(key), NestedRecord)
+
+    def add_nested(self, key: CellKey, record: NestedRecord) -> None:
+        path = self._nested_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._append(path, record.model_dump_json())
+
     def variant_dir(self, arm_id: str) -> Path:
         return self.root / "variants" / arm_id
+
+    def handover_dir(self, epoch: int) -> Path:
+        return self.root / "operator" / self._epoch_label(epoch)
+
+    def _epoch_label(self, epoch: int) -> str:
+        # ``round-<n>`` in a run directory declared before the rename (`Climb.id_scheme`).
+        return self.load_climb().epoch_label(epoch) if self.exists() else f"epoch-{epoch}"
 
     def cell_dir(self, key: CellKey) -> Path:
         return self.root / "work" / key[0] / key[1] / str(key[2])
@@ -247,17 +294,11 @@ class FileLedger:
 
     @staticmethod
     def _atomic(path: Path, text: str) -> None:
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(text, "utf-8")
-        os.replace(tmp, path)
+        atomic_write(path, text)
 
     @staticmethod
     def _lines(path: Path) -> list[str]:
-        """The whole lines of an append-only file. A process killed mid-write leaves a last
-        line with no newline: it is not a record and is left out."""
-        text = path.read_text("utf-8")
-        lines = text.split("\n")
-        return [line for line in lines[:-1] if line]
+        return whole_lines(path)
 
     def _read(self, path: Path, model: type[M]) -> list[M]:
         if not path.exists():
@@ -266,15 +307,46 @@ class FileLedger:
 
     @staticmethod
     def _append(path: Path, line: str) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a+b") as handle:
-            handle.seek(0, os.SEEK_END)
-            size = handle.tell()
-            if size:
-                handle.seek(size - 1)
-                if handle.read(1) != b"\n":
-                    data = path.read_bytes()
-                    handle.truncate(data.rfind(b"\n") + 1)
-            handle.write(line.encode("utf-8") + b"\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+        append_line(path, line)
+
+
+def _unset_request(record: BaseModel) -> set[str]:
+    return {"request_id"} if getattr(record, "request_id", None) is None else set()
+
+
+def line(record: BaseModel) -> str:
+    """A record as one JSON line; an operator's ``request_id`` that was not given is left
+    out, so a line reads byte for byte as it did before the field existed."""
+    return record.model_dump_json(exclude=_unset_request(record))
+
+
+def atomic_write(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` in one step: written beside it, then renamed."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, "utf-8")
+    os.replace(tmp, path)
+
+
+def whole_lines(path: Path) -> list[str]:
+    """The whole lines of an append-only file. A process killed mid-write leaves a last line
+    with no newline: it is not a record and is left out."""
+    text = path.read_text("utf-8")
+    lines = text.split("\n")
+    return [line for line in lines[:-1] if line]
+
+
+def append_line(path: Path, line: str) -> None:
+    """Append one record to an append-only file, fsynced. A last line cut off by a kill is
+    replaced, not continued."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        handle.seek(0, os.SEEK_END)
+        size = handle.tell()
+        if size:
+            handle.seek(size - 1)
+            if handle.read(1) != b"\n":
+                data = path.read_bytes()
+                handle.truncate(data.rfind(b"\n") + 1)
+        handle.write(line.encode("utf-8") + b"\n")
+        handle.flush()
+        os.fsync(handle.fileno())

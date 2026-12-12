@@ -28,6 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Final
 
+from auto_hillclimb.adapters.common.keys import is_secret_name
+from auto_hillclimb.adapters.common.process import alive as owner_alive
+
 __all__ = [
     "DOCKER",
     "LABEL",
@@ -52,16 +55,11 @@ DOCKER: Final = "docker"
 LABEL: Final = "auto-hillclimb=1"
 OWNER_LABEL: Final = "auto-hillclimb.owner"
 
-_SECRET_SUFFIXES: Final = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
 _NAME: Final = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _ENV_NAME: Final = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _TARGET: Final = re.compile(r"^/[A-Za-z0-9_./-]+$")
 #: What a command's failure keeps of its output.
 _TAIL_CHARS: Final = 2_000
-
-
-def is_secret_name(name: str) -> bool:
-    return name.upper().endswith(_SECRET_SUFFIXES)
 
 
 def clean_environment(environ: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -199,16 +197,6 @@ def list_command() -> list[str]:
         "--format",
         f'{{{{.Names}}}} {{{{.Label "{OWNER_LABEL}"}}}}',
     ]
-
-
-def owner_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
 
 
 def stale_containers(listing: str, alive: Callable[[int], bool] = owner_alive) -> list[str]:

@@ -1,0 +1,40 @@
+# Calibration for the openclaw target on LAB: the unchanged agent on one task, to read what a
+# cell costs and how many tool calls the task takes before any race is declared. One scored
+# cell: the proposer is the scripted one with an empty script, so the epoch proposes nothing.
+#
+#   export ANTHROPIC_API_KEY=...            (the agent and the judge; never written anywhere)
+#   uv run --extra anthropic auto-hillclimb run examples/openclaw_smoke/calibrate.yaml
+#   uv run auto-hillclimb report runs/openclaw-calibrate     (cost, tool_calls, model_calls)
+id: openclaw-calibrate
+target: openclaw
+benchmark: lab
+proposer: fake
+reward_id: criterion_pass_rate
+arms_per_epoch: 1
+noise_reading: none
+control: false
+
+surface:
+  kind: openclaw_home
+  root: home
+  include: [AGENTS.md, openclaw.json]
+
+budget:
+  cap_usd: 1.00
+  max_epochs: 1
+  case_timeout_s: 1500
+  trials: 1
+  concurrency: 1
+  cell_estimate_usd: 0.80
+  cell_ceiling_usd: 1.00      # one cell, agent plus judge
+
+target_options:
+  model: claude-sonnet-5-5
+  # Leaves room under the cell ceiling for the judge (about 0.20 on this task).
+  max_agent_cost_usd: 0.75
+  sandbox: auto
+
+benchmark_options:
+  tag: v1.4.0
+  tasks:
+    - banking-finance/compare-compliance-certificate-against-financial-covenants

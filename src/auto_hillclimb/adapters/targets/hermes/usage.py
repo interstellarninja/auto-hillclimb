@@ -7,26 +7,17 @@ from typing import Any
 
 from pydantic import JsonValue
 
+from auto_hillclimb.adapters.common.usage import count, openai_row, totals
 from auto_hillclimb.core.types import UsageRow
 
 __all__ = ["budget_facts", "call_row", "count", "per_call", "totals"]
 
 
-def count(value: object) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
-
-
-def totals(rows: Sequence[UsageRow]) -> dict[str, JsonValue]:
-    return {
-        "input_tokens": sum(r.input_tokens for r in rows),
-        "output_tokens": sum(r.output_tokens for r in rows),
-        "cache_read_tokens": sum(r.cached_input_tokens for r in rows),
-        "cache_write_tokens": sum(r.cache_write_tokens for r in rows),
-    }
-
-
 def call_row(model: str, call: Mapping[str, Any]) -> UsageRow:
-    """One model call's tokens, as the driver read them off the response."""
+    """One model call's tokens, as the driver read them off the response: Anthropic's four
+    counts, or an OpenAI response's usage as OpenAI named it (`openai_row`)."""
+    if "openai_usage" in call:
+        return openai_row(model, call["openai_usage"])
     return UsageRow(
         model=model,
         input_tokens=count(call.get("input_tokens")),

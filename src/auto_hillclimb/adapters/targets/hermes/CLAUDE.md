@@ -2,29 +2,38 @@
 
 ## Purpose
 
-The reference target adapter: the hermes agent (the public MIT project `NousResearch/hermes-agent`) as a `TargetAdapter`. One case is one turn of a hermes agent in a throwaway home, with hermes's file tools over the case folder.
+The reference target adapter: the hermes agent (the public MIT project `NousResearch/hermes-agent`) as a `TargetAdapter`. One case is one turn of a hermes agent in a throwaway home, with hermes's file tools over the case folder. A thread case (`adapters/common/thread.py`) gets its opening alone; one whose case user would answer, approve or follow up is refused before it runs. In a climb whose mode is `interactive` a case is a conversation with the climb's simulated user instead (`converse`, `driver.py --interactive`), on this machine only. What longer threads need: `docs/notes/interaction-patterns.md`.
 
 ## What lives here
 
-- `surface.py`: the two surface files (`SOUL.md`, `config.yaml`) and the check a variant's `config.yaml` must pass.
+- `surface.py`: the surface files (`SOUL.md`, `config.yaml`, and `tool_text.yaml` when a home has one), the check a variant's `config.yaml` must pass, and the check that an arm changes only the text of `tool_text.yaml`.
 - `source.py`: hermes source on the surface. The files a climb names under `hermes-src/`, the clone a source arm runs from, and hermes's own tests as the check of it.
-- `adapter.py`: `HermesTarget`. Builds a variant, lays out the throwaway home, runs the child, reads usage, renders the deliverable, writes `trace.jsonl`, removes everything.
-- `process.py`: the confined child: its own session, a deadline, the macOS sandbox profile, the guard scripts, the kill of the whole process tree.
+- `adapter.py`: `HermesTarget`, a `ProcessTarget` (`adapters/common/process_target.py`). Builds a variant, lays out the throwaway home, runs the child, reads usage, renders the deliverable, writes the trace beside the case folder (`trace_file`: `<cell>.trace.jsonl`, never inside it), removes everything.
+- The confined child (its own session, a deadline, the macOS sandbox profile, the guard scripts, the kill of the whole process tree) is `adapters/common/process.py`, shared with the other targets that start a process.
 - `container.py`: the same turn inside a container a benchmark started: where the runtime, the source and the run's files are inside it, and the commands that put them there and start the driver.
 - `runtime/build_runtime.sh`: builds the Linux runtime (a relocatable Python and hermes's locked dependencies) into a Docker volume.
 - `usage.py`: the driver's records read into usage rows and facts.
-- `driver.py`: one hermes turn in-process. It is run by the hermes environment's interpreter and is never imported by this package. After the turn it reports what became of the iteration budget and which files the loop's modules were loaded from.
+- `driver.py`: one hermes turn in-process. It is run by the hermes environment's interpreter and is never imported by this package. Before the agent is built it lays a variant's tool text over hermes's tool registry; before the first model call it reports the tools of the first request; after the turn it reports what became of the iteration budget and which files the loop's modules were loaded from.
 
 ## The surface, and what is outside it
 
 | On the surface | Outside it (hermes's code) |
 |---|---|
 | `SOUL.md`: the persona, the head of the system prompt | the stock system text that follows it (finishing the job, parallel tool calls, the runtime block) |
-| `config.yaml`: `platform_toolsets.cli` (`file`, optionally `todo`) and `agent.max_turns`, `agent.reasoning_effort` | every tool's name, description and argument shape; the loop; compression; the provider adapter |
+| `config.yaml`: `platform_toolsets.cli` (`file`, optionally `todo`) and `agent.max_turns`, `agent.reasoning_effort` | every tool's name and argument shape; the loop; compression; the provider adapter |
+| `tool_text.yaml`: a tool's description and its top-level arguments' help | a tool's handler, its argument types, enums and required list; nested arguments' help |
 
 The `agent` section may also hold keys named `budget_*` with plain values: hermes's own `budget_warning_ratio` and whatever a source arm adds under that name.
 
-The rest of `config.yaml` is pinned (`pinned_config`): the model and provider, no borrowed logins, no session-title model call, no telemetry, no update check. A variant that changes a pinned section, adds a section (MCP servers, hooks, a terminal, another endpoint) or enables another toolset is refused at build. Skills are not on the surface in this build.
+The `model` section (`default` and `provider`, nothing else) is the declaration's (`OWNED_KEYS`): at launch `_lay_out` writes `target_options.model` and `provider` there (`declared_config`; `anthropic` or `openai`, and hermes reads `openai` as its OpenAI endpoint on the Responses API), whatever the home says, and lays the file unchanged when the home already says them. An arm that changes `model.default` or `model.provider` is refused at build, naming the key; a home may hold any model there, so a carry-over target on another model builds the same tree.
+
+The rest of `config.yaml` is pinned (`pinned_config`): no borrowed logins, no session-title model call, no telemetry, no update check. A variant that changes a pinned section, adds a section (MCP servers, hooks, a terminal, another endpoint) or enables another toolset is refused at build. A variant never turns the `skills` toolset on itself: the adapter adds it to the laid `config.yaml` when, and only when, the variant holds a `skills/` folder (`with_skills_toolset`), copied into the throwaway home's `skills/`, the one skill root hermes then reads (the driver never syncs hermes's bundled skills, the case folder is not a trusted project, and `skills.external_dirs` cannot be set). Checked by `adapters/common/skills.py`. A run inside a benchmark's container does not lay skills yet: a home with skills is refused there.
+
+Components (`COMPONENTS` in `surface.py`, `components()`): `soul` (instruction: `SOUL.md`), `agent` (config: the `agent` keys of `config.yaml`), `toolsets` (tool_set: `platform_toolsets.cli`), `source` (code: `hermes-src/**`), `skills` (skill: `skills/**`), `memory` (memory_seed, `per_cell`: `memory/*.md`, appended to the laid `SOUL.md` for each run), `tool_text` (tool_text: `tool_text.yaml`). A config file holding two axes is split by key; its declaration-owned and pinned keys are listed on the `config` component.
+
+## Tool text (`tool_text.yaml`)
+
+The file maps a tool's name to `description` and `parameters` (a top-level argument's name to its help), and nothing else (`load_tool_text`). An arm may change the strings only: which tools it names, whether each sets a description, and which arguments each names stay the parent's (`refuse_tool_text_change`), so every name an arm's file holds was in the base's. The adapter lays it as `<root>/tool_text.json` (beside the home: hermes reads nothing of it) and passes `--tool-text`; in a container it goes in with the run's files. The driver checks every name against hermes's registry, replaces each named tool's schema with a copy holding the new strings (and wraps its schema overrides, which on an OpenAI model rewrite `patch`), and checks the agent's tool list carries them, all before any model call; a failure ends the run there. The base file is hermes's own text for the climb's provider and toolsets: `driver.py --print-tool-text` in a laid home prints it. `examples/tool_text_hermes/probe_tool_text.py` is the zero-spend check against the real hermes.
 
 ## Hermes source on the surface
 
@@ -32,6 +41,7 @@ A climb may put hermes source files on the surface. Its `include` then names the
 
 | Step | What happens |
 |---|---|
+| Base hashed | `surface_sources()` names the home's root and, for `hermes-src/`, the export: the base hash covers the export's files the surface takes in, so an export changed between start and resume is `ClimbDrift` |
 | Base arm built | each file named outright under `hermes-src/` is copied from the export into the variant root, and each reference file into `hermes-ref/` |
 | Arm built | the files under `hermes-src/` that differ from the export are the arm's change. The export is cloned copy-on-write to `<run>/hermes-sources/<arm>/` (`cp -c` on macOS: about four seconds and next to no disk) and the changed files are laid over the clone. The export is never written to |
 | Arm checked | `source_tests`, and any test file the arm adds or changes, run against the clone under the test environment's interpreter: no key, the loopback only, writes only to a throwaway folder (the sandbox profile, on macOS). A failure refuses the arm before any spend; a pass is written to the ledger row's `checks` |
@@ -59,7 +69,7 @@ The driver also reads the tokens of each model call off each response. When thos
 
 ## Inside a benchmark's container (`runs_in: container`)
 
-A benchmark may stage a case in a container instead of a folder (`CaseInput.environment`; Terminal-Bench does). With `target_options.runs_in: container` the agent runs inside that container and never on this machine, and a variant may then enable hermes's `terminal` toolset beside `file`. A target set up this way refuses a case that has no container, and a target that is not refuses a case that has one.
+A benchmark may stage a case in a container instead of a folder (`CaseInput.container`; Terminal-Bench does). With `target_options.runs_in: container` the agent runs inside that container and never on this machine, and a variant may then enable hermes's `terminal` toolset beside `file`. A target set up this way refuses a case that has no container, and a target that is not refuses a case that has one.
 
 | What | Where it comes from | Where it is in the container |
 |---|---|---|
@@ -123,10 +133,10 @@ About 210 MB. `AUTO_HILLCLIMB_HERMES_TEST_PYTHON` names another location. Never 
 
 ## Rules
 
-- The key is read from this process's environment and handed to the child's environment. No `.env` is written: the home, the variant, the case folder and the trace never hold it. Anything the run wrote that contains a credential's value has it replaced.
+- The key (`ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` with `provider: openai`; never both) is read from this process's environment and handed to the child's environment. On `openai` the driver passes each response's usage on as OpenAI named it and the adapter reads it with `common/usage.openai_row`, the split hermes's own store makes. No `.env` is written: the home, the variant, the case folder and the trace never hold it. Anything the run wrote that contains a credential's value has it replaced.
 - The throwaway root is made outside the run directory, owner-only, and deleted in a `finally`. A root left by a killed process is swept by the next run (`sweep_stale_roots`).
 - The child's `HOME` is inside the root too, so `~` never means the person's home.
-- On macOS the child runs under `sandbox-exec`: it can write only its root and `output/`, read nothing under `/Users` except what it is given (so not the benchmark's rubric, other runs or the person's files), use the network on port 443 only, and not execute `launchctl`, `crontab`, `osascript`, `security` and their like. The same programs are shadowed on `PATH`; a call is recorded and fails the cell.
+- On macOS the child runs under `sandbox-exec`: it can write only its root and `output/`, read nothing under `/Users` except what it is given (so not the benchmark's rubric, other runs or the person's files; a refused read fails with "Permission denied", so hermes's `search_files` reports a skipped folder, not a failed call), use the network on port 443 only, and not execute `launchctl`, `crontab`, `osascript`, `security` and their like. The same programs are shadowed on `PATH`; a call is recorded and fails the cell.
 - hermes ends its own turn (`run_budget_seconds`) a little before the adapter's deadline; the adapter kills the whole session a little before the engine's timeout.
 - Usage is the per-model rows of the home's `state.db`, checked against the totals the driver reports, and priced by this project's meter. hermes's own estimate is kept in the trace only.
 - hermes's file tools write text. The agent writes a `.docx` deliverable as markdown (`<name>.docx.md`), and the adapter renders it after the run with the shared renderer (`adapters/common/docx.py`). The trace's `converted_to_docx` lists each one.
@@ -137,4 +147,7 @@ About 210 MB. `AUTO_HILLCLIMB_HERMES_TEST_PYTHON` names another location. Never 
 
 ## Status
 
-M5: built; a baseline and one arm run live on one LAB task. Since then: hermes source on the surface, with hermes's own tests as the arm check, and the iteration-budget facts; and the run inside a benchmark's container, used live on Terminal-Bench 2.
+In the five status words (`docs/concepts/vocabulary.md`):
+
+- run live: a baseline and arms on LAB tasks; the iteration-budget facts; hermes source on the surface, with hermes's own tests as the arm check; the run inside a benchmark's container (Terminal-Bench 2).
+- proved offline: the `tool_text` component, against the stand-in driver and with the real hermes probed with a fake key (`examples/tool_text_hermes/probe_tool_text.py`: the base file is hermes's own text; each file tool gives the same results with and without an arm's text; the arm's text is what the request held when the provider refused it with a 401; nothing left); mode `auto` as one agent at depth 1 (`modes()`, `run_mode`: the flat loop facts and the recovery facts; delegation stays off), against the stand-in driver (the fake-key probe with the real hermes in mode `auto`: not run); mode `interactive`, on this machine only (a conversation with a simulated user over the driver's stdin and stdout: `clarify` questions, approvals, follow-ups as further turns), against the stand-in driver, and the fake-key probe with the real hermes in interactive mode (the opening reaches the provider and is refused with a 401, nothing left); a thread's one turn (a thread that needs a second turn is refused); `provider: openai` (a GPT model, `OPENAI_API_KEY`), against the stand-in driver, and the fake-key probe on openai with the real hermes (refused by OpenAI with a 401, nothing left).

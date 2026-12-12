@@ -20,14 +20,14 @@ This is a thin runner over the Docker command line that follows the benchmark's 
 |---|---|---|
 | Build | `docker build` of the task's `environment/` folder, tagged by a hash of that folder | `--force-build` (see below) |
 | Start | the image started doing nothing, with the task's own processor and memory limits (no swap beyond it), the default bridge network, a label, and a lifetime after which Docker removes it | the `main` service, `sleep infinity` |
-| Agent | the staged case carries the container (`CaseInput.environment`): the target runs its agent inside, in the image's working directory, for at most the task's `agent.timeout_sec` | the agent's `exec` |
+| Agent | the staged case carries the container (`CaseInput.container`): the target runs its agent inside, in the image's working directory, for at most the task's `agent.timeout_sec` | the agent's `exec` |
 | Verify | reward files removed; `tests/` copied to `/tests`; `bash -c "(/tests/test.sh) > /logs/verifier/test-stdout.txt 2>&1"` in the image's working directory, for at most `verifier.timeout_sec`; `/logs/verifier` copied out to the cell's `verifier/` | the shared verifier |
 | Reward | `reward.json` if written, else `reward.txt`: one number; the task passes at 1 | the same files, the same order |
 | Release | the container removed, with its anonymous volumes | `down` |
 
 The criterion `task` is the benchmark's own verdict, and the reward `task_pass` reads it and nothing else. Each test of the task's report (`ctrf.json`) is a criterion beside it (`test:<name>`).
 
-The search tasks are the engine's full stage and the held-out tasks its held-out set. There is no cheap stage unless `benchmark_options.cheap_stage: true`: then the search tasks are the cheap stage too, so an arm's first trial of each task is run, and gated, before its other trials.
+The search tasks are the engine's full run and the held-out tasks its held-out set. There is no spike run unless `benchmark_options.spike_stage: true`: then the search tasks are the spike run too, so an arm's first trial of each task is run, and gated, before its other trials.
 
 A run whose tests wrote no readable reward, or did not end in their time, is an error and not a fail: it was not marked.
 

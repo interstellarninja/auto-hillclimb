@@ -1,0 +1,59 @@
+# The rlm target: a recursive language model on long-context questions, proposals from Claude
+# Code. Declared, not run: it spends real money, under the caps below.
+#
+# The context of each case (about 22,000 characters of a log) is the REPL variable `context`;
+# the root model never sees it whole. Every root turn and every llm_query its code makes is a
+# nested call, reserved inside the cell's ceiling before it starts. The answers are scored by
+# code (episodes, match: answer), so no judge is billed.
+#
+#   uv run python examples/rlm/probe_fake_key.py      (first: a key that cannot work, no spend)
+#   export ANTHROPIC_API_KEY=...                       (never written anywhere)
+#   uv run --extra anthropic auto-hillclimb run examples/rlm/climb.yaml --max-cells 1
+#   ... run again to resume; without --max-cells it runs to its terminal
+#   uv run auto-hillclimb report runs/rlm
+id: rlm
+target: rlm
+mode: auto
+benchmark: episodes
+proposer: claude_code
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_epoch: 2
+verifier: code_check
+
+surface:
+  kind: rlm_harness
+  root: harness
+  include: [instruction.md, config.yaml]
+  max_files_changed: 1
+
+thresholds:
+  - {metric: "fact:stopped_at_cap", op: "<=", value: 0.2}
+
+budget:
+  cap_usd: 6.00
+  max_epochs: 1
+  case_timeout_s: 600
+  trials: 1
+  concurrency: 2
+  cell_estimate_usd: 0.15
+  cell_ceiling_usd: 0.40      # one cell: every root turn and sub-call of one run
+  proposer_estimate_usd: 0.50
+  max_depth: 2                # the paper's depth: root turns call models, not other RLMs
+  max_fan_out: 8              # llm_query calls per root turn
+  max_steps: 40               # model calls per run, root and sub
+
+target_options:
+  model: claude-sonnet-5-5
+  sub_model: claude-haiku-5-5
+  sandbox: auto
+
+benchmark_options:
+  path: cases.jsonl
+  success:
+    - {id: answer_right, match: answer}
+
+proposer_options:
+  max_budget_usd: 0.50

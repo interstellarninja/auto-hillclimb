@@ -9,7 +9,9 @@ first.
     <runs_root>/locks/<key>.lock  one climb at a time per target and surface
 
 The halt and the window are checked before a new climb is declared, so a refusal writes
-nothing. A resumed climb was already counted when it was declared. The lock is held for the
+nothing. The halt is also checked before a paused climb resumes: a halted folder starts
+nothing until a person clears it. A resumed climb was already counted in the window when it
+was declared. The lock is held for the
 whole run, new or resumed, and given back when the run ends; a lock whose process is gone is
 taken over.
 """
@@ -24,10 +26,11 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from auto_hillclimb.core.errors import ClimbRefused
-from auto_hillclimb.core.types import Climb
+from auto_hillclimb.core.types import Climb, Frozen
+from auto_hillclimb.services.decisions import OwnerRecord
 from auto_hillclimb.services.ledger import FileLedger
 
 __all__ = [
@@ -36,10 +39,14 @@ __all__ = [
     "Halt",
     "SpendWindow",
     "check_new_climb",
+    "check_start",
     "clear_halt",
     "climb_lock",
     "halt",
+    "halted",
+    "lock_holder",
     "set_window",
+    "spent_usd",
     "window_spend",
 ]
 
@@ -47,16 +54,12 @@ HALT_FILE = "HALT"
 WINDOW_FILE = "spend-window.json"
 
 
-class _Frozen(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-
-class Halt(_Frozen):
+class Halt(Frozen):
     reason: str = Field(min_length=1)
     at: str
 
 
-class SpendWindow(_Frozen):
+class SpendWindow(Frozen):
     #: The most the climbs declared in the last ``days`` may be capped at together.
     usd: float = Field(gt=0.0)
     days: float = Field(gt=0.0)
@@ -73,6 +76,14 @@ def halt(root: Path, reason: str, at: str | None = None) -> Halt:
     flag = Halt(reason=reason, at=at or datetime.now(UTC).isoformat())
     _write(root / HALT_FILE, flag.model_dump_json(indent=1))
     return flag
+
+
+def halted(root: Path) -> Halt | None:
+    """The halt flag set on ``root``, or None."""
+    path = root / HALT_FILE
+    if not path.exists():
+        return None
+    return Halt.model_validate_json(path.read_text("utf-8"))
 
 
 def clear_halt(root: Path) -> bool:
@@ -95,12 +106,15 @@ def _declared_at(ledger: FileLedger) -> datetime | None:
     return None
 
 
-def _spent(ledger: FileLedger) -> float:
+def spent_usd(ledger: FileLedger) -> float:
+    """What a climb was charged so far: its cells, proposer and classifier calls, a simulated
+    owner's metered turns, and the calls lost in flight."""
     state = ledger.load_state()
     return (
         sum(c.cost_usd for c in ledger.case_results())
         + sum(p.cost_usd for p in state.proposals)
         + sum(c.cost_usd for c in state.classifications)
+        + sum(c.cost_usd for c in OwnerRecord(ledger.root).owner_calls())
         + sum(e.amount for e in ledger.reservations() if e.event == "lost")
     )
 
@@ -118,16 +132,15 @@ def window_spend(root: Path, days: float, now: datetime | None = None) -> float:
         if declared is None or declared < since:
             continue
         finished = ledger.load_state().terminal is not None
-        total += _spent(ledger) if finished else ledger.load_climb().budget.cap_usd
+        total += spent_usd(ledger) if finished else ledger.load_climb().budget.cap_usd
     return round(total, 6)
 
 
 def check_new_climb(root: Path, climb: Climb, now: datetime | None = None) -> None:
     """Refuse to declare ``climb`` under ``root`` while a halt flag is set, or when its cap
     would take the climbs of the spend window past it."""
-    flag = root / HALT_FILE
-    if flag.exists():
-        held = Halt.model_validate_json(flag.read_text("utf-8"))
+    held = halted(root)
+    if held is not None:
         raise ClimbRefused(
             f"{root} is halted since {held.at}: {held.reason}; a person clears it with "
             "`auto-hillclimb halt --clear`"
@@ -145,6 +158,25 @@ def check_new_climb(root: Path, climb: Climb, now: datetime | None = None) -> No
         )
 
 
+def check_start(root: Path, climb: Climb, now: datetime | None = None) -> None:
+    """Before a climb runs under ``root``: a new one meets the halt and the spend window
+    (`check_new_climb`); a paused one, the halt. An ended one runs nothing and meets
+    neither."""
+    ledger = FileLedger(root / climb.id)
+    if not ledger.exists():
+        check_new_climb(root, climb, now)
+        return
+    if ledger.load_state().terminal is not None:
+        return
+    held = halted(root)
+    if held is not None:
+        raise ClimbRefused(
+            f"{root} is halted since {held.at}: {held.reason}; the paused climb {climb.id} "
+            f"resumes only once a person clears it with `auto-hillclimb halt --runs-dir "
+            f"{root} --clear`"
+        )
+
+
 def _lock_key(climb: Climb) -> str:
     body = json.dumps([climb.target, str(Path(climb.surface.root).resolve())])
     return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
@@ -158,6 +190,21 @@ def _alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def lock_holder(root: Path, climb_id: str) -> int | None:
+    """The live process holding ``climb_id``'s lock under ``root``, or None."""
+    for path in sorted((root / "locks").glob("*.lock")):
+        try:
+            held = json.loads(path.read_text("utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(held, dict):
+            continue
+        pid = held.get("pid")
+        if held.get("climb") == climb_id and isinstance(pid, int) and _alive(pid):
+            return pid
+    return None
 
 
 @contextmanager

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,6 +13,8 @@ from typing import Any
 import pytest
 
 from auto_hillclimb.adapters.common.docx import write_docx
+from auto_hillclimb.adapters.common.process import seatbelt_available
+from auto_hillclimb.adapters.common.trace import trace_file
 from auto_hillclimb.adapters.targets.hermes import (
     CONFIG_FILE,
     REFERENCE_DIR,
@@ -20,21 +23,29 @@ from auto_hillclimb.adapters.targets.hermes import (
     HermesTarget,
 )
 from auto_hillclimb.adapters.targets.hermes.adapter import SOURCE_CLONES_DIR
-from auto_hillclimb.adapters.targets.hermes.driver import CallRecorder, budget_record
-from auto_hillclimb.adapters.targets.hermes.process import seatbelt_available
+from auto_hillclimb.adapters.targets.hermes.driver import (
+    CallRecorder,
+    budget_record,
+    deliverables_record,
+)
 from auto_hillclimb.adapters.targets.hermes.source import MARKER, source_includes
-from auto_hillclimb.core.errors import ArmRefused, TargetError
+from auto_hillclimb.core.errors import ArmRefused, ClimbDrift, TargetError
 from auto_hillclimb.core.types import (
     Arm,
     CaseInput,
+    Climb,
     FileChange,
     Limits,
     RunOutcome,
     Surface,
     Variant,
 )
+from auto_hillclimb.engine.checks import surface_hash
+from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.metering import PriceTableMeter
-from tests.adapters.test_hermes_target import CONFIG, KEY, MODEL, SOUL
+from tests.adapters.standin import KEY, MODEL
+from tests.adapters.test_hermes_target import CONFIG, SOUL
+from tests.support import Killed, SpyTarget, make_climb, run_climb
 
 LOOP = 'NOTICE = "keep going"\nFINAL_TOOLS: list[str] = []\n'
 SAVING = 'NOTICE = "save the work now, then keep going"\nFINAL_TOOLS = ["write_file"]\n'
@@ -158,7 +169,7 @@ class SourceWorld:
         return await target.build(self.base, arm, self.variant_dir("base"))
 
     async def arm_variant(
-        self, target: HermesTarget, files: dict[str, str | None], arm_id: str = "r1-a1"
+        self, target: HermesTarget, files: dict[str, str | None], arm_id: str = "e1-a1"
     ) -> Variant:
         await self.base_variant(target)
         arm = Arm(
@@ -182,7 +193,7 @@ class SourceWorld:
         }
 
     def outcome(self) -> dict[str, Any]:
-        lines = (self.workdir / "trace.jsonl").read_text("utf-8").splitlines()
+        lines = trace_file(self.workdir).read_text("utf-8").splitlines()
         return next(r for r in map(json.loads, lines) if r["kind"] == "outcome")
 
 
@@ -214,7 +225,7 @@ class TestBuildWithSource:
         self, world: SourceWorld
     ) -> None:
         variant = await world.arm_variant(world.target(), {LOOP_PATH: SAVING})
-        clone = world.clone("r1-a1")
+        clone = world.clone("e1-a1")
         assert variant.handle["source"] == str(clone)
         assert variant.handle["checks"] == "hermes tests 1 passed (1 file(s))"
         assert (clone / "agent" / "loop.py").read_text("utf-8") == SAVING
@@ -279,7 +290,7 @@ class TestBuildWithSource:
     ) -> None:
         variant = await world.arm_variant(world.target(), {CONFIG_FILE: BUDGET_CONFIG})
         assert set(variant.handle) == {"fingerprint"}
-        assert not world.clone("r1-a1").exists()
+        assert not world.clone("e1-a1").exists()
 
     @pytest.mark.skipif(not seatbelt_available(), reason="needs the macOS sandbox")
     async def test_given_the_sandbox_when_hermes_tests_run_then_they_are_offline_and_confined(
@@ -312,8 +323,11 @@ class TestRunWithSource:
         assert outcome.facts == {
             "steps": 0,
             "repeated_tool_calls": 0,
+            "tool_errors": 0,
             "tool_errors_unrecovered": 0,
+            "errors_dropped": 0,
             "claimed_done_after_error": False,
+            "announced_then_stopped": False,
             "deliverable_written": True,
             "iterations": 4,
             "max_turns": 40,
@@ -332,7 +346,7 @@ class TestRunWithSource:
         target = world.target()
         outcome = await world.run_case(target, await world.base_variant(target))
         assert (outcome.facts["notice_shown"], outcome.facts["final_call"]) == (False, False)
-        lines = (world.workdir / "trace.jsonl").read_text("utf-8").splitlines()
+        lines = trace_file(world.workdir).read_text("utf-8").splitlines()
         budget = next(r for r in map(json.loads, lines) if r["kind"] == "budget")
         assert budget["home_files"] == [SOUL_FILE, CONFIG_FILE]
 
@@ -381,7 +395,7 @@ class TestPricedByCall:
         assert [row.cache_write_tokens for row in outcome.usage] == [160000]
         recorded = world.outcome()
         # One prompt of 160,000 tokens is over it: 160,000 x $0.625 + 1,000 x $2.50.
-        assert (recorded["usage_rows"], recorded["cost_usd"]) == ("per_model", 0.1025)
+        assert (recorded["usage_rows"], recorded["cost_usd"]) == ("per_run", 0.1025)
 
     async def test_given_a_call_the_store_did_not_count_when_a_run_ends_then_it_is_priced_too(
         self, world: SourceWorld
@@ -432,6 +446,31 @@ class TestCallRecorder:
         recorder = CallRecorder()
         recorder.record(SimpleNamespace(id="m1"))
         assert recorder.calls == []
+
+    def test_given_an_openai_response_when_recorded_then_its_usage_is_passed_on_as_named(
+        self,
+    ) -> None:
+        usage = SimpleNamespace(
+            input_tokens=1_000,
+            output_tokens=300,
+            total_tokens=1_300,
+            input_tokens_details=SimpleNamespace(cached_tokens=600, cache_write_tokens=100),
+            output_tokens_details=SimpleNamespace(reasoning_tokens=120),
+            service_tier="default",
+        )
+        recorder = CallRecorder(openai=True)
+        recorder.record(SimpleNamespace(id="r1", usage=usage))
+        assert recorder.calls == [
+            {
+                "openai_usage": {
+                    "input_tokens": 1_000,
+                    "output_tokens": 300,
+                    "total_tokens": 1_300,
+                    "input_tokens_details": {"cached_tokens": 600, "cache_write_tokens": 100},
+                    "output_tokens_details": {"reasoning_tokens": 120},
+                }
+            }
+        ]
 
 
 def call(name: str) -> dict[str, Any]:
@@ -489,7 +528,7 @@ class TestBudgetRecord:
             "calls_after_first_write": None,
         }
 
-    def test_given_a_notice_on_a_tool_result_and_a_last_round_when_read_then_both_are_seen(
+    def test_given_a_notice_on_a_tool_result_and_a_last_epoch_when_read_then_both_are_seen(
         self,
     ) -> None:
         notice = "[SYSTEM NOTICE — iteration budget checkpoint] You have used 1 of 2 iterations."
@@ -531,3 +570,135 @@ class TestBudgetRecord:
         )
         assert (record["tools_by_call"], record["first_write_call"]) == ([["write_file"], []], 1)
         assert record["calls_after_first_write"] == 1
+
+
+class TestDeliverablesRecord:
+    def test_given_files_under_output_when_the_turn_ends_then_the_driver_lists_them(
+        self, tmp_path: Path
+    ) -> None:
+        assert deliverables_record(str(tmp_path)) == {"type": "deliverables", "files": []}
+        (tmp_path / "output" / "sub").mkdir(parents=True)
+        (tmp_path / "output" / "sub" / "b.txt").write_text("b", "utf-8")
+        (tmp_path / "output" / "a.txt").write_text("a", "utf-8")
+        assert deliverables_record(str(tmp_path)) == {
+            "type": "deliverables",
+            "files": ["output/a.txt", "output/sub/b.txt"],
+        }
+
+
+class SourcedSpy(SpyTarget):
+    """The fake target that runs the cells, reading its surface where a hermes target would:
+    the home from the surface root and ``hermes-src/`` from the stand-in export."""
+
+    def __init__(self, climb: Climb, export: Path, *, kill_after: int | None = None) -> None:
+        super().__init__(climb, kill_after=kill_after)
+        self._hermes = HermesTarget(
+            climb.surface,
+            PriceTableMeter(),
+            model=MODEL,
+            python=Path(sys.executable),
+            source=export,
+        )
+
+    def surface_sources(self) -> Mapping[str, Path]:
+        return self._hermes.surface_sources()
+
+
+def _source_climb(tmp: Path) -> Climb:
+    climb = make_climb(tmp)
+    include = ("prompt.txt", LOOP_PATH, f"{SOURCE_DIR}/tests/test_*.py")
+    return climb.model_copy(
+        update={"surface": climb.surface.model_copy(update={"include": include})}
+    )
+
+
+class TestBaseHashOfASourceSurface:
+    """The base hash covers the files a source surface is really laid from: hermes's export
+    for ``hermes-src/``. A run directory written before keeps the hash and rule it began with."""
+
+    def test_given_a_source_surface_when_its_sources_are_read_then_hermes_src_is_the_export(
+        self, world: SourceWorld
+    ) -> None:
+        assert world.target().surface_sources() == {"": world.base, SOURCE_DIR: world.export}
+
+    def test_given_a_home_surface_when_its_sources_are_read_then_it_is_the_root_alone(
+        self, world: SourceWorld
+    ) -> None:
+        home = world.surface.model_copy(update={"include": (SOUL_FILE, CONFIG_FILE)})
+        target = HermesTarget(
+            home, PriceTableMeter(), model=MODEL, python=Path(sys.executable), source=world.export
+        )
+        assert target.surface_sources() == {"": world.base}
+
+    def test_given_a_home_surface_when_hashed_then_the_hash_is_the_one_before_sources(
+        self, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "home"
+        (root / SOURCE_DIR).mkdir(parents=True)
+        (root / SOUL_FILE).write_text("You are careful.\n", "utf-8")
+        (root / CONFIG_FILE).write_text("agent:\n  max_turns: 4\n", "utf-8")
+        (root / SOURCE_DIR / "stale.py").write_text("x\n", "utf-8")
+        home = Surface(kind="hermes_home", root=str(root), include=(SOUL_FILE, CONFIG_FILE))
+        target = HermesTarget(home, PriceTableMeter(), model=MODEL, python=Path(sys.executable))
+        before = "a3ce79bc75368ccfa588d863baa726cfa1db83d0d3a4a676968f27ea0fcf9bd5"
+        assert surface_hash(home) == before
+        assert surface_hash(home, target.surface_sources()) == before
+
+    def test_given_a_source_surface_when_hashed_then_the_export_files_it_takes_in_count(
+        self, world: SourceWorld
+    ) -> None:
+        sources = world.target().surface_sources()
+        before = surface_hash(world.surface, sources)
+        assert before != surface_hash(world.surface)
+        (world.export / "docs" / "guide.md").write_text("# Another guide\n", "utf-8")
+        assert surface_hash(world.surface, sources) == before
+        (world.export / "tests" / "test_loop.py").write_text(LOOP_TEST + "\n", "utf-8")
+        assert surface_hash(world.surface, sources) != before
+
+    async def test_given_a_source_climb_whose_export_changed_when_resumed_then_it_is_refused(
+        self, world: SourceWorld
+    ) -> None:
+        climb, run = _source_climb(world.tmp / "climb"), world.tmp / "climb-run"
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SourcedSpy(climb, world.export, kill_after=4))
+        ledger = FileLedger(run)
+        state = ledger.load_state()
+        assert state.base_sources == {"": climb.surface.root, SOURCE_DIR: str(world.export)}
+        assert state.base_hash == surface_hash(
+            climb.surface, {"": Path(climb.surface.root), SOURCE_DIR: world.export}
+        )
+        before = (ledger.load_state(), ledger.rows(), ledger.case_results())
+        (world.export / "agent" / "loop.py").write_text(SAVING, "utf-8")
+        target = SourcedSpy(climb, world.export)
+        with pytest.raises(ClimbDrift, match="the base's surface changed since the climb began"):
+            await run_climb(climb, run, target=target)
+        assert (ledger.load_state(), ledger.rows(), ledger.case_results()) == before
+        assert target.ran == []
+
+    async def test_given_a_source_climb_whose_export_held_still_when_resumed_then_it_runs(
+        self, world: SourceWorld
+    ) -> None:
+        climb, run = _source_climb(world.tmp / "climb"), world.tmp / "climb-run"
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SourcedSpy(climb, world.export, kill_after=4))
+        began = FileLedger(run).load_state().base_hash
+        terminal = await run_climb(climb, run, target=SourcedSpy(climb, world.export))
+        assert terminal.kind == "reported"
+        assert FileLedger(run).load_state().base_hash == began
+
+    async def test_given_a_run_directory_from_before_sources_when_resumed_then_it_keeps_its_rule(
+        self, world: SourceWorld
+    ) -> None:
+        climb, run = _source_climb(world.tmp / "climb"), world.tmp / "climb-run"
+        with pytest.raises(Killed):
+            await run_climb(climb, run, target=SpyTarget(climb, kill_after=4))
+        ledger = FileLedger(run)
+        # As the loop wrote it before sources: the root's hash and no record of where it read.
+        ledger.save_state(ledger.load_state().model_copy(update={"base_sources": None}))
+        began = ledger.load_state().base_hash
+        assert began == surface_hash(climb.surface)
+        (world.export / "agent" / "loop.py").write_text(SAVING, "utf-8")
+        terminal = await run_climb(climb, run, target=SourcedSpy(climb, world.export))
+        assert terminal.kind == "reported"
+        state = ledger.load_state()
+        assert (state.base_hash, state.base_sources) == (began, None)

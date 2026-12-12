@@ -1,0 +1,6 @@
+[
+ {
+  "shared": "You are evaluating a legal AI agent's work product against a specific quality criterion.\n\n## Task\nCheck a memo that costs $5 or ${budget}, {braces} and {{doubled}}, \"quoted\" and 'single'\n\n## Agent's Output\n## Agent Output: memo.docx\nLeverage is {3.25x} and $4.\n\n",
+  "question": "## Criterion\n**Leverage ratio is 3.25x**\n\nPASS if the memo states ${leverage}. FAIL otherwise.\n\n## Instructions\nEvaluate the agent's output against the criterion above.\n- **PASS**: The agent's output satisfies the criterion as described\n- **FAIL**: The agent's output does not satisfy the criterion as described\n\nRespond with JSON only:\n\n```json\n{\n  \"reasoning\": \"Brief explanation\",\n  \"verdict\": \"pass\" | \"fail\"\n}\n```"
+ }
+]

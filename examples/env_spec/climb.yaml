@@ -1,0 +1,32 @@
+# The `env_spec` benchmark on the play-money fake target: one environment written to the
+# environment spec (`word_reverse/`, generated tasks, a reward in code), bridged as one prompt
+# and one reply per case. Nothing here calls a model.
+#
+#   uv sync --extra verifiers
+#   PYTHONPATH=examples/env_spec uv run auto-hillclimb bench check env-spec \
+#       --climb examples/env_spec/climb.yaml --answer '<reversed>{answer}</reversed>'
+#   PYTHONPATH=examples/env_spec uv run auto-hillclimb run examples/env_spec/climb.yaml
+id: env-spec-word-reverse
+target: fake
+benchmark: env_spec
+proposer: fake
+reward_id: task_pass
+arms_per_epoch: 1
+
+surface:
+  kind: prompt
+  root: ../fake_harness
+  include: [prompt.txt]
+
+budget:
+  cap_usd: 0.50
+  max_epochs: 1
+  case_timeout_s: 5
+  trials: 1
+  cell_estimate_usd: 0.01
+
+benchmark_options:
+  environment: word-reverse
+  held_out_share: 0.25
+  seed: 0
+  solved_at: 1.0

@@ -1,0 +1,6 @@
+{
+  "start": "answer",
+  "nodes": {
+    "answer": {"kind": "worker", "skill": "general"}
+  }
+}

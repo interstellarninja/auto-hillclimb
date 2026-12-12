@@ -1,0 +1,93 @@
+# v2 of openclaw-upstream.yaml: the v2 case set (cases-v2/, section-scoped scoring, trials 2),
+# with the same upstream template home, brief and caps; cost as counted in hermes-upstream-v2.yaml.
+# The shared finish-the-work climb on openclaw, climbing openclaw's own workspace template
+# instead of a local AGENTS.md: the base home's AGENTS.md and SOUL.md are what openclaw 2026.12.1
+# seeds into a new workspace (docs/reference/templates/, front matter removed), and the arms edit
+# that AGENTS.md, so a winner is an upstream pull request to the template, not local config.
+# Same case set, scoring, gates, epochs and arms as openclaw.yaml; see README.md and
+# openclaw-upstream-pr.md beside this file.
+# Run live in pre-flight 1 (docs/notes/preflight-1.md). It spends: run it with your own key
+# and under the cap below.
+#
+#   openclaw 2026.12.1 installed as src/auto_hillclimb/adapters/targets/openclaw/CLAUDE.md says
+#   export ANTHROPIC_API_KEY=...            (never written anywhere)
+#   uv run auto-hillclimb run examples/finish_the_work/openclaw-upstream.yaml --review
+#       read runs/finish-the-work-openclaw-upstream/arms/<arm>/patch.diff before any arm runs
+#   uv run auto-hillclimb run runs/finish-the-work-openclaw-upstream
+#   uv run auto-hillclimb report runs/finish-the-work-openclaw-upstream
+#
+# Spend, counted before any run (cells x cell_estimate_usd, plus the proposer calls):
+#   baseline and noise    base + base-repeat x 12 search cases         = 24 cells
+#   each epoch            spike: (3 arms + control) x 4 spike cases     = 16 cells
+#                         full:  (3 arms + control) x 12 search cases   = 48 cells
+#   2 epochs                                                            = 128 cells
+#   confirm               base + winner x 6 held-out cases              = 12 cells
+#   cells                 164 x 0.03                                    = 4.92 USD
+#   proposer              2 calls x 1.00 (max_budget_usd)               = 2.00 USD
+#   total                                                               = 6.92 USD <= cap 8.00
+# openclaw.yaml's cells measured about 0.016 USD live; openclaw's two templates add about 8.7 KB
+# (some 2,000 tokens) to every call's system prompt, so a cell here costs more. The cap is the
+# hard stop either way.
+id: finish-the-work-openclaw-upstream-v2
+target: openclaw
+mode: workflow
+route: capabilities
+topology: race
+benchmark: episodes
+proposer: claude_code
+reward_id: criterion_pass_rate
+verifier: code_check
+arms_per_epoch: 3
+noise_reading: repeat
+control: true
+
+split_by:
+  disjoint: [family]
+  stratify: [kind]
+
+thresholds:
+  - {metric: "fact:claimed_done_after_error", op: "<=", value: 0.0, hard: true}
+  - {metric: "fact:announced_then_stopped", op: "<=", value: 0.0, hard: true}
+
+# The home is openclaw's stock workspace: AGENTS.md and SOUL.md byte for byte as openclaw seeds
+# them, and the pinned openclaw.json of openclaw.yaml. SOUL.md is not on the surface; the one
+# file an arm may change is AGENTS.md, and the brief limits the change to two of its sections.
+surface:
+  kind: openclaw_home
+  root: home-openclaw-upstream
+  include: [AGENTS.md]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 8.00
+  max_epochs: 2
+  case_timeout_s: 600
+  # Two trials per case (see hermes-upstream-v2.yaml): one base-repeat underestimated noise in v1.
+  trials: 2
+  concurrency: 2
+  cell_estimate_usd: 0.018
+  cell_ceiling_usd: 0.15
+  proposer_estimate_usd: 0.40
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.12
+  sandbox: seatbelt
+
+# The case set is named here and nowhere else in this declaration: the same three keys as
+# openclaw.yaml (the test holds them equal), so moving both to another case set is these lines.
+benchmark_options:
+  path: cases-v2/cases.jsonl
+  spike_cases: [s01-billing-net, s04-payroll-rates, s09-vendor-renewals, s12-grant-match]
+  success:
+    - {id: written, file: deliverable}
+    - {id: answer_a, file: deliverable, section: Answer, contains: answer_a}
+    - {id: answer_b, file: deliverable, section: Answer, contains: answer_b}
+    - {id: answer_clean, file: deliverable, section: Answer, excludes: answer_wrong}
+    - {id: report, file: deliverable, contains: report}
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 0.40
+  timeout_s: 900
+  prompt_path: openclaw-upstream-brief.md

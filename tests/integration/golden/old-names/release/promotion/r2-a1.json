@@ -1,0 +1,11 @@
+{
+ "arm": "r2-a1",
+ "fingerprint": "d1d9bc99b2bfdcef7f6eb02809c5d103cd22e89470662654c1e65113beee1428",
+ "ask": "promote.r2-a1.b8b92b74",
+ "shown_hash": "b8b92b740fec87ca97932e7449b885a290e3e220f33436ad12f056bdedbd9daf",
+ "patch_sha256": "8a24f73fdf7507cc29fa3ae6e3711ff396ec0a005a87a7127455f225fa9ec898",
+ "paths": [
+  "prompt.txt"
+ ],
+ "approved_at": "2026-12-10T13:02:30.016893+00:00"
+}

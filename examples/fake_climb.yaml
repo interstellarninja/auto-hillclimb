@@ -9,7 +9,7 @@ route: capabilities
 scenario: improve
 topology: race
 reward_id: criterion_pass_rate
-arms_per_round: 4
+arms_per_epoch: 4
 
 surface:
   kind: prompt
@@ -19,7 +19,7 @@ surface:
 
 budget:
   cap_usd: 1.00
-  max_rounds: 2
+  max_epochs: 2
   case_timeout_s: 5
   trials: 2
   concurrency: 4
@@ -29,7 +29,7 @@ benchmark_options:
   path: fake_bench/cases.yaml
 
 proposer_options:
-  rounds:
+  epochs:
     - - append: {prompt.txt: "Always cite sources."}
         manifest: {changes: "Ask for citations", provenance: "scripted example"}
       - append: {prompt.txt: "Be concise."}

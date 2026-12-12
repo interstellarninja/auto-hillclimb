@@ -1,0 +1,56 @@
+[
+ {
+  "number": 42,
+  "title": "Agent loops on the same grep call",
+  "body": "<!-- Describe the bug -->\r\nThe agent called grep 390 times.\r\n\r\n\r\n\r\nExpected: it says the line is absent.",
+  "labels": [
+   {
+    "id": "LA_1",
+    "name": "bug",
+    "description": "",
+    "color": "d73a4a"
+   },
+   {
+    "id": "LA_2",
+    "name": "agent",
+    "description": "",
+    "color": "aaaaaa"
+   }
+  ],
+  "state": "OPEN",
+  "createdAt": "2026-12-08T10:00:00Z",
+  "url": "https://github.com/example/agent/issues/42"
+ },
+ {
+  "number": 41,
+  "title": "Docs typo in the install page",
+  "body": "",
+  "labels": [
+   {
+    "id": "LA_3",
+    "name": "docs",
+    "description": "",
+    "color": "0075ca"
+   }
+  ],
+  "state": "CLOSED",
+  "createdAt": "2026-12-05T09:30:00Z",
+  "url": "https://github.com/example/agent/issues/41"
+ },
+ {
+  "number": 37,
+  "title": "Empty reply after a thinking-only turn",
+  "body": null,
+  "labels": [
+   {
+    "id": "LA_1",
+    "name": "bug",
+    "description": "",
+    "color": "d73a4a"
+   }
+  ],
+  "state": "CLOSED",
+  "createdAt": "2026-11-20T08:00:00Z",
+  "url": "https://github.com/example/agent/issues/37"
+ }
+]

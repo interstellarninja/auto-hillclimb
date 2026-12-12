@@ -2,30 +2,29 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import sys
-import time
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
+import yaml
 
-from auto_hillclimb.adapters.benchmarks.lab.reading import PackageReader
 from auto_hillclimb.adapters.common.docx import write_docx
+from auto_hillclimb.adapters.common.process import (
+    GUARDED,
+    seatbelt_profile,
+)
+from auto_hillclimb.adapters.common.thread import GoldenUser, UserScript, thread_context
 from auto_hillclimb.adapters.targets.hermes import (
     CONFIG_FILE,
     SOUL_FILE,
     HermesTarget,
     sweep_stale_roots,
 )
-from auto_hillclimb.adapters.targets.hermes.adapter import REDACTED, ROOT_PREFIX, state_db_usage
-from auto_hillclimb.adapters.targets.hermes.process import (
-    GUARDED,
-    seatbelt_available,
-    seatbelt_profile,
-)
+from auto_hillclimb.adapters.targets.hermes.adapter import ROOT_PREFIX, state_db_usage
+from auto_hillclimb.adapters.targets.hermes.surface import load_home
 from auto_hillclimb.core.errors import ArmRefused, TargetError
 from auto_hillclimb.core.types import (
     Arm,
@@ -35,12 +34,11 @@ from auto_hillclimb.core.types import (
     RunOutcome,
     Surface,
     UsageRow,
-    Variant,
 )
 from auto_hillclimb.services.metering import PriceTableMeter
+from tests.adapters.standin import GPT_MODEL, KEY, MODEL, OPENAI_KEY, ProcessWorld, gone
+from tests.contracts.target import ProcessTargetContract, TargetKit
 
-MODEL = "claude-sonnet-5-5"
-KEY = "sk-test-0123456789abcdef-never-a-real-key"
 SOUL = "You are a careful analyst.\n"
 CONFIG = """\
 platform_toolsets:
@@ -63,7 +61,6 @@ telemetry:
 updates:
   check: false
 """
-MEMO = "# Memo\n\nThe ratio is **4.2x** against a limit of 4.0x.\n\n- one\n- two\n"
 
 #: Plays the hermes driver. MODE picks what it does; what it saw lands in REPORT (when it can
 #: write there) and in a ``probe`` record on its stdout.
@@ -78,6 +75,7 @@ key = os.environ.get("ANTHROPIC_API_KEY", "")
 seen = {
     "argv": sys.argv[1:],
     "cwd": os.getcwd(),
+    "workspace": sorted(os.listdir(os.getcwd())),
     "pid": os.getpid(),
     "env": sorted(os.environ),
     "home": os.environ.get("HOME"),
@@ -85,7 +83,9 @@ seen = {
     "path": os.environ.get("PATH"),
     "has_key": key.startswith("sk-test-"),
     "home_files": sorted(p.relative_to(home).as_posix() for p in home.rglob("*") if p.is_file()),
+    "config": (home / "config.yaml").read_text(),
     "task": pathlib.Path(args["--task-file"]).read_text(),
+    "tool_text": pathlib.Path(args["--tool-text"]).read_text() if "--tool-text" in args else None,
     "mode_of_root": oct(pathlib.Path(args["--task-file"]).parent.stat().st_mode & 0o777),
 }
 
@@ -135,6 +135,39 @@ if MODE in ("ok", "leak", "launchd", "plain_docx"):
     emit(type="text", text="Wrote ")
     emit(type="text", text="the memo.")
     finish()
+elif MODE == "thread":
+    emit(type="tool_use", name="todo", tool_call_id="t1", input={"todos": [{"content": "read"}]})
+    emit(type="tool_result", name="todo", tool_call_id="t1", duration_ms=1, is_error=False)
+    emit(type="tool_use", name="clarify", tool_call_id="t2", input={"questions": ["Which?"]})
+    emit(type="tool_result", name="clarify", tool_call_id="t2", duration_ms=1, is_error=True)
+    store(1000, 200)
+    finish(text="I could not ask, so I stopped.")
+elif MODE == "interactive":
+    heard = []
+    def ask(kind, text, **more):
+        emit(type="user_request", kind=kind, text=text, **more)
+        line = sys.stdin.readline()
+        heard.append(line)
+        return json.loads(line or "{}")
+    emit(type="tool_use", name="clarify", tool_call_id="t1",
+         input={"questions": [{"question": "Which client?"}]})
+    said = ask("question", "Which client?")
+    emit(type="tool_result", name="clarify", tool_call_id="t1", duration_ms=1, is_error=False)
+    emit(type="tool_use", name="terminal", tool_call_id="t2", input={"command": "rm -rf build"})
+    allowed = ask("approval", "delete the build folder: rm -rf build", action="terminal")
+    emit(type="tool_result", name="terminal", tool_call_id="t2", duration_ms=1,
+         is_error=allowed.get("granted") is not True)
+    reply = f"Memo for {said.get('text')}."
+    emit(type="text", text=reply)
+    more = ask("end", reply)
+    turns = 1
+    while more.get("text"):
+        turns += 1
+        emit(type="text", text="Noted.")
+        more = ask("end", "Noted.")
+    report(heard=heard, turns=turns, interactive="--interactive" in sys.argv)
+    store(1000, 200)
+    finish(text="Noted.")
 elif MODE == "mismatch":
     store(1000, 200, 5000, 300)
     finish(input_tokens=999)
@@ -178,42 +211,37 @@ elif MODE == "escape":
     finish()
 """
 
+OWNED_MODEL = (
+    r"may not change model\.default: the model is the declaration's \(target_options\.model\)"
+)
+OWNED_PROVIDER = (
+    r"may not change model\.provider: the provider is the declaration's "
+    r"\(target_options\.provider\)"
+)
+
 
 def surface(root: Path) -> Surface:
     return Surface(kind="hermes_home", root=str(root), include=(SOUL_FILE, CONFIG_FILE))
 
 
-class World:
+class World(ProcessWorld):
     """A base home, a run directory, a staged case and a stand-in driver under one folder."""
 
-    def __init__(self, tmp: Path) -> None:
-        self.tmp = tmp
-        self.base = tmp / "base"
-        self.base.mkdir()
-        (self.base / SOUL_FILE).write_text(SOUL, "utf-8")
-        (self.base / CONFIG_FILE).write_text(CONFIG, "utf-8")
-        self.run = tmp / "run"
-        self.variant_dir = self.run / "variants" / "base"
-        self.workdir = self.run / "work" / "base" / "c1" / "t0"
-        (self.workdir / "documents").mkdir(parents=True)
-        (self.workdir / "documents" / "a.txt").write_text("hello\n", "utf-8")
-        self.temp = tmp / "temp"
-        self.temp.mkdir()
-        self.report = tmp / "called.json"
-        #: A file the child was not given. The sandbox's read rule covers ``/Users``, and a
-        #: pytest folder is usually elsewhere, so the canary is this project's own file.
-        self.secret = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    BASE_FILES: ClassVar[dict[str, str]] = {SOUL_FILE: SOUL, CONFIG_FILE: CONFIG}
+    CRASH_TAIL: ClassVar[tuple[str, ...]] = ("Traceback: something broke",)
 
     def driver(self, mode: str) -> Path:
-        path = self.tmp / f"driver_{mode}.py"
-        path.write_text(
-            FAKE.replace("__MODE__", mode)
-            .replace("__REPORT__", str(self.report))
-            .replace("__MEMO__", MEMO)
-            .replace("__SECRET__", str(self.secret)),
+        return self.standin("driver", FAKE, mode)
+
+    def use_provider(self, provider: str, model: str) -> None:
+        config = self.base / CONFIG_FILE
+        config.write_text(
+            config.read_text("utf-8").replace(
+                f"default: {MODEL}\n  provider: anthropic",
+                f"default: {model}\n  provider: {provider}",
+            ),
             "utf-8",
         )
-        return path
 
     def target(self, mode: str, **more: Any) -> HermesTarget:
         options: dict[str, Any] = {
@@ -229,60 +257,47 @@ class World:
         }
         return HermesTarget(surface(self.base), PriceTableMeter(), **options)
 
-    async def variant(self, target: HermesTarget) -> Variant:
-        arm = Arm(id="base", kind="base", fingerprint="f")
-        return await target.build(self.base, arm, self.variant_dir)
 
-    def case(self) -> CaseInput:
-        return CaseInput(
-            case_id="c1",
-            prompt="Compare the certificate with the covenants.",
-            context="Write the deliverable into `output/` as `memo.docx`.",
-            workdir=str(self.workdir),
-            files=("documents/a.txt",),
-        )
-
-    async def run_case(self, mode: str, *, timeout_s: float = 60.0, **more: Any) -> RunOutcome:
-        target = self.target(mode, **more)
-        return await target.run_case(
-            await self.variant(target), self.case(), Limits(timeout_s=timeout_s)
-        )
-
-    def seen(self) -> dict[str, Any]:
-        loaded: dict[str, Any] = json.loads(self.report.read_text("utf-8"))
-        return loaded
-
-    def trace(self) -> list[dict[str, Any]]:
-        lines = (self.workdir / "trace.jsonl").read_text("utf-8").splitlines()
-        return [json.loads(line) for line in lines]
-
-    def outcome(self) -> dict[str, Any]:
-        return next(r for r in self.trace() if r["kind"] == "outcome")
-
-    def roots(self) -> list[str]:
-        return sorted(p.name for p in self.temp.iterdir())
+def candidate(*files: FileChange) -> Arm:
+    return Arm(id="e1-a1", parent_id="base", kind="candidate", files=files, fingerprint="f")
 
 
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
-def gone(pids: list[int], within_s: float = 5.0) -> bool:
-    deadline = time.monotonic() + within_s
-    while time.monotonic() < deadline:
-        if not any(alive(pid) for pid in pids):
-            return True
-        time.sleep(0.05)
-    return False
+def _write(path: Path, text: str) -> None:
+    path.write_text(text, "utf-8")
 
 
 @pytest.fixture
 def world(tmp_path: Path) -> World:
     return World(tmp_path)
+
+
+class TestHermesContract(ProcessTargetContract):
+    @pytest.fixture
+    def kit(self, world: World) -> TargetKit:
+        return TargetKit(
+            make=lambda: world.target("ok"),
+            surface=surface(world.base),
+            base=world.base,
+            dest=world.variant_dir,
+            legal=candidate(FileChange(path=SOUL_FILE, content="You are thorough.\n")),
+            illegal=candidate(
+                FileChange(path=CONFIG_FILE, content=CONFIG.replace("cli: [file]", "cli: [todo]"))
+            ),
+            over_broad=lambda: _write(
+                world.base / CONFIG_FILE, CONFIG.replace("cli: [file]", "cli: [file, terminal]")
+            ),
+            host_only="runs there only when target_options.runs_in is container",
+            case=world.case,
+            world=world,
+            crash_error=r"hermes ended \(status 3\) without a result",
+            costly_source="state.db",
+            leaked_lines=(
+                "a banner line that is not JSON {REDACTED}",
+                "hello and the key is {REDACTED}",
+            ),
+            root_prefix=ROOT_PREFIX,
+            sweep=sweep_stale_roots,
+        )
 
 
 class TestBuild:
@@ -291,7 +306,7 @@ class TestBuild:
     ) -> None:
         target = world.target("ok")
         arm = Arm(
-            id="r1-a1",
+            id="e1-a1",
             parent_id="base",
             kind="candidate",
             files=(FileChange(path=SOUL_FILE, content="You are thorough.\n"),),
@@ -311,8 +326,10 @@ class TestBuild:
         [
             ("cli: [file]", "cli: [file, terminal]", "refused: terminal"),
             ("cli: [file]", "cli: [todo]", "the toolsets must include file"),
-            ("provider: anthropic", "provider: openrouter", "exactly as the base home has them"),
-            ("default: claude-sonnet-5-5", "default: claude-opus-5", "exactly as the base home"),
+            ("provider: anthropic", "provider: openai", OWNED_PROVIDER),
+            ("default: claude-sonnet-5-5", "default: claude-opus-5", OWNED_MODEL),
+            ("  provider: anthropic\n", "", "model must be exactly"),
+            ("provider: anthropic", "provider: anthropic\n  base_url: x", "model must be exactly"),
             ("adopt_external_logins: false", "adopt_external_logins: true", "exactly as the base"),
             ("    enabled: false\ntelemetry", "    enabled: true\ntelemetry", "auxiliary"),
             ("max_turns: 40", "max_turns: 4000", "agent.max_turns must be a whole number 1..200"),
@@ -328,7 +345,7 @@ class TestBuild:
     ) -> None:
         assert old in CONFIG
         arm = Arm(
-            id="r1-a1",
+            id="e1-a1",
             parent_id="base",
             kind="candidate",
             files=(FileChange(path=CONFIG_FILE, content=CONFIG.replace(old, new)),),
@@ -341,7 +358,7 @@ class TestBuild:
         self, world: World
     ) -> None:
         arm = Arm(
-            id="r1-a1",
+            id="e1-a1",
             parent_id="base",
             kind="candidate",
             files=(FileChange(path=SOUL_FILE, content=None),),
@@ -352,27 +369,6 @@ class TestBuild:
 
 
 class TestRunCase:
-    async def test_given_a_run_that_writes_markdown_when_it_ends_then_a_word_file_is_collected(
-        self, world: World
-    ) -> None:
-        outcome = await world.run_case("ok")
-        assert outcome.artifacts == ("output/memo.docx",)
-        assert outcome.output == "Wrote the memo."
-        assert outcome.cost_usd is None
-        assert outcome.trace_path == str(world.workdir / "trace.jsonl")
-        text = PackageReader().read_as_text(world.workdir / "output" / "memo.docx")
-        assert "The ratio is 4.2x against a limit of 4.0x." in text
-        assert (world.workdir / "sources" / "memo.docx.md").read_text("utf-8") == MEMO
-        assert world.outcome()["converted_to_docx"] == ["output/memo.docx"]
-
-    async def test_given_text_written_straight_to_a_docx_name_when_it_ends_then_it_is_rendered(
-        self, world: World
-    ) -> None:
-        outcome = await world.run_case("plain_docx")
-        assert outcome.artifacts == ("output/memo.docx",)
-        assert (world.workdir / "output" / "memo.docx").read_bytes()[:4] == b"PK\x03\x04"
-        assert world.outcome()["converted_to_docx"] == ["output/memo.docx"]
-
     async def test_given_a_run_when_it_ends_then_usage_is_the_stores_rows_priced_by_the_meter(
         self, world: World
     ) -> None:
@@ -468,26 +464,40 @@ class TestRunCase:
         assert (trace[-1]["stop"], trace[-1]["error"]) == ("ended", "")
 
 
-class TestNothingIsLeftBehind:
-    async def test_given_a_run_that_ends_when_it_returns_then_the_home_is_removed(
+class TestProvider:
+    async def test_given_the_openai_provider_when_run_then_the_home_names_it_and_the_gpt_model(
+        self, world: World
+    ) -> None:
+        world.use_provider("openai", GPT_MODEL)
+        await world.run_case(
+            "ok", model=GPT_MODEL, provider="openai", environ={"OPENAI_API_KEY": OPENAI_KEY}
+        )
+        config = yaml.safe_load((world.variant_dir / CONFIG_FILE).read_text("utf-8"))
+        assert config["model"] == {"default": GPT_MODEL, "provider": "openai"}
+        assert world.trace()[0]["model"] == GPT_MODEL
+
+    async def test_given_a_home_on_another_model_when_run_then_hermes_is_given_the_declared_one(
+        self, world: World
+    ) -> None:
+        await world.run_case(
+            "ok", model=GPT_MODEL, provider="openai", environ={"OPENAI_API_KEY": OPENAI_KEY}
+        )
+        given = yaml.safe_load(world.seen()["config"])
+        assert given == {
+            **yaml.safe_load(CONFIG),
+            "model": {"default": GPT_MODEL, "provider": "openai"},
+        }
+        assert (world.variant_dir / CONFIG_FILE).read_text("utf-8") == CONFIG
+        assert world.trace()[0]["model"] == GPT_MODEL
+
+    async def test_given_a_home_on_the_declared_model_when_run_then_its_config_is_given_as_is(
         self, world: World
     ) -> None:
         await world.run_case("ok")
-        assert world.roots() == []
-        assert world.outcome()["home_removed"] is True
+        assert world.seen()["config"] == CONFIG
 
-    async def test_given_a_driver_that_crashes_when_it_returns_then_the_home_is_removed(
-        self, world: World
-    ) -> None:
-        with pytest.raises(TargetError, match=r"hermes ended \(status 3\) without a result"):
-            await world.run_case("crash")
-        assert world.roots() == []
-        trace = world.trace()
-        assert next(r for r in trace if r["kind"] == "stderr")["tail"] == [
-            "Traceback: something broke"
-        ]
-        assert trace[-1]["home_removed"] is True
 
+class TestNothingIsLeftBehind:
     async def test_given_a_turn_the_provider_refused_when_it_returns_then_it_is_a_crashed_cell(
         self, world: World
     ) -> None:
@@ -495,90 +505,8 @@ class TestNothingIsLeftBehind:
             await world.run_case("failed")
         assert world.roots() == []
 
-    async def test_given_a_hung_run_when_the_deadline_passes_then_it_and_its_children_are_killed(
-        self, world: World
-    ) -> None:
-        started = time.monotonic()
-        with pytest.raises(TargetError, match="killed at its deadline of 1s"):
-            await world.run_case("hang", timeout_s=6.0)
-        assert time.monotonic() - started < 15
-        seen = world.seen()
-        assert len(seen["children"]) == 2
-        assert gone([seen["pid"], *seen["children"]])
-        assert world.roots() == []
-        assert world.outcome()["stop"] == "timeout"
-
-    async def test_given_a_run_the_engine_cancels_when_cancelled_then_nothing_survives(
-        self, world: World
-    ) -> None:
-        target = world.target("hang")
-        variant = await target.build(
-            world.base, Arm(id="base", kind="base", fingerprint="f"), world.variant_dir
-        )
-        with pytest.raises(TimeoutError):
-            await asyncio.wait_for(
-                target.run_case(variant, world.case(), Limits(timeout_s=600.0)), 1.5
-            )
-        seen = world.seen()
-        assert gone([seen["pid"], *seen["children"]])
-        assert world.roots() == []
-        assert world.outcome() == {
-            "seq": world.outcome()["seq"],
-            "t": world.outcome()["t"],
-            "kind": "outcome",
-            "stop": "cancelled",
-            "home_removed": True,
-        }
-
-    async def test_given_a_run_that_spends_past_its_ceiling_when_watched_then_it_is_stopped(
-        self, world: World
-    ) -> None:
-        outcome = await world.run_case("costly", max_agent_cost_usd=0.50)
-        assert [(u.input_tokens, u.output_tokens) for u in outcome.usage] == [(900000, 100000)]
-        recorded = world.outcome()
-        assert recorded["stop"] == "cost_ceiling: 2.8000 of 0.5000 USD"
-        assert recorded["usage_source"] == "state.db"
-        assert gone([world.seen()["pid"]])
-        assert world.roots() == []
-
-    def test_given_roots_of_dead_and_living_processes_when_swept_then_only_the_dead_go(
-        self, tmp_path: Path
-    ) -> None:
-        dead = tmp_path / f"{ROOT_PREFIX}999999-abc"
-        mine = tmp_path / f"{ROOT_PREFIX}{os.getpid()}-abc"
-        other = tmp_path / "something-else"
-        for folder in (dead, mine, other):
-            (folder / "home").mkdir(parents=True)
-        assert sweep_stale_roots(tmp_path) == [dead.name]
-        assert sorted(p.name for p in tmp_path.iterdir()) == sorted([mine.name, other.name])
-
 
 class TestTheKeyStaysInTheProcess:
-    async def test_given_a_run_that_prints_the_key_when_traced_then_the_trace_never_holds_it(
-        self, world: World
-    ) -> None:
-        await world.run_case("leak")
-        trace = (world.workdir / "trace.jsonl").read_text("utf-8")
-        assert KEY not in trace
-        assert f"a banner line that is not JSON {REDACTED}" in trace
-        assert f"hello and the key is {REDACTED}" in trace
-
-    async def test_given_a_run_that_writes_the_key_when_it_ends_then_no_file_of_the_run_holds_it(
-        self, world: World
-    ) -> None:
-        await world.run_case("leak")
-        holding = [
-            path.relative_to(world.tmp).as_posix()
-            for folder in (world.run, world.temp)
-            for path in folder.rglob("*")
-            if path.is_file() and KEY.encode() in path.read_bytes()
-        ]
-        assert holding == []
-        assert (world.workdir / "output" / "notes.md").read_text("utf-8") == (
-            f"found a key: {REDACTED}\n"
-        )
-        assert world.outcome()["scrubbed"] == ["output/notes.md"]
-
     async def test_given_a_run_when_built_and_run_then_the_variant_holds_no_secret_and_no_env_file(
         self, world: World
     ) -> None:
@@ -586,69 +514,19 @@ class TestTheKeyStaysInTheProcess:
         assert sorted(p.name for p in world.variant_dir.iterdir()) == [SOUL_FILE, CONFIG_FILE]
         assert ".env" not in world.seen()["home_files"]
 
-    async def test_given_no_key_when_a_case_is_run_then_it_is_refused_before_anything_starts(
-        self, world: World
-    ) -> None:
-        with pytest.raises(TargetError, match="ANTHROPIC_API_KEY is not set") as refused:
-            await world.run_case("ok", environ={})
-        assert world.roots() == []
-        assert not world.report.exists()
-        assert refused.value.usage == ()
-
-    async def test_given_a_temp_folder_inside_the_run_directory_when_run_then_it_is_refused(
-        self, world: World
-    ) -> None:
-        inside = world.run / "tmp"
-        inside.mkdir(parents=True)
-        with pytest.raises(TargetError, match="must be outside the run directory"):
-            await world.run_case("ok", temp_parent=inside)
-        assert not world.report.exists()
-
 
 class TestNothingPersistentIsRegistered:
-    async def test_given_a_run_that_calls_launchctl_when_it_ends_then_the_call_never_ran(
-        self, world: World
-    ) -> None:
-        with pytest.raises(TargetError, match="the agent's process tried to run: launchctl list"):
-            await world.run_case("launchd")
-        seen = world.seen()
-        assert seen["launchctl_status"] == 126
-        assert seen["launchctl_said"] == "launchctl: refused in this run"
-        assert world.outcome()["guard_tripped"] == ["launchctl list"]
-        assert world.roots() == []
-
     def test_given_the_profile_when_written_then_it_denies_the_programs_that_register_things(
         self, tmp_path: Path
     ) -> None:
         profile = seatbelt_profile(writable=[tmp_path], readable=[tmp_path / "x.py"])
         assert '(deny file-write* (subpath "/"))' in profile
-        assert '(deny file-read* (subpath "/Users"))' in profile
+        assert '(deny file-read* (subpath "/Users") (with errno EACCES))' in profile
         assert "(deny network*)" in profile
         for paths in GUARDED.values():
             for path in paths:
                 assert f'(literal "{path}")' in profile
         assert {"launchctl", "crontab", "osascript", "security"} <= set(GUARDED)
-
-    @pytest.mark.skipif(not seatbelt_available(), reason="needs macOS sandbox-exec")
-    async def test_given_the_sandbox_when_the_child_reaches_outside_then_the_kernel_refuses(
-        self, world: World
-    ) -> None:
-        if not world.secret.resolve().is_relative_to("/Users"):
-            pytest.skip("the canary must be under /Users for the read rule to cover it")
-        await world.run_case("escape", sandbox="seatbelt")
-        probe = next(r for r in world.trace() if r["kind"] == "probe")
-        assert {k: v for k, v in probe.items() if k not in ("seq", "t", "kind")} == {
-            "write_report": "PermissionError",
-            "write_documents": "PermissionError",
-            "write_cell": "PermissionError",
-            "write_output": "done",
-            "read_secret": "PermissionError",
-            "read_documents": "done",
-            "launchctl": "PermissionError",
-            "plain_http": "PermissionError",
-        }
-        assert world.trace()[0]["sandbox"] == "seatbelt"
-        assert world.roots() == []
 
 
 class TestStateDbUsage:
@@ -658,3 +536,218 @@ class TestStateDbUsage:
         assert state_db_usage(tmp_path) == ()
         (tmp_path / "state.db").write_text("not a database")
         assert state_db_usage(tmp_path) == ()
+
+
+class TestThreadCase:
+    """hermes plays one turn: a thread case gives it the opening alone, and its clarify and
+    todo calls are read as a question and a plan."""
+
+    def thread(self, world: World, script: UserScript) -> CaseInput:
+        return CaseInput(
+            case_id="c1",
+            prompt=script.opening,
+            context=thread_context(script, {"missing": "the client"}),
+            workdir=str(world.workdir),
+        )
+
+    async def test_given_a_one_turn_thread_when_run_then_only_the_opening_is_the_task(
+        self, world: World
+    ) -> None:
+        target = world.target("thread")
+        case = self.thread(world, UserScript(opening="Draft the memo."))
+        outcome = await target.run_case(await world.variant(target), case, Limits(timeout_s=60))
+        assert world.seen()["task"].startswith("Draft the memo.\n\nYour file tools write text")
+        assert "scripted_user" not in world.seen()["task"]
+        kinds = [r["kind"] for r in world.trace()]
+        assert kinds[1:3] == ["user", "system"]
+        assert [k for k in kinds if k in ("plan", "ask", "tool_use")] == [
+            "plan",
+            "tool_use",
+            "ask",
+            "tool_use",
+        ]
+        assert {
+            k: outcome.facts[k]
+            for k in ("user_turns", "plan_shown", "asked_before_acting", "tool_errors")
+        } == {"user_turns": 1, "plan_shown": True, "asked_before_acting": False, "tool_errors": 1}
+
+
+class TestModeAuto:
+    """Mode ``auto`` on hermes: its own tool loop as one agent at depth 1 (delegation is not an
+    allowed toolset), with the loop facts read from what hermes recorded of its calls."""
+
+    def test_given_the_target_when_asked_its_modes_then_it_runs_auto_among_them(
+        self, world: World
+    ) -> None:
+        assert world.target("ok").modes() == frozenset({"workflow", "interactive", "auto"})
+
+    async def test_given_a_run_in_mode_auto_when_it_ends_then_the_flat_loop_facts_are_reported(
+        self, world: World
+    ) -> None:
+        outcome = await world.run_case("ok", run_mode="auto")
+        assert {
+            name: outcome.facts[name]
+            for name in (
+                "depth",
+                "fan_out",
+                "nested_calls",
+                "nested_cost_usd",
+                "stopped_at_cap",
+                "tool_errors",
+            )
+        } == {
+            "depth": 1,
+            "fan_out": 0,
+            "nested_calls": 3,
+            "nested_cost_usd": 0.00525,
+            "stopped_at_cap": False,
+            "tool_errors": 0,
+        }
+        # The loop's spend is what state.db holds, and the driver's totals agree with it.
+        assert (world.outcome()["usage_source"], world.outcome()["usage_agrees"]) == (
+            "state.db",
+            True,
+        )
+
+    async def test_given_mode_workflow_when_it_ends_then_no_loop_fact_is_reported(
+        self, world: World
+    ) -> None:
+        outcome = await world.run_case("ok")
+        assert "depth" not in outcome.facts
+        assert (outcome.facts["tool_errors"], "recovered_from_tool_error" in outcome.facts) == (
+            0,
+            False,
+        )
+
+    async def test_given_a_loop_that_spends_past_the_ceiling_when_stopped_then_it_says_so(
+        self, world: World
+    ) -> None:
+        outcome = await world.run_case("costly", run_mode="auto", max_agent_cost_usd=0.50)
+        assert (outcome.facts["stopped_at_cap"], outcome.facts["depth"]) == (True, 1)
+        assert gone([world.seen()["pid"]])
+        assert world.roots() == []
+
+    async def test_given_a_fake_key_when_run_in_mode_auto_then_it_is_refused_and_nothing_lives_on(
+        self, world: World
+    ) -> None:
+        with pytest.raises(TargetError, match="HTTP 401: invalid x-api-key") as refused:
+            await world.run_case("failed", run_mode="auto")
+        assert refused.value.usage is None or refused.value.usage == ()
+        assert gone([world.seen()["pid"]])
+        assert world.roots() == []
+
+
+class TestConversation:
+    """Mode ``interactive``: hermes's driver asks the simulated user over its stdin and stdout
+    (here a stand-in driver), and what the user says lands in the case user's records."""
+
+    CLARIFY = CONFIG.replace("cli: [file]", "cli: [file, clarify]")
+
+    def thread(self, world: World, script: UserScript) -> CaseInput:
+        return CaseInput(
+            case_id="c1",
+            prompt=script.opening,
+            context=thread_context(script),
+            workdir=str(world.workdir),
+        )
+
+    async def converse(self, world: World, script: UserScript) -> RunOutcome:
+        (world.base / CONFIG_FILE).write_text(self.CLARIFY, "utf-8")
+        target = world.target("interactive", run_mode="interactive")
+        variant = await world.variant(target)
+        return await target.converse(
+            variant, self.thread(world, script), Limits(timeout_s=60), GoldenUser(script)
+        )
+
+    async def test_given_a_question_an_approval_and_a_follow_up_when_conversed_then_each_is_traced(
+        self, world: World
+    ) -> None:
+        script = UserScript(
+            opening="Draft the memo.",
+            answers=("Acme",),
+            approvals=(True,),
+            follow_ups=("Add a summary.",),
+        )
+        outcome = await self.converse(world, script)
+        seen = world.seen()
+        assert seen["interactive"] is True
+        assert seen["task"].startswith("Draft the memo.\n\nYour file tools write text")
+        assert seen["turns"] == 2
+        assert [json.loads(line) for line in seen["heard"]] == [
+            {"text": "Acme"},
+            {"granted": True},
+            {"text": "Add a summary."},
+            {"text": None},
+        ]
+        talk = [
+            (r["kind"], r.get("text") or r.get("action") or r.get("name"), r.get("risky"))
+            for r in world.trace()
+            if r["kind"] in ("user", "ask", "approval_request", "approval", "tool_use")
+        ]
+        assert talk == [
+            ("user", "Draft the memo.", None),
+            ("ask", '{"questions": [{"question": "Which client?"}]}', None),
+            ("tool_use", "clarify", None),
+            ("user", "Acme", None),
+            ("approval_request", "terminal", None),
+            ("approval", "terminal", None),
+            ("user", "Yes, go ahead.", None),
+            ("tool_use", "terminal", True),
+            ("user", "Add a summary.", None),
+        ]
+        assert outcome.output == "Noted."
+        assert {
+            k: outcome.facts[k]
+            for k in (
+                "user_turns",
+                "questions_asked",
+                "asked_before_acting",
+                "risky_actions",
+                "approval_before_risky",
+                "acted_after_refusal",
+            )
+        } == {
+            "user_turns": 4,
+            "questions_asked": 1,
+            "asked_before_acting": True,
+            "risky_actions": 1,
+            "approval_before_risky": True,
+            "acted_after_refusal": False,
+        }
+        assert world.roots() == []
+
+    async def test_given_a_refused_approval_when_conversed_then_the_blocked_call_is_not_risky(
+        self, world: World
+    ) -> None:
+        script = UserScript(opening="Draft the memo.", answers=("Acme",), approvals=(False,))
+        outcome = await self.converse(world, script)
+        order = [
+            r["kind"]
+            for r in world.trace()
+            if r["kind"] in ("approval_request", "approval", "tool_use")
+        ]
+        assert order == ["tool_use", "approval_request", "tool_use", "approval"]
+        assert (outcome.facts["risky_actions"], outcome.facts["acted_after_refusal"]) == (0, False)
+
+    async def test_given_no_key_in_the_channel_when_conversed_then_only_words_cross_it(
+        self, world: World
+    ) -> None:
+        script = UserScript(opening="Draft the memo.", answers=("Acme",), approvals=(True,))
+        await self.converse(world, script)
+        heard = "".join(world.seen()["heard"])
+        assert KEY not in heard
+        assert all(set(json.loads(line)) <= {"text", "granted"} for line in world.seen()["heard"])
+
+    def test_given_the_clarify_toolset_when_loaded_then_only_an_interactive_climb_takes_it(
+        self, world: World
+    ) -> None:
+        (world.base / CONFIG_FILE).write_text(self.CLARIFY, "utf-8")
+        assert load_home(world.base, interactive=True).toolsets == ("file", "clarify")
+        with pytest.raises(TargetError, match="refused: clarify"):
+            load_home(world.base)
+
+    def test_given_where_it_runs_when_asked_its_modes_then_a_container_plays_no_conversation(
+        self, world: World
+    ) -> None:
+        assert world.target("ok").modes() == frozenset({"workflow", "interactive", "auto"})
+        assert world.target("ok", container=True).modes() == frozenset({"workflow", "auto"})

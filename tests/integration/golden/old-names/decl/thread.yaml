@@ -1,0 +1,15 @@
+id: old-names-thread
+target: fake
+benchmark: thread_suite
+proposer: fake
+reward_id: criterion_pass_rate
+goal: both
+cheap_gate_over_base: true
+thresholds:
+  - {metric: "criterion:path:asked_before_acting", op: ">=", value: 0.5, hard: true}
+failure_routing:
+  criteria: {"path:handed_off": context}
+  levers: {"path:asked_before_acting": wording}
+surface: {kind: prompt, root: harness, include: [prompt.txt]}
+budget: {cap_usd: 2.0, max_rounds: 1, case_timeout_s: 5, cell_estimate_usd: 0.01}
+benchmark_options: {path: cases.yaml}

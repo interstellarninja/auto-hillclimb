@@ -19,10 +19,10 @@ What it holds to:
   the structured path itself can be what fails.
 
 The prompt is upstream's ``lab_core/evaluation/prompts/rubric_criterion.txt`` at ``v1.4.0``,
-word for word. It is sent in two parts, split after the agent's output, so the part every
-criterion of a task shares (instructions, task title, the deliverable's text) can be cached
-by the provider and only the criterion differs between calls. Joined, the two parts are the
-one prompt upstream sends.
+word for word, kept in ``prompts/rubric_criterion.md``. It is sent in two parts, split after
+the agent's output, so the part every criterion of a task shares (instructions, task title,
+the deliverable's text) can be cached by the provider and only the criterion differs between
+calls. Joined, the two parts are the one prompt upstream sends.
 """
 
 from __future__ import annotations
@@ -35,11 +35,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
+from auto_hillclimb.adapters.common.prompts import Prompts
 from auto_hillclimb.core.errors import BenchmarkError
 from auto_hillclimb.core.ports import Meter
 from auto_hillclimb.core.types import UsageRow, Verdict
 
 __all__ = [
+    "PROMPTS",
     "PROMPT_NAME",
     "RUBRIC_CRITERION_PROMPT",
     "VERDICT_SCHEMA",
@@ -67,33 +69,13 @@ VERDICT_SCHEMA: Final[dict[str, Any]] = {
     "additionalProperties": False,
 }
 
-RUBRIC_CRITERION_PROMPT: Final = """\
-You are evaluating a legal AI agent's work product against a specific quality criterion.
+#: The judge's prompts (``prompts/``; what it holds and its blanks: ``prompts/README.md``).
+PROMPTS: Final = Prompts(__file__)
 
-## Task
-{task_description}
-
-## Agent's Output
-{agent_output}
-
-## Criterion
-**{criterion_title}**
-
-{match_criteria}
-
-## Instructions
-Evaluate the agent's output against the criterion above.
-- **PASS**: The agent's output satisfies the criterion as described
-- **FAIL**: The agent's output does not satisfy the criterion as described
-
-Respond with JSON only:
-
-```json
-{{
-  "reasoning": "Brief explanation",
-  "verdict": "pass" | "fail"
-}}
-```"""
+#: Upstream's prompt, word for word, from ``prompts/rubric_criterion.md`` (its last newline is
+#: not part of it). Its blanks are upstream's ``{name}``, filled with `str.format`: the text is
+#: hashed as written (`JudgeConfig.identity`), so it keeps upstream's form, never ``$name``.
+RUBRIC_CRITERION_PROMPT: Final = PROMPTS.text(f"{PROMPT_NAME}.md")
 
 #: Where the prompt is cut: everything before this line is the same for every criterion.
 _SPLIT_AT: Final = "## Criterion\n"

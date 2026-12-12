@@ -78,8 +78,8 @@ class TestAgainstDocker:
     ) -> None:
         case = benchmark.cases("full")[0]
         staged = benchmark.stage(case, tmp_path / "cell")
-        assert staged.environment is not None
-        name = staged.environment.container
+        assert staged.container is not None
+        name = staged.container.container
         try:
             config = json.loads(docker("inspect", name))[0]
             host = config["HostConfig"]
@@ -95,7 +95,7 @@ class TestAgainstDocker:
             assert config["Mounts"] == []
             assert config["Config"]["Labels"]["auto-hillclimb"] == "1"
             assert KEY not in json.dumps(config)
-            assert staged.environment.workdir == "/app"
+            assert staged.container.workdir == "/app"
             assert docker("exec", name, "ls", "/") and "solution" not in docker(
                 "exec", name, "ls", "/"
             )
@@ -117,12 +117,12 @@ class TestAgainstDocker:
         root = benchmark._root
         orphaned = TerminalBenchBenchmark(root, (TASK,), owner=2_000_000_000)
         left = orphaned.stage(orphaned.cases("full")[0], tmp_path / "left")
-        assert left.environment is not None
-        assert left.environment.container in docker("ps", "--format", "{{.Names}}").split()
+        assert left.container is not None
+        assert left.container.container in docker("ps", "--format", "{{.Names}}").split()
         fresh = TerminalBenchBenchmark(root, (TASK,))
         staged = fresh.stage(fresh.cases("full")[0], tmp_path / "fresh")
         try:
             names = docker("ps", "--all", "--format", "{{.Names}}").split()
-            assert left.environment.container not in names
+            assert left.container.container not in names
         finally:
             fresh.release(staged)

@@ -20,6 +20,7 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
+from auto_hillclimb.adapters.common.options import CACHE_DIR
 from auto_hillclimb.core.errors import BenchmarkError
 
 __all__ = [
@@ -75,7 +76,7 @@ class FetchRecord(BaseModel):
 
 
 def cache_root(commit: str = DEFAULT_COMMIT) -> Path:
-    return Path.home() / ".cache" / "auto-hillclimb" / "terminal-bench-2" / commit
+    return CACHE_DIR / "terminal-bench-2" / commit
 
 
 def fetch_commands(commit: str, dest: Path, url: str = REPO_URL) -> list[list[str]]:

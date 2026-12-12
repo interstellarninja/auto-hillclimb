@@ -1,52 +1,82 @@
 # auto-hillclimb
 
-> An auto hill-climb loop for agent harnesses: declare a climb, score the baseline twice, then rounds of propose, check, build, cheap stage, full stage, select and record under a hard spend cap, ending in exactly one terminal. A winner must clear the case-level noise reading, a minimum effect and a held-out set. Python 3.12, pydantic models, ports as protocols, adapters found through entry points. Before 1.0, names and config keys may change.
+> An auto hill-climb loop for agent harnesses: declare a climb, score the baseline twice, then epochs of propose, check, build, spike run, full run, select and record under a hard spend cap, ending in exactly one terminal. A winner must clear the case-level noise reading, a minimum effect and a held-out set. Python 3.12, pydantic models, ports as protocols, adapters found through entry points. Before 1.0, names and config keys may change.
 
-Start with AGENTS.md (commands, layering, invariants) and docs/concepts/vocabulary.md (every term).
+To run a climb, follow docs/guides/quickstart-hermes.md. To change the loop, start with AGENTS.md (commands, layering, invariants) and docs/concepts/vocabulary.md (every term).
 
 ## Root
 
-- [README.md](README.md): what it is, why, install, a sixty-second offline climb, what is built.
-- [AGENTS.md](AGENTS.md): commands, layering, the invariants an agent must never break, where things are.
-- [docs/index.md](docs/index.md): the map of the docs, with reading orders.
+- [README.md](README.md): what it is, the prompt to hand a coding agent and the commands it runs, a two-minute offline climb, how it differs, install, a status summary, the pre-flight 1 result.
+- [CLAUDE.md](CLAUDE.md): imports AGENTS.md; the operator's non-negotiables (keys, spend, no mid-climb change, fixes between climbs, a person's yes before anything public, honest reports) and which skill each role uses.
+- [AGENTS.md](AGENTS.md): how a coding agent runs a climb; then commands, layering, the invariants an agent must never break, where things are.
+- [docs/index.md](docs/index.md): the map of the docs, with a starting point for each kind of reader.
+- [docs/status.md](docs/status.md): what is built and how far each part is proved, row by row with evidence.
+- [CONTRIBUTING.md](CONTRIBUTING.md): the checks before a pull request, and what to edit to add an adapter, topology, route, steering or command.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability; what the sandbox does and does not hold.
+- [CHANGELOG.md](CHANGELOG.md): what each version holds, by status.
+
+## Skills
+
+Operator skills a coding agent loads from `.claude/skills/`.
+
+- [.claude/skills/climb/SKILL.md](.claude/skills/climb/SKILL.md): operate a climb end to end: fetch, doctor, run, wait, asks, decide, resume, report, replay, release.
+- [.claude/skills/author-climb/SKILL.md](.claude/skills/author-climb/SKILL.md): write a climb: benchmark, frozen case set, grouped held-out split, bars, one axis per arm, a priced cap.
+- [.claude/skills/operator-propose/SKILL.md](.claude/skills/operator-propose/SKILL.md): write an epoch's arms by hand when `proposer: operator`, hand them in, resume.
+- [.claude/skills/fix-the-loop/SKILL.md](.claude/skills/fix-the-loop/SKILL.md): fix a loop bug a climb exposed: failing test first, a branch, the four checks, the replay check.
+- [.claude/skills/upstream-pr/SKILL.md](.claude/skills/upstream-pr/SKILL.md): a confirmed winner to a draft pull request on the harness's repository, posted only on a person's yes.
 
 ## Concepts
 
-- [docs/concepts/vocabulary.md](docs/concepts/vocabulary.md): every term with its type in the code and whether it is built, declared only or planned.
-- [docs/concepts/state-machine.md](docs/concepts/state-machine.md): states, transitions, the three terminals, what is written at each transition, resume semantics.
-- [docs/concepts/topologies.md](docs/concepts/topologies.md): the race, the two-stage race, combined arms, comparison-only slots; line, archive, frontier and arms race as planned.
-- [docs/concepts/protocol.md](docs/concepts/protocol.md): one round as a sequence diagram, the proposer's isolation boundary, the invariants with their code and tests.
-- [docs/concepts/action-space.md](docs/concepts/action-space.md): what a proposer may write, surfaces, levers, the refusal rules in order.
+- [docs/concepts/vocabulary.md](docs/concepts/vocabulary.md): every term with its type in the code and its status: run live, run on live records, proved offline, declared only or planned.
+- [docs/concepts/state-machine.md](docs/concepts/state-machine.md): states, transitions, the three terminals, what is written at each transition, resume semantics, the optional reflect state and lessons.jsonl.
+- [docs/concepts/steering.md](docs/concepts/steering.md): who answers at propose, select and release; run modes (workflow, interactive with a golden or AI user, auto) and how they differ from steering; interactive steering: asks, decisions, messages, the simulated owner (scripted or a model); auto steering, its driver (scripted or a model) and its widen step.
+- [docs/concepts/routes.md](docs/concepts/routes.md): bench routes capabilities, red and blue; scores per route; the arms race.
+- [docs/concepts/topologies.md](docs/concepts/topologies.md): the race, the two-stage race, combined arms, the compose slot, comparison-only slots, line, archive, frontier, and the arms race.
+- [docs/concepts/protocol.md](docs/concepts/protocol.md): one epoch as a sequence diagram, the proposer's isolation boundary, the invariants with their code and tests.
+- [docs/concepts/action-space.md](docs/concepts/action-space.md): what a proposer may write, surfaces, components and axes (instruction, tool_text, tool_set, skill, memory_seed, control, config, code; subagent and hook declared only) with owner keys, cost and state classes, one axis per arm by default (`max_axes_per_arm`; composed arms exempt), levers, the refusal rules in order.
 - [docs/concepts/selection.md](docs/concepts/selection.md): the keep rule as formulas (pass^k, noise reading, min_effect, verifier margins, group no-regression, thresholds, goals, held-out rule, inconclusive share) with worked examples.
-- [docs/concepts/frozen-evaluation.md](docs/concepts/frozen-evaluation.md): benchmark and scorer hashes, the frozen declaration, quarantine, the split_by leak check, synthetic cases.
+- [docs/concepts/frozen-evaluation.md](docs/concepts/frozen-evaluation.md): benchmark and scorer hashes, the frozen declaration, quarantine, the split_by leak check, synthetic cases, arms the operator wrote, the grader-content tripwire.
 - [docs/concepts/failure-routing.md](docs/concepts/failure-routing.md): harness, context, case_defect and train routes, the signals in order, queues, rollouts, slices, levers.
+- [docs/concepts/trajectories.md](docs/concepts/trajectories.md): improvement trajectories: the ten dimensions (target, axis, mode, route, steering, topology, level, signal source, scorer class, proposer), the combinations refused at declare, accepted but degenerate, and valid, each with its status and evidence; task-level and harness-level.
 - [docs/concepts/paths.md](docs/concepts/paths.md): every path a climb takes and what each leaves in the run directory.
 - [docs/concepts/spend.md](docs/concepts/spend.md): reserve, settle and release; rates; phases; what a crashed cell is charged; the cap across resumes; prices.
 
 ## Guides
 
 - [docs/guides/first-climb.md](docs/guides/first-climb.md): run, read, pause and resume a climb on the fake target, offline.
-- [docs/guides/target-adapter.md](docs/guides/target-adapter.md): the TargetAdapter port, preflight, a complete example adapter, entry-point packaging.
+- [docs/guides/quickstart-hermes.md](docs/guides/quickstart-hermes.md): for a coding agent at a shell: rehearse the loop offline, fetch hermes (and export the three paths it prints), doctor, declare, run, status --wait, answer, report, release; a climb on hermes's own source and how its patch applies; every exit code.
+- [docs/guides/choose-a-benchmark.md](docs/guides/choose-a-benchmark.md): which bundled benchmark fits a climb: licence, cost per case, scorer, needs.
+- [docs/guides/providers-and-models.md](docs/guides/providers-and-models.md): the provider a target's agent runs on, the price table, keys, doctor --provider, the declaration owning the model.
+- [docs/guides/interactive.md](docs/guides/interactive.md): drive a climb with an agent; a scripted or model owner for unattended runs.
+- [docs/guides/auto.md](docs/guides/auto.md): a driver pursues a goal over climbs from declared templates; widen steps; person-only holds; replay.
+- [docs/guides/arms-race.md](docs/guides/arms-race.md): running an arms race of red and blue climbs on fakes.
+- [docs/guides/target-adapter.md](docs/guides/target-adapter.md): the TargetAdapter port, preflight, declaring components, a complete example adapter, entry-point packaging.
 - [docs/guides/benchmark-adapter.md](docs/guides/benchmark-adapter.md): the BenchmarkAdapter port, a complete example, containers, the episodes benchmark and its field roles.
-- [docs/guides/case-set-from-records.md](docs/guides/case-set-from-records.md): records to episodes, import-traces, a grouped held-out split, thresholds, a climb.
-- [docs/guides/proposer.md](docs/guides/proposer.md): the Proposer port, a custom proposer, claude_code options and prompt blanks, replay and fake.
-- [docs/guides/failure-routing.md](docs/guides/failure-routing.md): declaring routing, reading queues and slices, fact-keyed levers, the route command, classifiers.
+- [docs/guides/case-set-from-records.md](docs/guides/case-set-from-records.md): records to episodes, import-traces, a grouped held-out split, thresholds, a climb; a repository's issues as cases (import-issues).
+- [docs/guides/proposer.md](docs/guides/proposer.md): the Proposer port, a custom proposer, claude_code options and prompt blanks, replay and fake; when the operator proposes (proposer: operator, origin operator, held to held-out).
+- [docs/guides/proposer.md#write-a-proposer-brief](docs/guides/proposer.md#write-a-proposer-brief): writing a brief for the claude_code proposer, with the output contract it must keep.
+- [docs/guides/failure-routing.md](docs/guides/failure-routing.md): declaring routing, reading queues and slices, slot aims (slices, procedure_domain), fact-keyed levers, the `triage` command, classifiers.
 - [docs/guides/carry-over.md](docs/guides/carry-over.md): running a kept winner on other models, the estimate, the verdicts.
 - [docs/guides/late-outcomes-and-traces.md](docs/guides/late-outcomes-and-traces.md): the outcome command and outcomes.jsonl; import-traces and its manifest; capture of a climb's failures.
-- [docs/guides/replay.md](docs/guides/replay.md): replay under the recorded and current rules, --verifier, --declare, route, priors, proving a rule change.
+- [docs/guides/replay.md](docs/guides/replay.md): replay under the recorded and current rules, --verifier, --declare, `triage`, priors (and `priors: true`, which puts them in the proposer's working copy), proving a rule change.
 - [docs/guides/running-live.md](docs/guides/running-live.md): pricing a cell, caps, cheap first readings, keys, confinement, the hermes target's processes, clean-up.
-- [docs/guides/bundled-adapters.md](docs/guides/bundled-adapters.md): fake, hermes, episodes, lab, terminal_bench, claude_code, replay: needs and options.
 
 ## Reference
 
 - [docs/reference/config.md](docs/reference/config.md): every key of a climb declaration with type, default and meaning.
 - [docs/reference/cli.md](docs/reference/cli.md): every command and flag of auto-hillclimb, exit codes.
+- [docs/reference/json-output.md](docs/reference/json-output.md): the JSON document each read-only command prints with --json.
 - [docs/reference/run-directory.md](docs/reference/run-directory.md): every file and field a climb writes.
 - [docs/reference/ports.md](docs/reference/ports.md): the ports, factories, run_workflow, the errors and their effects.
-- [docs/reference/entry-points.md](docs/reference/entry-points.md): the four entry-point groups and the registered names.
+- [docs/reference/entry-points.md](docs/reference/entry-points.md): the seven entry-point groups and the registered names.
+- [docs/reference/adapters.md](docs/reference/adapters.md): every bundled target, benchmark, proposer, classifier, owner, driver and simulated user: needs and options, the `provider` a process target's agent runs on, each target's components by axis.
 - [docs/reference/vocabularies.md](docs/reference/vocabularies.md): every closed vocabulary and every event.
+- [docs/reference/deprecated-names.md](docs/reference/deprecated-names.md): every renamed name, its old spelling and whether the old one still reads.
 
-## Notes (dated records)
+## Optional
+
+Dated records of live runs and self-improvement sessions; they describe the loop as it was on their date.
+
 
 - [docs/notes/first-build-findings.md](docs/notes/first-build-findings.md): what the first live build measured.
 - [docs/notes/m4-proposer-isolation.md](docs/notes/m4-proposer-isolation.md): what holds the Claude Code proposer in its working copy.
@@ -56,4 +86,16 @@ Start with AGENTS.md (commands, layering, invariants) and docs/concepts/vocabula
 - [docs/notes/self-improve-2.md](docs/notes/self-improve-2.md): self-improvement session 2.
 - [docs/notes/self-improve-3.md](docs/notes/self-improve-3.md): self-improvement session 3.
 - [docs/notes/self-improve-4.md](docs/notes/self-improve-4.md): self-improvement session 4.
+- [docs/notes/self-improve-5.md](docs/notes/self-improve-5.md): self-improvement session 5 (consolidation findings).
 - [docs/notes/persistent-agents-topologies.md](docs/notes/persistent-agents-topologies.md): improvement topologies between climbs (findings).
+- [docs/notes/benchmarks-shortlist.md](docs/notes/benchmarks-shortlist.md): a shortlist of agent benchmarks: licences, cost, scorers, needs.
+- [docs/notes/pi-adapter.md](docs/notes/pi-adapter.md): the pi target adapter: entry path, surface, confinement, modes (a resumed session per follow-up, its own loop), fake-key probe.
+- [docs/notes/rlm.md](docs/notes/rlm.md): the rlm target: the recursive language model's shape and sources, the REPL's confinement, what is proved.
+- [docs/notes/openclaw-adapter.md](docs/notes/openclaw-adapter.md): the openclaw target adapter: entry path, surface, confinement, modes (one more turn per follow-up, its own loop), the subagent axis kept closed, what a live run must confirm.
+- [docs/notes/preflight-1.md](docs/notes/preflight-1.md): pre-flight 1, live climbs on hermes, pi and openclaw from their issues; the loop bugs they found; the draft PR on hermes.
+- [examples/finish_the_work/README.md](examples/finish_the_work/README.md): the finish-the-work case sets (v1, v2 with answers read by `section`) and their climbs on hermes, pi, openclaw and the harnesses' own source or template.
+- [examples/finish_the_work/upstream-pr.md](examples/finish_the_work/upstream-pr.md): from the hermes source climb to a hermes pull request: the pinned commit, the three paths, applying the patch with `git apply -p2`, hermes's own checks.
+- [docs/notes/harness2-comparison.md](docs/notes/harness2-comparison.md): Harness² set beside this loop; formalism, port candidates.
+- [docs/notes/interaction-patterns.md](docs/notes/interaction-patterns.md): interaction patterns and graph topology as improvement sub-axes.
+- [docs/architecture.html](docs/architecture.html): architecture as built, one HTML page (the loop, layers, evaluation, spend, ledger, components and axes, search, steering, CLI, decisions log).
+- [docs/notes/architecture-draft-2.html](docs/notes/architecture-draft-2.html): the design record written before the code (draft 2, history).

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from statistics import mean
 
+import yaml
+
 from auto_hillclimb.core.aggregate import aggregate_reward, single_run
 from auto_hillclimb.core.carry import overall_verdict
+from auto_hillclimb.core.routes import on_route, route_scores
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     CaseResult,
@@ -17,14 +21,23 @@ from auto_hillclimb.core.types import (
     LedgerRow,
 )
 from auto_hillclimb.services.ledger import FileLedger
+from auto_hillclimb.services.lineage import (
+    READ_THE_EVALUATION,
+    harness_versions,
+    operator_arms,
+    versioned,
+)
 
 __all__ = [
+    "calls_table",
     "compare_runs",
     "group_table",
     "paired_difference",
     "render_report",
+    "report_document",
     "report_run",
     "run_table",
+    "widened_to",
 ]
 
 
@@ -66,12 +79,20 @@ def _fact(value: object) -> str:
 
 def run_table(results: Sequence[CaseResult]) -> list[str]:
     """One line per run, with what the target observed about it (`CaseResult.facts`) as
-    columns of their own. Empty when no run reported a fact."""
+    columns of their own, sorted by arm, split, case and trial. Empty when no run reported a
+    fact."""
     names: list[str] = []
     for result in results:
         names += [name for name in result.facts if name not in names]
     if not names:
         return []
+    # Cells land in the order they finish; the table reads in a fixed one: arm (as first
+    # recorded), then split, case and trial.
+    arms = list(dict.fromkeys(r.arm_id for r in results))
+    splits = ("spike", "full", "held_out")
+    results = sorted(
+        results, key=lambda r: (arms.index(r.arm_id), splits.index(r.split), r.case_id, r.trial)
+    )
     table = [
         [
             r.arm_id,
@@ -119,6 +140,77 @@ def group_table(
     ]
 
 
+def route_table(climb: Climb, arm_ids: Sequence[str], results: Sequence[CaseResult]) -> list[str]:
+    """Each arm's score on each route, every route over its own cells. Never averaged across
+    routes: the ``reward`` column above is the climb's own route alone."""
+    routes = sorted({r.route for r in results})
+    if len(routes) < 2:
+        return []
+    arms = list(dict.fromkeys(a for a in arm_ids if any(r.arm_id == a for r in results)))
+    scores = {a: route_scores([r for r in results if r.arm_id == a], climb.aggregate) for a in arms}
+    rows = [
+        [
+            route + (" (own)" if route == climb.route else " (floor)"),
+            *(_number(scores[a].get(route), ".3f") for a in arms),
+        ]
+        for route in routes
+    ]
+    return [
+        "",
+        f"by route (development cells; never averaged: 'reward' is the {climb.route} route "
+        "alone, and an arm below the incumbent on a floor is not eligible):",
+        *_table(("route", *arms), rows),
+    ]
+
+
+#: The fact a target reports a run's model calls under (`adapters.common.trace`).
+CALLS_FACT = "model_calls"
+
+
+def _mean_calls(results: Sequence[CaseResult], arm_id: str) -> float | None:
+    calls: list[float] = []
+    for r in results:
+        value = r.facts.get(CALLS_FACT)
+        if r.arm_id != arm_id or r.status != "scored" or isinstance(value, bool):
+            continue
+        if isinstance(value, int | float):
+            calls.append(float(value))
+    return mean(calls) if calls else None
+
+
+def calls_table(
+    adds_calls: Sequence[str], rows: Sequence[LedgerRow], results: Sequence[CaseResult]
+) -> list[str]:
+    """Each selected arm's lead over the base per model call it added: shown when the climb
+    opens a component whose cost class says it can add calls. Read on the ``model_calls``
+    fact of the scored development cells; empty when there is nothing to show."""
+    selected = [r.arm_id for r in rows if r.selected and r.stage not in ("finalise", "carry_over")]
+    base = _mean_calls(results, BASE_ARM_ID)
+    if not adds_calls or not selected:
+        return []
+    table: list[list[str]] = []
+    for arm_id in dict.fromkeys(selected):
+        paired = paired_difference(results, arm_id, BASE_ARM_ID)
+        calls = _mean_calls(results, arm_id)
+        added = None if calls is None or base is None else calls - base
+        per = "-" if paired is None or added is None or added <= 0 else f"{paired[0] / added:+.4f}"
+        table.append(
+            [
+                arm_id,
+                "-" if paired is None else f"{paired[0]:+.4f}",
+                _number(calls, ".2f"),
+                "-" if added is None else f"{added:+.2f}",
+                per,
+            ]
+        )
+    return [
+        "",
+        f"calls per cell ({', '.join(adds_calls)} can add model calls; base "
+        f"{_number(base, '.2f')}):",
+        *_table(("arm", "vs base", "calls", "added", "lead per added call"), table),
+    ]
+
+
 def render_report(
     climb: Climb,
     state: ClimbState,
@@ -126,9 +218,13 @@ def render_report(
     results: Sequence[CaseResult],
     outcomes: Sequence[LateOutcome] = (),
     lost_usd: float = 0.0,
+    adds_calls: Sequence[str] = (),
+    widened: Sequence[str] = (),
 ) -> str:
     """``lost_usd``: what calls in flight when a process died were charged
-    (``reservations.jsonl``)."""
+    (``reservations.jsonl``). ``adds_calls``: the opened components whose cost class says
+    they can add model calls (the ``components`` event). ``widened``: the climbs widened
+    from this one, as `widened_to` lists them."""
     agent = sum(r.agent_cost_usd for r in results)
     judge = sum(r.judge_cost_usd for r in results)
     proposer = sum(p.cost_usd for p in state.proposals)
@@ -137,6 +233,9 @@ def render_report(
         f", lost in flight ${lost_usd:.4f}" if lost_usd else ""
     )
     terminal = state.terminal
+    by_operator = operator_arms(rows)
+    versions = harness_versions(state)
+    winner = terminal.winner_id if terminal else None
     lines = [
         f"climb      {climb.id}",
         f"target     {climb.target}   benchmark {climb.benchmark}   route {climb.route}"
@@ -147,13 +246,31 @@ def render_report(
             if terminal is None
             else f"{terminal.kind}: {terminal.reason}"
         ),
-        f"winner     {(terminal.winner_id if terminal else None) or 'none'}",
+        f"winner     {versioned(winner, versions) if winner else 'none'}",
         *(
-            [f"leader     {terminal.leader_id}   (kept by a round, not confirmed: not a winner)"]
+            [
+                f"leader     {versioned(terminal.leader_id, versions)}   (promoted by an epoch, "
+                "not confirmed: not a winner)"
+            ]
             if terminal is not None and terminal.leader_id
             else []
         ),
-        f"noise      {_number(state.noise_floor)}   (case-by-case, base vs base-repeat)"
+        *(
+            ["versions   " + ", ".join(versioned(arm, versions) for arm in versions)]
+            if len(versions) > 1
+            else []
+        ),
+        *(
+            [
+                f"widened    from {climb.widened_from.climb} {climb.widened_from.arm_id} on "
+                f"{len(climb.widened_from.case_ids)} case(s), to "
+                + (f"{len(climb.case_ids)} case(s)" if climb.case_ids else "every case")
+            ]
+            if climb.widened_from is not None
+            else []
+        ),
+        *([f"widened    to {', '.join(widened)}"] if widened else []),
+        f"noise      {_number(state.noise_reading)}   (case-by-case, base vs base-repeat)"
         if climb.noise_reading == "repeat"
         else "noise      not measured   (the base arm was scored once; no arm can be selected)",
         *(
@@ -166,18 +283,27 @@ def render_report(
         ),
         *(
             [
-                f"goal       {climb.goal}; thresholds "
+                f"win rule   {climb.win_rule}; thresholds "
                 + ", ".join(
                     f"{t.metric} {t.op} {t.value:g}{' (hard)' if t.hard else ''}"
                     for t in climb.thresholds
                 )
             ]
-            if climb.thresholds or climb.goal != "beat_base"
+            if climb.thresholds or climb.win_rule != "beat_incumbent"
             else []
         ),
         f"spend      ${agent + judge + proposer + classifier + lost_usd:.4f} of "
         f"${climb.budget.cap_usd:.2f}"
         f"   (agent ${agent:.4f}, judge ${judge:.4f}, proposer ${proposer:.4f}{extra})",
+        *(
+            [
+                f"origin     operator: {', '.join(by_operator)}; {READ_THE_EVALUATION}, so a "
+                "winner from them is released only after a held-out confirmation; the "
+                "operator's own work is outside the meter and nothing was charged for it"
+            ]
+            if by_operator
+            else []
+        ),
         *(
             [
                 f"cases      set {climb.case_set_hash(climb.benchmark_hash)[:12]}, "
@@ -192,18 +318,19 @@ def render_report(
     held_out = {r.arm_id for r in rows if r.stage == "finalise"}
     # A carry-over cell is the base or the winner on another model: not part of the race.
     development = [r for r in results if r.split != "held_out" and "@" not in r.arm_id]
+    own = list(on_route(development, climb.route))
     table: list[list[str]] = []
     # The column is there only when a target checked an arm of its own accord.
     checked = any(row.checks for row in rows)
     for row in rows:
         if row.stage in ("finalise", "carry_over"):
             continue
-        paired = paired_difference(development, row.arm_id, BASE_ARM_ID)
+        paired = paired_difference(own, row.arm_id, BASE_ARM_ID)
         table.append(
             [
                 row.arm_id,
                 row.parent_id or "-",
-                str(row.round),
+                str(row.epoch),
                 row.stage,
                 row.status + ("*" if row.selected else ""),
                 str(row.cells),
@@ -212,14 +339,14 @@ def render_report(
                 f"{row.criteria_passed}/{row.criteria_total}",
                 f"{row.cost_usd:.4f}",
                 *([row.checks or "-"] if checked else []),
-                row.reason or row.changes,
+                ("[operator] " if row.origin == "operator" else "") + (row.reason or row.changes),
             ]
         )
     lines += _table(
         (
             "arm",
             "parent",
-            "round",
+            "epoch",
             "stage",
             "status",
             "cells",
@@ -232,10 +359,10 @@ def render_report(
         ),
         table,
     )
-    lines += ["", "* selected as the round's winner. 'vs base' is the paired difference in"]
-    lines += ["  reward over the cells both arms scored."]
+    lines += ["", "* promoted: the epoch's winner, the next harness. 'vs base' is the paired"]
+    lines += ["  difference in reward over the cells both arms scored."]
     for selection in state.selections:
-        lines += ["", f"round {selection.round}: {selection.reason}"]
+        lines += ["", f"epoch {selection.epoch}: {selection.reason}"]
         lines += _table(
             ("arm", "lead", "reward 95%", "pass rate 95%", "McNemar p", "note"),
             [
@@ -250,8 +377,10 @@ def render_report(
                 for s in selection.standings
             ],
         )
+    lines += calls_table(adds_calls, rows, own)
     if state.groups:
         lines += group_table(climb, state.groups, [r.arm_id for r in rows], development)
+    lines += route_table(climb, [r.arm_id for r in rows], development)
     if held_out:
         lines += ["", "held-out set (scored once, at finalise):"]
         lines += _table(
@@ -299,7 +428,7 @@ def render_report(
                     else _number(by_key[o.key].reward if o.key in by_key else None),
                     f"{o.reward:.4f}"
                     + (" reverted" if o.reverted else "")
-                    + (" clears" if o.clears else ""),
+                    + (" cleared" if o.cleared else ""),
                     o.source,
                     o.at,
                     o.note,
@@ -322,7 +451,78 @@ def report_run(run_dir: Path) -> str:
         ledger.case_results(),
         ledger.outcomes(),
         sum(e.amount for e in ledger.reservations() if e.event == "lost"),
+        _adds_calls(ledger),
+        widened_to(run_dir),
     )
+
+
+def widened_to(run_dir: Path) -> list[str]:
+    """The climbs widened from the one in ``run_dir``: each run directory beside it whose
+    declaration names it (``widened_from``), then each child ``widen`` wrote under it that
+    has not been run there, marked ``(declared)``."""
+    climb_id = FileLedger(run_dir).load_climb().id
+    found: list[str] = []
+    for sibling in sorted(p for p in run_dir.parent.iterdir() if p != run_dir):
+        try:
+            body = json.loads((sibling / "climb.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        source = body.get("widened_from") if isinstance(body, dict) else None
+        if isinstance(source, dict) and source.get("climb") == climb_id:
+            found.append(str(body["id"]))
+    declared = []
+    for path in sorted((run_dir / "widen").glob("*/climb.yaml")):
+        child = str((yaml.safe_load(path.read_text("utf-8")) or {}).get("id", path.parent.name))
+        if child not in found:
+            declared.append(f"{child} (declared)")
+    return found + declared
+
+
+def _adds_calls(ledger: FileLedger) -> tuple[str, ...]:
+    """The opened components that can add model calls, from the last ``components`` event."""
+    opened: list[str] = []
+    for event in ledger.events():
+        listed = event.get("opened")
+        if event.get("event") == "components" and isinstance(listed, list):
+            opened = [
+                str(c["name"])
+                for c in listed
+                if isinstance(c, dict) and c.get("cost_class") == "adds_calls"
+            ]
+    return tuple(opened)
+
+
+def report_document(run_dir: Path) -> dict[str, object]:
+    """What the scoreboard is made from, as one JSON-ready mapping (``report --json``): the
+    declaration, the state, one ledger row per attempt, the late outcomes and the spend by
+    role against the cap. Each cell is left out; ``cases.jsonl`` holds them."""
+    ledger = FileLedger(run_dir)
+    if not ledger.exists():
+        raise FileNotFoundError(f"{run_dir} is not a run directory: it has no climb.json")
+    climb, state, results = ledger.load_climb(), ledger.load_state(), ledger.case_results()
+    spend = {
+        "agent_usd": sum(r.agent_cost_usd for r in results),
+        "judge_usd": sum(r.judge_cost_usd for r in results),
+        "proposer_usd": sum(p.cost_usd for p in state.proposals),
+        "classifier_usd": sum(c.cost_usd for c in state.classifications),
+        "lost_usd": sum(e.amount for e in ledger.reservations() if e.event == "lost"),
+    }
+    return {
+        "run_dir": str(run_dir),
+        "climb": climb.model_dump(mode="json"),
+        "state": state.model_dump(mode="json"),
+        "attempts": [row.model_dump(mode="json") for row in ledger.rows()],
+        "outcomes": [o.model_dump(mode="json") for o in ledger.outcomes()],
+        "operator_arms": operator_arms(ledger.rows()),
+        "versions": [
+            {"version": version, "arm_id": arm} for arm, version in harness_versions(state).items()
+        ],
+        "spend": {
+            **{k: round(float(v), 6) for k, v in spend.items()},
+            "total_usd": round(float(sum(spend.values())), 6),
+            "cap_usd": climb.budget.cap_usd,
+        },
+    }
 
 
 def compare_runs(run_dirs: Sequence[Path]) -> str:
@@ -357,7 +557,7 @@ def compare_runs(run_dirs: Sequence[Path]) -> str:
                     row.reason or row.changes,
                 ]
             )
-        noise = "not measured" if state.noise_floor is None else f"{state.noise_floor:.4f}"
+        noise = "not measured" if state.noise_reading is None else f"{state.noise_reading:.4f}"
         proposer = sum(p.cost_usd for p in state.proposals)
         spent = sum(r.cost_usd for r in results) + proposer
         notes.append(

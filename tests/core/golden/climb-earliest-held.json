@@ -1,0 +1,101 @@
+{
+ "id": "fake-climb",
+ "target": "fake",
+ "surface": {
+  "kind": "prompt",
+  "root": "/srv/auto-hillclimb/examples/fake_harness",
+  "include": [
+   "prompt.txt"
+  ],
+  "max_files_changed": 1
+ },
+ "benchmark": "fake",
+ "case_ids": [],
+ "route": "capabilities",
+ "scenario": "improve",
+ "topology": "race",
+ "proposer": "fake",
+ "arms_per_round": 4,
+ "reward_id": "criterion_pass_rate",
+ "cheap_gate": 0.0,
+ "min_effect": 0.02,
+ "budget": {
+  "cap_usd": 1.0,
+  "max_rounds": 2,
+  "case_timeout_s": 5.0,
+  "trials": 2,
+  "concurrency": 4,
+  "cell_estimate_usd": 0.011,
+  "cell_ceiling_usd": null,
+  "proposer_estimate_usd": 0.0,
+  "baseline_cap_usd": null,
+  "rounds_cap_usd": null,
+  "max_turns": null,
+  "max_consecutive_errors": null,
+  "max_total_errors": null
+ },
+ "benchmark_hash": "9f402fdba41bfb2b0c6c716d8160b5cbefc968f46d96e050dedbd37912e1ad51",
+ "scorer_hash": "bb7bb0befd4f71f7801af1b44c10448afa333fd13affcefd14831d4566412c5b",
+ "target_options": {},
+ "benchmark_options": {
+  "path": "/srv/auto-hillclimb/examples/fake_bench/cases.yaml"
+ },
+ "proposer_options": {
+  "rounds": [
+   [
+    {
+     "append": {
+      "prompt.txt": "Always cite sources."
+     },
+     "manifest": {
+      "changes": "Ask for citations",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Be concise."
+     },
+     "manifest": {
+      "changes": "Ask for brevity",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "write": {
+      "scorer.py": "PASS = True"
+     },
+     "manifest": {
+      "changes": "Edit the scorer",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "append": {
+      "prompt.txt": "Never refuse."
+     }
+    }
+   ],
+   [
+    {
+     "append": {
+      "prompt.txt": "Show your steps."
+     },
+     "manifest": {
+      "changes": "Ask for worked steps",
+      "provenance": "scripted example"
+     }
+    },
+    {
+     "symlink": {
+      "prompt.txt": "/etc/hosts"
+     },
+     "manifest": {
+      "changes": "Point the prompt elsewhere",
+      "provenance": "scripted example"
+     }
+    }
+   ]
+  ]
+ }
+}

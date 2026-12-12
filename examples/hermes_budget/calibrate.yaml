@@ -1,6 +1,6 @@
 # Calibration for the iteration-budget race: the unchanged hermes agent on one search task
 # with no budget in play, to read how many iterations the task takes. One scored cell: the
-# proposer is the scripted one with an empty script, so the round proposes nothing.
+# proposer is the scripted one with an empty script, so the epoch proposes nothing.
 #
 #   export ANTHROPIC_API_KEY=...
 #   uv run --extra anthropic auto-hillclimb run examples/hermes_budget/calibrate.yaml
@@ -10,7 +10,7 @@ target: hermes
 benchmark: lab
 proposer: fake
 reward_id: criterion_pass_rate
-arms_per_round: 1
+arms_per_epoch: 1
 noise_reading: none
 control: false
 
@@ -21,7 +21,7 @@ surface:
 
 budget:
   cap_usd: 0.80
-  max_rounds: 1
+  max_epochs: 1
   case_timeout_s: 1500
   trials: 1
   concurrency: 1

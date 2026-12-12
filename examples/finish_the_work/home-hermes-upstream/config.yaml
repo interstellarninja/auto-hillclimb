@@ -1,0 +1,24 @@
+# The hermes home of the upstream climb (hermes-upstream.yaml). Nothing here is on the surface:
+# the arms change hermes's own source. SOUL.md beside this file is hermes's stock persona
+# (DEFAULT_SOUL_MD, the text a fresh install seeds), so the base arm is the agent a hermes user
+# gets. The settings match the other finish-the-work homes. Every section but `platform_toolsets`
+# and `agent` is fixed by the target.
+platform_toolsets:
+  cli: [file]
+agent:
+  max_turns: 40
+  reasoning_effort: low
+model:
+  default: claude-sonnet-5-5
+  provider: anthropic
+auth:
+  adopt_external_logins: false
+auxiliary:
+  title_generation:
+    enabled: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+updates:
+  check: false

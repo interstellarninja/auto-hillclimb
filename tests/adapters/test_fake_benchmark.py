@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from auto_hillclimb.adapters.benchmarks.fake import FakeBenchmark
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
@@ -12,6 +14,7 @@ from auto_hillclimb.core.types import (
     RunOutcome,
     UsageRow,
 )
+from tests.contracts.benchmark import BenchmarkContract, BenchmarkKit
 from tests.support import make_world
 
 LIMITS = Limits(timeout_s=5.0)
@@ -22,14 +25,14 @@ def benchmark(tmp_path: Path) -> FakeBenchmark:
 
 
 class TestFakeBenchmarkCases:
-    def test_given_the_cases_file_when_each_split_is_listed_then_full_includes_cheap(
+    def test_given_the_cases_file_when_each_split_is_listed_then_full_includes_spike(
         self, tmp_path: Path
     ) -> None:
         bench = benchmark(tmp_path)
         assert {
-            split: [c.id for c in bench.cases(split)] for split in ("cheap", "full", "held_out")
+            split: [c.id for c in bench.cases(split)] for split in ("spike", "full", "held_out")
         } == {
-            "cheap": ["c1"],
+            "spike": ["c1"],
             "full": ["c1", "c2", "c3"],
             "held_out": ["h1"],
         }
@@ -47,7 +50,7 @@ class TestFakeBenchmarkCases:
         self, tmp_path: Path
     ) -> None:
         bench = benchmark(tmp_path)
-        (case,) = bench.cases("cheap")
+        (case,) = bench.cases("spike")
         workdir = tmp_path / "work" / "0"
         assert bench.stage(case, workdir) == CaseInput(
             case_id="c1", prompt="Summarise the terms.", workdir=str(workdir)
@@ -60,7 +63,7 @@ class TestFakeBenchmarkScore:
         self, tmp_path: Path
     ) -> None:
         bench = benchmark(tmp_path)
-        (case,) = bench.cases("cheap")
+        (case,) = bench.cases("spike")
         outcome = RunOutcome(output="Answer the question that is asked.\nBE CONCISE.")
         assert await bench.score(case, outcome, LIMITS) == CaseScore(
             criteria=(
@@ -78,7 +81,7 @@ class TestFakeBenchmarkScore:
         self, tmp_path: Path
     ) -> None:
         bench = benchmark(tmp_path)
-        (case,) = bench.cases("cheap")
+        (case,) = bench.cases("spike")
         score = await bench.score(case, RunOutcome(output="Cite sources."), LIMITS)
         assert score.gates == {"answers": False}
 
@@ -136,3 +139,16 @@ class TestFakeBenchmarkScorerHash:
             handle.write("# a note\n")
         assert bench.content_hash() != before[0]
         assert bench.scorer_hash() == before[1]
+
+
+class TestFakeBenchmarkContract(BenchmarkContract):
+    @pytest.fixture
+    def kit(self, tmp_path: Path) -> BenchmarkKit:
+        cases = make_world(tmp_path)[1]
+        return BenchmarkKit(
+            make=lambda: FakeBenchmark(cases),
+            workdirs=tmp_path / "cells",
+            good=lambda case, staged: RunOutcome(
+                output="Answer the question that is asked. Cite sources. Be concise."
+            ),
+        )

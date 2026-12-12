@@ -2,12 +2,16 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from auto_hillclimb.adapters.benchmarks.lab.reading import (
     TRUNCATION_MARKER,
     PackageReader,
+    copy_text,
     looks_unreadable,
+    xlsx_text,
 )
-from tests.lab_support import write_docx
+from tests.lab_support import write_docx, write_xlsx
 
 DELETED = (
     "<w:p><w:r><w:t>Kept</w:t></w:r>"
@@ -77,3 +81,53 @@ class TestPackageReader:
         ]
         assert all(looks_unreadable(text) for text in texts)
         assert looks_unreadable("# Memo") is False
+
+
+class TestReadableCopyText:
+    def test_given_a_workbook_when_read_then_each_sheet_is_a_table_in_workbook_order(
+        self, tmp_path: Path
+    ) -> None:
+        path = write_xlsx(
+            tmp_path / "summary.xlsx",
+            [
+                ("Income", [["Line", "Q1"], ["Revenue", 61.2], ["EBITDA | adj", "9,900"]]),
+                ("Balance", [["Line", "Q1"], [], ["Debt", 40]]),
+            ],
+        )
+        assert xlsx_text(path) == (
+            "## Income\n"
+            "| Line | Q1 |\n|"
+            " --- | --- |\n"
+            "| Revenue | 61.2 |\n"
+            "| EBITDA \\| adj | 9,900 |\n\n"
+            "## Balance\n"
+            "| Line | Q1 |\n|"
+            " --- | --- |\n"
+            "| Debt | 40 |"
+        )
+
+    def test_given_a_word_or_excel_document_when_copied_then_its_text_is_the_readers(
+        self, tmp_path: Path
+    ) -> None:
+        doc = write_docx(tmp_path / "a.docx", ("# Agreement", "Limit 3.50x."))
+        sheet = write_xlsx(tmp_path / "b.xlsx", [("S", [["Ratio", 3.25]])])
+        assert copy_text(doc) == PackageReader().read_as_text(doc) == "# Agreement\n\nLimit 3.50x."
+        assert copy_text(sheet) == "## S\n| Ratio | 3.25 |\n| --- | --- |"
+
+    def test_given_another_type_or_a_broken_package_when_copied_then_it_raises(
+        self, tmp_path: Path
+    ) -> None:
+        mail = tmp_path / "note.eml"
+        mail.write_text("Subject: hi\n", "utf-8")
+        broken = tmp_path / "broken.xlsx"
+        broken.write_bytes(b"not a zip")
+        with pytest.raises(ValueError, match="no readable copy"):
+            copy_text(mail)
+        with pytest.raises(Exception, match="zip"):
+            copy_text(broken)
+
+    def test_given_an_excel_deliverable_when_graded_then_the_grader_still_has_no_reader(
+        self, tmp_path: Path
+    ) -> None:
+        sheet = write_xlsx(tmp_path / "model.xlsx", [("S", [["a"]])])
+        assert looks_unreadable(PackageReader().read_as_text(sheet))

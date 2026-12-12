@@ -1,6 +1,6 @@
 # Brief: three owner-specified arms for hermes's iteration budget
 
-You are changing the source of the hermes agent, an open-source AI agent written in Python. The owner of this climb has specified three arms. Your job is to implement them as changes to hermes's own code, in hermes's own style, so that the winning one could be offered upstream as a pull request. This is round $round. There are $n slots: $slots.
+You are changing the source of the hermes agent, an open-source AI agent written in Python. The owner of this climb has specified three arms. Your job is to implement them as changes to hermes's own code, in hermes's own style, so that the winning one could be offered upstream as a pull request. This is epoch $epoch. There are $n slots: $slots.
 
 Each arm is then run on document-analysis tasks under a tight iteration budget, beside the unchanged agent. The first measure is whether a deliverable file exists when the run ends; the second is `$reward_id`.
 
@@ -42,13 +42,13 @@ You have no shell and cannot run anything. After you finish, hermes's own tests 
 - `arms/<slot>/tree/hermes-src/...`: the hermes files you may change, at their paths in hermes's tree. The files you may change or add are: $include. At most $max_files_changed files per arm. The three slots start identical: read from `a1` only.
 - `reference/hermes-ref/...`: hermes files to read and not change: `AGENTS.md`, `CONTRIBUTING.md`, `run_agent.py` (the agent class and its forwarders, including `_execute_tool_calls` and `_handle_max_iterations`), `agent/turn_finalizer.py` (where the budget's end is handled), `agent/turn_tool_round.py` (how one tool round is run in the main loop: the assistant message built from a response, then the tools executed), `agent/tool_executor.py`, `agent/message_metadata.py` (`append_message`), `tools/file_tools.py` (the file tools), and two test files that show how these paths are tested (`tests/agent/test_turn_finalizer_iteration_limit_exit.py`, `tests/agent/test_run_agent.py`).
 - `ledger/`, `feedback/`, `traces/`: earlier attempts and runs of the unchanged agent, read only. You do not need them for this brief.
-- `attempts/`: in a later round, the diff of each earlier arm.
+- `attempts/`: in a later epoch, the diff of each earlier arm.
 
 These files are large. Search with Grep and read the parts you need with an offset and a limit; do not read a large file from top to bottom. Useful anchors: `handle_max_iterations`, `_SUMMARY_ATTEMPT_BUILDERS`, `_anthropic_summary_attempt`, `_chat_summary_attempt`, `_iteration_summary_api_messages` and `build_assistant_message` in `agent/chat_completion_helpers.py`; `ITERATION_BUDGET_WARNING_TEMPLATE` and `_maybe_inject_iteration_budget_warning` in `agent/turn_iteration_prep.py`; `budget_warning_ratio` in `agent/agent_init.py` and `hermes_cli/config_defaults.py`; `_handle_max_iterations` in `reference/hermes-ref/agent/turn_finalizer.py`; `_handle_max_iterations` in `reference/hermes-ref/tests/agent/test_run_agent.py`.
 
-## If this is round 2 or later
+## If this is epoch 2 or later
 
-Slot `a1` is always the half-way notice, `a2` the final call, `a3` both. Round 1's arms are `r1-a1`, `r1-a2`, `r1-a3`. Read `ledger/ledger.jsonl`: an arm with status `refused` was sent back, and its `reason` holds the end of the failing test run or the owner's reason. Its diff is `attempts/<arm id>.diff`. Redo only the slots whose arm was refused, fixing what the reason names; the slots start from the unchanged files, so the whole change must be made again. Leave every other slot untouched and write no manifest for it.
+Slot `a1` is always the half-way notice, `a2` the final call, `a3` both. Epoch 1's arms are `e1-a1`, `e1-a2`, `e1-a3`. Read `ledger/ledger.jsonl`: an arm with status `refused` was sent back, and its `reason` holds the end of the failing test run or the owner's reason. Its diff is `attempts/<arm id>.diff`. Redo only the slots whose arm was refused, fixing what the reason names; the slots start from the unchanged files, so the whole change must be made again. Leave every other slot untouched and write no manifest for it.
 
 ## Output contract
 

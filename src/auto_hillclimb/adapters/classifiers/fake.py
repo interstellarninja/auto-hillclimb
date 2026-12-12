@@ -41,7 +41,7 @@ def create(climb: Climb, meter: Meter) -> FakeClassifier:
     """``failure_routing: {classifier: fake, classifier_options: {routes: {case: route},
     cost_usd: 0.01}}``."""
     options = climb.failure_routing.classifier_options if climb.failure_routing else {}
-    refuse_unknown(options, ("routes", "cost_usd"), "classifier_options")
+    refuse_unknown(options, ("routes", "cost_usd"), "classifier_options", "fake")
     return FakeClassifier(
         _ROUTES.validate_python(options.get("routes", {})),
         cost_usd=number_option(options.get("cost_usd"), "classifier_options.cost_usd"),

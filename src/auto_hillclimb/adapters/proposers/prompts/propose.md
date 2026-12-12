@@ -1,8 +1,8 @@
-# Propose arms for one round of a hill climb
+# Propose arms for one epoch of a hill climb
 
 You are improving the harness of an AI agent: the instructions, tool descriptions and settings it runs under. The agent is given a professional task and its source documents, works with a small set of file tools, and writes a deliverable. A judge then marks the deliverable against a rubric, one criterion at a time. The measure is `$reward_id`: the share of criteria passed.
 
-This is round $round. Propose $n arms. An arm is one small change to the harness. Each arm will be run on the tasks and scored beside an unchanged control, and it wins only if it beats the unchanged harness by more than the run-to-run noise.
+This is epoch $epoch. Propose $n arms. An arm is one small change to the harness. Each arm will be run on the tasks and scored beside an unchanged control, and it wins only if it beats the unchanged harness by more than the run-to-run noise.
 
 ## Goal
 
@@ -31,7 +31,7 @@ The evidence in this folder comes from very few tasks, possibly one. A change is
 - Prefer changes to how the tools are described and used: what a tool's description tells the agent about paging through a long file, when to search and when to read, how much to ask for in one call, and how and when to write the deliverable. The improvement wanted here is close to tool calling. Change the general instructions or a setting only when the evidence points there.
 - Edit only the surface files under `arms/<slot>/tree/`. Do not add, rename or delete a file there. Keep each file valid in its own format, with the same keys. An arm that touches anything else is refused.
 - A change that makes a run cost much more is likely to hit the run's cost ceiling and score worse. Keep the cost of a run about where it is.
-- The noise reading of this climb is $noise_floor (the difference in score between two runs of the unchanged harness). A change whose likely effect is smaller than that cannot be seen.
+- The noise reading of this climb is $noise_reading (the difference in score between two runs of the unchanged harness). A change whose likely effect is smaller than that cannot be seen.
 
 ## Output contract
 

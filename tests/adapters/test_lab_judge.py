@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import replace
 
 import pytest
 
 from auto_hillclimb.adapters.benchmarks.lab.judge import (
+    PROMPTS,
     RUBRIC_CRITERION_PROMPT,
     VERDICT_SCHEMA,
     CostCeiling,
@@ -201,6 +203,20 @@ class TestJudgeIdentity:
         self, changed: JudgeConfig
     ) -> None:
         assert changed.identity() != CONFIG.identity()
+
+    def test_given_the_prompt_read_from_its_markdown_file_when_hashed_then_both_hashes_are_pinned(
+        self,
+    ) -> None:
+        """The prompt moved from a Python string to ``prompts/rubric_criterion.md``: the text
+        and every judge id (so every scorer hash and stored replay) are the ones from before."""
+        assert hashlib.sha256(RUBRIC_CRITERION_PROMPT.encode("utf-8")).hexdigest() == (
+            "755e627f9d2253cc72779d0c5094bf1478d1c9907bd9f8ffd671845aab9e7aaf"
+        )
+        assert JudgeConfig(judge_model="claude-sonnet-5-5").identity() == (
+            "93815c8ab6be655b0ca70f5d24907726be778776f9516a97b5c5d51152d72c48"
+        )
+        assert PROMPTS.text("rubric_criterion.md") == RUBRIC_CRITERION_PROMPT
+        assert not RUBRIC_CRITERION_PROMPT.endswith("\n")
 
     def test_given_the_schema_when_read_then_reasoning_comes_before_the_verdict(self) -> None:
         assert list(VERDICT_SCHEMA["properties"]) == ["reasoning", "verdict"]

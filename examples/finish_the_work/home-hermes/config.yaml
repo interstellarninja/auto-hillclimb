@@ -1,0 +1,26 @@
+# The hermes home's settings. An arm may change two things here:
+#   platform_toolsets.cli   the toolsets the agent has: `file` (read, write, patch, search)
+#                           must stay; `todo` (a task list the agent keeps) may be added
+#   agent                   max_turns: tool rounds in the one turn, 1 to 200
+#                           reasoning_effort: none, minimal, low, medium or high
+# Every other section is fixed. A variant that changes or removes one, or adds a section,
+# cannot be built.
+platform_toolsets:
+  cli: [file]
+agent:
+  max_turns: 40
+  reasoning_effort: low
+model:
+  default: claude-sonnet-5-5
+  provider: anthropic
+auth:
+  adopt_external_logins: false
+auxiliary:
+  title_generation:
+    enabled: false
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+updates:
+  check: false

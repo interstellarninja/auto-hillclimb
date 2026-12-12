@@ -13,9 +13,12 @@ target: hermes
 benchmark: fake
 proposer: replay
 reward_id: criterion_pass_rate
-arms_per_round: 1
+arms_per_epoch: 1
 noise_reading: none
 control: false
+
+# A source arm changes config.yaml (the `config` axis) and hermes source (the `code` axis).
+max_axes_per_arm: 2
 
 surface:
   kind: hermes_home_and_source
@@ -27,7 +30,7 @@ surface:
 
 budget:
   cap_usd: 0.25
-  max_rounds: 1
+  max_epochs: 1
   case_timeout_s: 300
   trials: 1
   concurrency: 1

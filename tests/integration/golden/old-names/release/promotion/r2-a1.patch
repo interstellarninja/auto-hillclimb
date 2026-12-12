@@ -1,0 +1,6 @@
+--- a/prompt.txt
++++ b/prompt.txt
+@@ -1 +1,3 @@
+ Answer the question that is asked.
++Always cite sources.
++Show your steps.

@@ -1,0 +1,15 @@
+{
+  "defaultProvider": "anthropic",
+  "defaultModel": "claude-haiku-5-5",
+  "defaultThinkingLevel": "low",
+  "defaultTools": ["read", "write", "edit", "ls"],
+  "cacheWarming": "off",
+  "compaction": {"enabled": false},
+  "enableAnalytics": false,
+  "defaultProjectTrust": "never",
+  "packages": [],
+  "extensions": [],
+  "skills": [],
+  "prompts": [],
+  "themes": []
+}

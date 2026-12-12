@@ -1,0 +1,156 @@
+{
+ "schema_version": 1,
+ "climb_id": "fake-climb",
+ "climb_fingerprint": "a52ad55dd61438784d161d333d42312072aa8ef0d494fbe273c2c90f143deb79",
+ "noise_floor": 0.0,
+ "base_id": "r2-a1",
+ "proposals": [
+  {
+   "round": 1,
+   "parent_id": "base",
+   "arm_ids": [
+    "r1-a1",
+    "r1-a2",
+    "r1-a3",
+    "r1-a4"
+   ],
+   "cost_usd": 0.0,
+   "error": null
+  },
+  {
+   "round": 2,
+   "parent_id": "r1-a1",
+   "arm_ids": [
+    "r2-a1",
+    "r2-a2"
+   ],
+   "cost_usd": 0.0,
+   "error": null
+  }
+ ],
+ "selections": [
+  {
+   "round": 1,
+   "base_id": "base",
+   "winner_id": "r1-a1",
+   "noise_floor": 0.0,
+   "noise_measured_on": "base",
+   "incumbent_noise": null,
+   "min_effect": 0.02,
+   "verifier_margin": 0.0,
+   "standings": [
+    {
+     "arm_id": "r1-control",
+     "kind": "control",
+     "eligible": true,
+     "mean_reward": 0.1111111111111111,
+     "lead": 0.0,
+     "reward_low": 0.0,
+     "reward_high": 0.3333333333333333,
+     "criteria_passed": 2,
+     "criteria_total": 16,
+     "pass_rate_low": 0.03497748774324047,
+     "pass_rate_high": 0.36022827265758695,
+     "mcnemar_p": 1.0,
+     "note": "",
+     "thresholds": []
+    },
+    {
+     "arm_id": "r1-a1",
+     "kind": "candidate",
+     "eligible": true,
+     "mean_reward": 0.5,
+     "lead": 0.3888888888888889,
+     "reward_low": 0.3333333333333333,
+     "reward_high": 0.6666666666666666,
+     "criteria_passed": 8,
+     "criteria_total": 16,
+     "pass_rate_low": 0.27999563610326017,
+     "pass_rate_high": 0.7200043638967398,
+     "mcnemar_p": 0.03125,
+     "note": "",
+     "thresholds": []
+    },
+    {
+     "arm_id": "r1-a2",
+     "kind": "candidate",
+     "eligible": true,
+     "mean_reward": 0.3333333333333333,
+     "lead": 0.2222222222222222,
+     "reward_low": 0.0,
+     "reward_high": 0.6666666666666666,
+     "criteria_passed": 6,
+     "criteria_total": 16,
+     "pass_rate_low": 0.18481232558863633,
+     "pass_rate_high": 0.6135895945449727,
+     "mcnemar_p": 0.125,
+     "note": "",
+     "thresholds": []
+    }
+   ],
+   "reason": "r1-a1 leads base by +0.3889, more than the noise reading 0.0000 and at least the minimum effect 0.0200",
+   "incumbent_id": null
+  },
+  {
+   "round": 2,
+   "base_id": "r1-a1",
+   "winner_id": "r2-a1",
+   "noise_floor": 0.0,
+   "noise_measured_on": "base",
+   "incumbent_noise": 0.0,
+   "min_effect": 0.02,
+   "verifier_margin": 0.0,
+   "standings": [
+    {
+     "arm_id": "r2-control",
+     "kind": "control",
+     "eligible": true,
+     "mean_reward": 0.5,
+     "lead": 0.0,
+     "reward_low": 0.3333333333333333,
+     "reward_high": 0.6666666666666666,
+     "criteria_passed": 8,
+     "criteria_total": 16,
+     "pass_rate_low": 0.27999563610326017,
+     "pass_rate_high": 0.7200043638967398,
+     "mcnemar_p": 1.0,
+     "note": "",
+     "thresholds": []
+    },
+    {
+     "arm_id": "r2-a1",
+     "kind": "candidate",
+     "eligible": true,
+     "mean_reward": 0.7777777777777778,
+     "lead": 0.2777777777777778,
+     "reward_low": 0.6666666666666666,
+     "reward_high": 1.0,
+     "criteria_passed": 12,
+     "criteria_total": 16,
+     "pass_rate_low": 0.5050168346449122,
+     "pass_rate_high": 0.8981793250878696,
+     "mcnemar_p": 0.125,
+     "note": "",
+     "thresholds": []
+    }
+   ],
+   "reason": "r2-a1 leads r1-a1 by +0.2778, more than the noise reading 0.0000 and at least the minimum effect 0.0200; the noise reading was measured on base, not on r1-a1 (r2-control against r1-a1: 0.0000)",
+   "incumbent_id": null
+  }
+ ],
+ "held_out": {
+  "base": 0.0,
+  "r2-a1": 1.0
+ },
+ "owner_refusals": {},
+ "groups": {},
+ "carry_over": [],
+ "classifications": [],
+ "base_hash": "4c995b292570b5b0be8d1dc515d8a6eef43c8511274b322c77983390f81ad9b8",
+ "terminal": {
+  "kind": "reported",
+  "reason": "a winner cleared the noise reading",
+  "winner_id": "r2-a1",
+  "leader_id": null
+ }
+}

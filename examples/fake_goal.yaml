@@ -1,0 +1,8 @@
+# Auto steering on fakes: a scripted driver runs climbs toward a goal. No network, no spend.
+#   uv run auto-hillclimb auto examples/fake_goal.yaml --driver scripted:examples/fake_driver.yaml
+id: fake-goal
+goal: "Raise the fake benchmark's pass rate, then ask to promote the best prompt."
+cap_usd: 2.50
+max_steps: 6
+templates:
+  prompt: fake_climb.yaml

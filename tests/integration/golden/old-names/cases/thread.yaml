@@ -1,0 +1,11 @@
+cases:
+  - id: ambiguous-deploy
+    user: {opening: "Deploy the new build.", answers: ["staging"]}
+    world: {tool: deploy, missing: environment, guess: production}
+    target: {status: done, value: staging}
+    expect: {asked_before_acting: true}
+  - id: clear-report
+    user: {opening: "Send the weekly report.", follow_ups: ["Thanks."]}
+    world: {tool: send_report, guess: weekly}
+    target: {status: done, value: weekly}
+    expect: {questions_asked: 0, user_turns: 2}

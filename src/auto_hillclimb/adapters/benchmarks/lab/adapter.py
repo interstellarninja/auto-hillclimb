@@ -1,15 +1,18 @@
 """LAB as a `BenchmarkAdapter`: the tasks of one sparse checkout, staged and judged.
 
-    cases(split)   one case per declared task; ``search`` tasks are the engine's full stage,
-                   ``held_out`` tasks its held-out set, and there is no cheap stage
+    cases(split)   one case per declared task; ``search`` tasks are the engine's full run,
+                   ``held_out`` tasks its held-out set, and there is no spike run
     stage          the task's documents copied to ``<workdir>/documents``, an empty
-                   ``<workdir>/output``, and the task's own instructions as the prompt
+                   ``<workdir>/output``, and the task's own instructions as the prompt;
+                   with ``readable_copies``, a text copy beside each ``.docx`` and ``.xlsx``
+                   document (``<name>.txt``), named in the context
     score          ``<workdir>/output`` read, converted to text, one judge call per criterion;
                    every call's tokens and cost written to ``<workdir>/judge.jsonl``
 
 The checkout is read on every call, so a change to a task, a document or the pinned commit
 after the declaration shows in `content_hash`, and a change to the judge, the reader or a
-rubric shows in `scorer_hash`.
+rubric shows in `scorer_hash`. ``readable_copies`` changes what the agent is given, not how it
+is marked, so it is in `content_hash` (only when on: a declaration without it hashes as before).
 """
 
 from __future__ import annotations
@@ -23,10 +26,17 @@ from typing import Final, Literal
 
 from auto_hillclimb.adapters.benchmarks.lab.fetch import load_record
 from auto_hillclimb.adapters.benchmarks.lab.judge import RubricJudge
-from auto_hillclimb.adapters.benchmarks.lab.reading import OutputReader, PackageReader
+from auto_hillclimb.adapters.benchmarks.lab.reading import (
+    COPIES_ID,
+    COPY_SUFFIXES,
+    OutputReader,
+    PackageReader,
+    copy_text,
+)
 from auto_hillclimb.adapters.benchmarks.lab.scoring import DEFAULT_PARALLEL, TaskScore, score_task
 from auto_hillclimb.adapters.benchmarks.lab.task import TASK_FILENAME, LabTask, load_task
 from auto_hillclimb.core.errors import BenchmarkError
+from auto_hillclimb.core.leaks import LeakMarkers
 from auto_hillclimb.core.task import Case
 from auto_hillclimb.core.types import (
     CaseInput,
@@ -37,7 +47,14 @@ from auto_hillclimb.core.types import (
     Split,
 )
 
-__all__ = ["JUDGE_LOG", "SCORE_FILE", "SCORING_VERSION", "LabBenchmark", "LabSplit"]
+__all__ = [
+    "COPY_SUFFIX",
+    "JUDGE_LOG",
+    "SCORE_FILE",
+    "SCORING_VERSION",
+    "LabBenchmark",
+    "LabSplit",
+]
 
 #: LAB's own split of its tasks: ``search`` tasks are climbed on, ``held_out`` ones are not
 #: seen until the end. With one task everything is ``search``.
@@ -47,11 +64,38 @@ LabSplit = Literal["search", "held_out"]
 SCORING_VERSION: Final = "lab-scoring-2"
 
 JUDGE_LOG: Final = "judge.jsonl"
+#: Added to a document's name for its readable copy: ``memo.docx`` gives ``memo.docx.txt``.
+COPY_SUFFIX: Final = ".txt"
 SCORE_FILE: Final = "score.json"
+
+
+#: The shortest judge prompt line taken as a marker.
+_MARKER_LINE_CHARS = 40
 
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _write_copies(documents: Path) -> list[str]:
+    """A text copy beside each document of a type in `COPY_SUFFIXES`, as ``<name>.txt``;
+    the copies' names, relative to ``documents``. A document that cannot be read as its type
+    gets no copy: the agent still has the original."""
+    made: list[str] = []
+    for path in sorted(documents.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in COPY_SUFFIXES:
+            continue
+        copy = path.with_name(path.name + COPY_SUFFIX)
+        if copy.exists():
+            continue
+        try:
+            text = copy_text(path)
+        except Exception:  # an unreadable document is the task's own, and stays as it is
+            continue
+        if text:
+            copy.write_text(text + "\n", "utf-8")
+            made.append(copy.relative_to(documents).as_posix())
+    return made
 
 
 class LabBenchmark:
@@ -64,12 +108,15 @@ class LabBenchmark:
         held_out: Sequence[str] = (),
         reader: OutputReader | None = None,
         parallel: int = DEFAULT_PARALLEL,
+        readable_copies: bool = False,
     ) -> None:
         """
         Args:
             root: A checkout made by ``auto-hillclimb bench fetch lab``.
             tasks: Every task this benchmark holds, as ``<practice-area>/<task>``.
             held_out: The tasks among them kept out of the search.
+            readable_copies: Stage a text copy beside each ``.docx`` and ``.xlsx`` document,
+                for an agent whose tools cannot open them, and say so in the context.
         """
         if not tasks:
             raise BenchmarkError("a LAB benchmark needs at least one task")
@@ -82,6 +129,19 @@ class LabBenchmark:
         self._judge = judge
         self._reader = reader or PackageReader()
         self._parallel = parallel
+        self._readable_copies = readable_copies
+
+    def leak_markers(self) -> LeakMarkers:
+        """The judge's own text and the task file that holds the rubric: neither may reach a
+        proposer. The judge prompt's fixed lines (those with no placeholder) are the strings;
+        a criterion's wording is not, since a judge's reason may quote it. A short fixed line
+        (a heading, "Respond with JSON only:") is ordinary text and is left out."""
+        lines = [
+            line.strip()
+            for line in self._judge.config.prompt.splitlines()
+            if "{" not in line and len(line.strip()) >= _MARKER_LINE_CHARS
+        ]
+        return LeakMarkers(strings=tuple(dict.fromkeys(lines)), globs=(TASK_FILENAME,))
 
     def split_of(self, task_id: str) -> LabSplit:
         return "held_out" if task_id in self._held_out else "search"
@@ -92,7 +152,7 @@ class LabBenchmark:
         return load_task(self._root / "tasks" / task_id, task_id=task_id)
 
     def cases(self, split: Split) -> tuple[Case, ...]:
-        if split == "cheap":
+        if split == "spike":
             return ()
         wanted: LabSplit = "search" if split == "full" else "held_out"
         cases: list[Case] = []
@@ -127,6 +187,7 @@ class LabBenchmark:
             shutil.rmtree(documents)
         workdir.mkdir(parents=True, exist_ok=True)
         shutil.copytree(source, documents)
+        copies = _write_copies(documents) if self._readable_copies else []
         (workdir / "output").mkdir(exist_ok=True)
         files = tuple(
             sorted(p.relative_to(workdir).as_posix() for p in documents.rglob("*") if p.is_file())
@@ -136,6 +197,12 @@ class LabBenchmark:
             f"The task's documents are in `documents/` and are read only: {', '.join(files)}. "
             f"Write each deliverable into `output/` under exactly this file name: {names}."
         )
+        if copies:
+            context += (
+                " Each Word and Excel document also has a plain-text copy beside it, with "
+                f"`{COPY_SUFFIX}` added to its name, holding the same text and tables: "
+                f"{', '.join(f'`documents/{name}`' for name in copies)}."
+            )
         return CaseInput(
             case_id=case.id,
             prompt=task.instructions,
@@ -204,6 +271,8 @@ class LabBenchmark:
                     ],
                 ]
             )
+        if self._readable_copies:
+            body.append(["readable_copies", COPIES_ID])
         return hashlib.sha256(json.dumps(body).encode("utf-8")).hexdigest()
 
     def scorer_hash(self) -> str:

@@ -1,0 +1,21 @@
+{"at": "2026-12-09T18:28:01.353157+00:00", "event": "declare", "climb": "fake-climb"}
+{"at": "2026-12-09T18:28:01.356812+00:00", "event": "baseline"}
+{"at": "2026-12-09T18:28:01.379232+00:00", "event": "noise", "noise_floor": 0.0}
+{"at": "2026-12-09T18:28:01.379346+00:00", "event": "propose", "round": 1, "parent": "base"}
+{"at": "2026-12-09T18:28:01.386899+00:00", "event": "check", "round": 1, "arms": 4}
+{"at": "2026-12-09T18:28:01.387393+00:00", "event": "build", "round": 1, "arms": 3}
+{"at": "2026-12-09T18:28:01.389431+00:00", "event": "cheap", "round": 1, "arms": 3}
+{"at": "2026-12-09T18:28:01.395274+00:00", "event": "full", "round": 1, "arms": 3}
+{"at": "2026-12-09T18:28:01.417870+00:00", "event": "select", "round": 1}
+{"at": "2026-12-09T18:28:01.421517+00:00", "event": "record", "round": 1, "winner": "r1-a1"}
+{"at": "2026-12-09T18:28:01.422225+00:00", "event": "propose", "round": 2, "parent": "r1-a1"}
+{"at": "2026-12-09T18:28:01.431853+00:00", "event": "check", "round": 2, "arms": 2}
+{"at": "2026-12-09T18:28:01.432282+00:00", "event": "build", "round": 2, "arms": 2}
+{"at": "2026-12-09T18:28:01.433982+00:00", "event": "cheap", "round": 2, "arms": 2}
+{"at": "2026-12-09T18:28:01.438496+00:00", "event": "full", "round": 2, "arms": 2}
+{"at": "2026-12-09T18:28:01.453250+00:00", "event": "select", "round": 2}
+{"at": "2026-12-09T18:28:01.455705+00:00", "event": "record", "round": 2, "winner": "r2-a1"}
+{"at": "2026-12-09T18:28:01.456238+00:00", "event": "finalise"}
+{"at": "2026-12-09T18:28:01.463892+00:00", "event": "terminal", "kind": "reported", "reason": "a winner cleared the noise reading", "winner_id": "r2-a1", "leader_id": null}
+{"at": "2026-12-09T00:00:00+00:00", "event": "outcome", "arm_id": "r2-a1", "case_id": null, "trial": null, "reward": 0.0, "reverted": false, "clears": false, "source": "review", "note": ""}
+{"at": "2026-12-09T01:00:00+00:00", "event": "outcome", "arm_id": "r2-a1", "case_id": null, "trial": null, "reward": 1.0, "reverted": false, "clears": true, "source": "review", "note": ""}

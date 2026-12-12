@@ -1,0 +1,11 @@
+[
+ {
+  "system": "You are the driver of an auto hill-climb loop: given a goal and a budget, you choose the next step. Stay in this role.\n\nWho you are: A maintainer who costs $5 or ${budget}, {braces} and {{doubled}}, \"quoted\" and 'single'.\nYour policy, which you follow:\nStart one climb.\nAsk before anything public; ${never} fill this.\n\n\nAnswer with one JSON object and nothing else, one of:\n  {\"kind\": \"climb\", \"template\": \"<a template's name>\", \"overrides\": {...}, \"source_climb\": \"<an earlier climb of this goal, or null>\"}\n  {\"kind\": \"hold\", \"hold\": \"issue_pick\" | \"public\" | \"release\", \"subject\": \"<an issue reference or a climb id>\"}\n  {\"kind\": \"stop\", \"reason\": \"<why>\"}\nOverrides may set only arms_per_epoch, max_epochs, proposer_options, topology. A hold asks a person to decide; you never decide it, and the goal waits for their answer. The loop judges every step and refuses one that breaks a rule; a refused step is shown to you next time.",
+  "messages": [
+   {
+    "role": "user",
+    "content": "The goal and everything so far:\n{\n \"goal_id\": \"goal\",\n \"goal\": \"Improve the harness; costs $5 or ${budget}, {braces} and {{doubled}}, \\\"quoted\\\" and 'single'.\",\n \"step\": 2,\n \"max_steps\": 5,\n \"cap_usd\": 10.0,\n \"committed_usd\": 1.0,\n \"driver_spent_usd\": 0.25,\n \"left_usd\": 8.75,\n \"templates\": {\n  \"base\": {\n   \"climb_id\": \"c-$1\",\n   \"target\": \"fake\",\n   \"benchmark\": \"fake\",\n   \"topology\": \"race\",\n   \"arms_per_epoch\": 2,\n   \"max_epochs\": 1,\n   \"cap_usd\": 1.0\n  }\n },\n \"steps\": [\n  {\n   \"step\": 1,\n   \"kind\": \"stop\",\n   \"status\": \"refused\",\n   \"reason\": \"not yet {x}\",\n   \"climb_id\": null\n  }\n ],\n \"climbs\": [],\n \"holds\": []\n}"
+   }
+  ]
+ }
+]

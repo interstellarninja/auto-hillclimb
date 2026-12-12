@@ -1,0 +1,5 @@
+Answer the question that is asked.
+Cite sources.
+Show your steps.
+fan out: 3
+depth: 3
