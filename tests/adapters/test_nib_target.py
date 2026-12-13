@@ -23,6 +23,7 @@ from auto_hillclimb.adapters.targets.nib.surface import load_home
 from auto_hillclimb.api.cli import main
 from auto_hillclimb.core.errors import ClimbRefused, TargetError
 from auto_hillclimb.core.types import Climb, UsageRow, Variant
+from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.metering import PriceTableMeter
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -184,8 +185,9 @@ class TestPricing:
 
 
 class TestAWholeClimb:
+    @pytest.mark.parametrize("model", ["any-local-gguf", "fake-model"])
     def test_given_the_fake_benchmark_when_climbed_on_a_stand_in_nib_then_an_arm_wins(
-        self, tmp_path: Path, in_a_container: None, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, in_a_container: None, monkeypatch: pytest.MonkeyPatch, model: str
     ) -> None:
         shutil.copytree(ROOT / "examples", tmp_path / "examples")
         stand_in = tmp_path / "nib"
@@ -193,6 +195,7 @@ class TestAWholeClimb:
         stand_in.chmod(stand_in.stat().st_mode | stat.S_IXUSR)
         declared = tmp_path / "examples" / "nib_fake" / "climb.yaml"
         raw = yaml.safe_load(declared.read_text("utf-8"))
+        raw["target_options"]["model"] = model
         raw["target_options"]["command"] = str(stand_in)
         declared.write_text(yaml.safe_dump(raw), "utf-8")
         monkeypatch.setenv("LOCALAI_BASE_URL", "http://127.0.0.1:1/v1")
@@ -207,3 +210,9 @@ class TestAWholeClimb:
         # base, then the winners of the two epochs: the climb selected, twice
         assert [v["version"] for v in report["versions"]] == ["v0", "v1", "v2"]
         assert report["state"]["terminal"]["kind"] == "reported"
+        # The fake judge bills 1,000 input tokens even when nib uses the same model id.
+        results = FileLedger(runs / "nib-fake").case_results()
+        assert {r.status for r in results} == {"scored"}
+        assert {(r.agent_cost_usd, r.judge_cost_usd, r.cost_estimated) for r in results} == {
+            (0.0, 0.001, False)
+        }

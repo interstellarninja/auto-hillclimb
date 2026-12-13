@@ -334,7 +334,9 @@ must be inside a container (Docker, Podman, Kubernetes, LXC), and the container 
 boundary. On any other host the climb is refused when it is declared.
 
 **Facts it reports**: `assistant_turns` and `tool_calls`, with one `per_run` usage row from
-nib's final usage event. The key reaches only the child, in `API_KEY`.
+nib's final usage event. LocalAI pricing applies to the agent's exact model id. A hosted
+judge still incurs its own cost even if it uses that id. The key reaches only the child,
+in `API_KEY`.
 
 ## `openclaw` target
 
