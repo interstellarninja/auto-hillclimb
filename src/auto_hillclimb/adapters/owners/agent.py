@@ -172,7 +172,7 @@ def create(
     del climb
     path = Path(argument)
     policy = load_policy(path)
-    check_model(policy.provider, policy.model, meter, section=path.name)
+    check_model(policy.provider, policy.model, meter, section=path.name, role="owner")
     if client is None:
         try:
             model_key(policy.provider, None, _WHO)

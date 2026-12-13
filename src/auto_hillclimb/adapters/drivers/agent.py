@@ -124,7 +124,7 @@ def create(
     fake model); without it, the provider's key must be in the environment."""
     del goal
     policy = load_policy(Path(argument))
-    check_model(policy.provider, policy.model, meter, section=Path(argument).name)
+    check_model(policy.provider, policy.model, meter, section=Path(argument).name, role="driver")
     if client is None:
         try:
             model_key(policy.provider, None, _WHO)

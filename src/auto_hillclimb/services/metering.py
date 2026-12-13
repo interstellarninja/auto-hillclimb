@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from auto_hillclimb.core.errors import UnpricedModel
-from auto_hillclimb.core.types import UsageRow
+from auto_hillclimb.core.records import UsageRole, UsageRow
 
 __all__ = [
     "OPENAI_LONG_OVER",
@@ -137,17 +137,16 @@ class PriceTableMeter:
 
     def __init__(self, extra: Mapping[str, Pricing] | None = None) -> None:
         self._table: dict[str, Pricing] = {**PRICING, **(extra or {})}
-        self._free: set[str] = set()
+        self._free: set[tuple[UsageRole, str]] = set()
 
-    def declare_free(self, model: str) -> None:
-        """Price ``model`` at $0: a server the climb's owner runs (the ``localai`` provider).
-        Matched by exact id, never by prefix, so it cannot zero a hosted model's price."""
-        self._free.add(model)
+    def declare_free(self, model: str, role: UsageRole = "agent") -> None:
+        """Only this role runs the exact id locally. A judge can use the same id remotely."""
+        self._free.add((role, model))
 
     def cost(self, rows: Sequence[UsageRow]) -> float:
         total = sum(
             call_cost(row, pricing_for(row.model, self._table))
             for row in rows
-            if row.model not in self._free
+            if (row.role, row.model) not in self._free
         )
         return round(total, 6)

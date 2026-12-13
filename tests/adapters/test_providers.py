@@ -112,6 +112,17 @@ class TestProviders:
         with pytest.raises(ClimbRefused):
             check_model("openai", "my-gguf-q4", meter)
 
+    def test_given_a_local_owner_when_a_hosted_judge_uses_the_same_id_then_it_is_billed(
+        self,
+    ) -> None:
+        meter = PriceTableMeter()
+        model = "gpt-5.4-mini"
+        judge = UsageRow(model=model, role="judge", input_tokens=1_000_000)
+        assert meter.cost([judge]) == 0.75
+        check_model("localai", model, meter, section="owner.yaml", role="owner")
+        assert meter.cost([UsageRow(model=model, role="owner", input_tokens=1_000_000)]) == 0.0
+        assert meter.cost([judge]) == 0.75
+
     def test_given_a_localai_model_when_its_name_is_part_of_a_hosted_id_then_that_is_priced(
         self,
     ) -> None:

@@ -24,7 +24,7 @@ from auto_hillclimb.adapters.common.keys import KEY_ENV
 from auto_hillclimb.adapters.common.options import choice_option
 from auto_hillclimb.core.errors import ClimbRefused, UnpricedModel
 from auto_hillclimb.core.ports import Meter
-from auto_hillclimb.core.types import UsageRow
+from auto_hillclimb.core.records import UsageRole, UsageRow
 
 __all__ = [
     "DEFAULT_PROVIDER",
@@ -73,11 +73,16 @@ def provider_option(
 class FreeModels(Protocol):
     """A meter that can be told a model costs nothing (`PriceTableMeter`)."""
 
-    def declare_free(self, model: str) -> None: ...
+    def declare_free(self, model: str, role: UsageRole = "agent") -> None: ...
 
 
 def check_model(
-    provider: Provider, model: str, meter: Meter | None = None, section: str = "target_options"
+    provider: Provider,
+    model: str,
+    meter: Meter | None = None,
+    section: str = "target_options",
+    *,
+    role: UsageRole = "agent",
 ) -> None:
     """Refuse a model id that is not ``provider``'s (the agent would be refused by the
     provider on its first call, or run on a model nobody declared), and one ``meter`` has no
@@ -96,9 +101,9 @@ def check_model(
             raise ClimbRefused(
                 f"{section}.model {model!r} is on localai: this meter cannot price a model at $0"
             )
-        meter.declare_free(model)
+        meter.declare_free(model, role)
     try:
-        meter.cost([UsageRow(model=model)])
+        meter.cost([UsageRow(model=model, role=role)])
     except UnpricedModel as exc:
         raise ClimbRefused(
             f"{section}.model {model!r} has no price in the meter's table "

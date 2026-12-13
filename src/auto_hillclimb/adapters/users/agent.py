@@ -235,7 +235,7 @@ def create(climb: Climb, meter: Meter, client: UserModel | None = None) -> Agent
         ),
     )
     model = text_option(options, "model", "user_options.model names the AI user's model")
-    check_model(provider, model, meter, section="user_options")
+    check_model(provider, model, meter, section="user_options", role="user")
     max_tokens = options.get("max_tokens", _DEFAULT_MAX_TOKENS)
     if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 1:
         raise ClimbRefused("user_options.max_tokens is a whole number, at least 1")

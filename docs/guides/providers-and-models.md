@@ -44,8 +44,9 @@ read from `LOCALAI_BASE_URL` (a machine fact, never in a declaration) and the ke
 `LOCALAI_API_KEY`: at least 8 characters, and the server need not check it. The hosted-agent
 targets (hermes, pi, openclaw, rlm) refuse it.
 
-A local model costs $0, so it is priced at $0 in the climb's meter, and `cap_usd` bounds
-nothing. Declare `budget.max_wall_s`: once that many seconds have passed in a process, no
+The meter prices each local role's exact model id at $0. The spend cap still covers hosted
+calls, including a judge with the same model id. To bound local calls, declare
+`budget.max_wall_s`. Once that many seconds have passed in a process, no
 new call starts and the climb stops as if the cap were reached; the calls in flight finish.
 `max_epochs`, `trials` and `case_timeout_s` bound it too.
 
