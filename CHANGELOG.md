@@ -103,6 +103,9 @@ from a clone.
   the climb `reported` with the reason "a winner cleared the noise reading; unconfirmed: no
   held-out cases"; `release` refuses it, and replay's current rule reads older run directories
   the same way.
+- Target `nib` (mudler/nib, `nib --json --yolo`), on any OpenAI-compatible server; refused
+  unless each run is held by the macOS sandbox or a container. Proved offline on the fake
+  benchmark (`examples/nib_fake/`, against a mock server).
 - Provider `localai`: any OpenAI-compatible server, any model id, priced at $0 in the climb's
   meter for that role. A hosted judge with the same id keeps its price.
   `budget.max_wall_s` bounds a climb the cap cannot. A stop names the bound reached.

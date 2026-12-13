@@ -27,6 +27,7 @@ factory is called with the goal instead of a climb, the meter, and that text (`D
 | `auto_hillclimb.targets` | `fake` | `auto_hillclimb.adapters.targets.fake:create` |
 | `auto_hillclimb.targets` | `fake_graph` | `auto_hillclimb.adapters.targets.fake_graph:create` |
 | `auto_hillclimb.targets` | `hermes` | `auto_hillclimb.adapters.targets.hermes:create` |
+| `auto_hillclimb.targets` | `nib` | `auto_hillclimb.adapters.targets.nib:create` |
 | `auto_hillclimb.targets` | `openclaw` | `auto_hillclimb.adapters.targets.openclaw:create` |
 | `auto_hillclimb.targets` | `pi` | `auto_hillclimb.adapters.targets.pi:create` |
 | `auto_hillclimb.targets` | `rlm` | `auto_hillclimb.adapters.targets.rlm:create` |

@@ -97,6 +97,7 @@ case sets).
 | Targets | a process target's trace beside the case folder, out of the agent's reach | run live (the climbs of pre-flight 1) | [run directory](reference/run-directory.md), [pre-flight 1](notes/preflight-1.md) |
 | Targets | `provider: openai` on hermes, pi and openclaw, beside the default `anthropic` | proved offline (hermes and pi probed with a fake key) | [adapters](reference/adapters.md) |
 | Providers | `provider: localai` (any OpenAI-compatible server, $0) for the owner, driver and AI user agents; `budget.max_wall_s` | proved offline (a stand-in server) | [providers](guides/providers-and-models.md#run-on-a-local-server-localai) |
+| Targets | `nib` in mode `workflow`, on the fake benchmark against a mock OpenAI-compatible server, under the macOS sandbox or in a container | proved offline | [adapters](reference/adapters.md#nib-target) |
 | Targets | `fake`, `fake_graph` | proved offline | [adapters](reference/adapters.md) |
 | Targets | `rlm` (a recursive language model, mode `auto` only; the REPL confined) | proved offline (scripted model, fake-key probe against an SDK stand-in) | [the RLM note](notes/rlm.md) |
 | Targets | `rlm` run live; a sub-call that is itself an RLM | planned | [the RLM note](notes/rlm.md) |

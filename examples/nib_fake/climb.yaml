@@ -1,0 +1,50 @@
+# nib on the fake benchmark, end to end, against a mock OpenAI-compatible server (no model, no
+# spend). The mock answers by echoing the task, so a keyword benchmark can tell the arms apart.
+#   python examples/nib_fake/mock_openai.py --port 18081 &
+#   export LOCALAI_BASE_URL=http://127.0.0.1:18081/v1 LOCALAI_API_KEY=local-not-a-secret
+#   uv run auto-hillclimb run examples/nib_fake/climb.yaml --runs-dir /tmp/runs
+#   uv run auto-hillclimb report /tmp/runs/nib-fake
+# nib runs with --yolo, so it needs the macOS sandbox (the base_url below is loopback, which the
+# sandbox allows) or a container; anywhere else the climb is refused before it starts.
+id: nib-fake
+target: nib
+benchmark: fake
+proposer: fake
+route: capabilities
+scenario: improve
+topology: race
+reward_id: criterion_pass_rate
+arms_per_epoch: 3
+
+surface:
+  kind: home
+  root: harness
+  include: ["instructions.md", "config.yaml"]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 1.00            # a localai model costs $0: this bounds nothing, max_wall_s does
+  max_wall_s: 600
+  max_epochs: 2
+  case_timeout_s: 60
+  trials: 2
+  concurrency: 2
+  cell_estimate_usd: 0.01
+
+target_options:
+  model: mock-model        # any id: localai takes whatever the server serves
+  # base_url: from LOCALAI_BASE_URL; the key from LOCALAI_API_KEY (8+ characters)
+
+benchmark_options:
+  path: ../fake_bench/cases.yaml
+
+proposer_options:
+  epochs:
+    - - append: {instructions.md: "Always cite sources."}
+        manifest: {changes: "Ask for citations", provenance: "scripted example"}
+      - append: {instructions.md: "Be concise."}
+        manifest: {changes: "Ask for brevity", provenance: "scripted example"}
+      - append: {instructions.md: "Show your steps."}
+        manifest: {changes: "Ask for worked steps", provenance: "scripted example"}
+    - - append: {instructions.md: "Always cite sources. Show your steps."}
+        manifest: {changes: "Ask for both", provenance: "scripted example"}
