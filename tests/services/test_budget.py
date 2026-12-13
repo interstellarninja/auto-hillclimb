@@ -146,3 +146,25 @@ class TestBudgetGuardPhaseCaps:
         assert budget.reserve(BASE) is not None
         assert budget.reserve(A1) is not None
         assert budget.reserve(A2) is None
+
+
+class TestWallTime:
+    def test_given_no_bound_when_time_passes_then_calls_are_still_reserved(self) -> None:
+        now = [0.0]
+        budget = BudgetGuard(cap_usd=1.0, cell_estimate_usd=0.0, clock=lambda: now[0])
+        now[0] = 1e9
+        assert budget.reserve(A1) is not None
+
+    def test_given_a_free_model_when_the_wall_time_is_up_then_no_call_is_started(self) -> None:
+        now = [100.0]
+        budget = BudgetGuard(
+            cap_usd=1.0, cell_estimate_usd=0.0, max_wall_s=60.0, clock=lambda: now[0]
+        )
+        first = budget.reserve(A1)
+        assert first is not None
+        budget.settle(first, 0.0)
+        now[0] = 160.0
+        assert budget.reserve(A2) is not None
+        now[0] = 160.5
+        assert budget.reserve(B1) is None
+        assert budget.skipped == [B1]

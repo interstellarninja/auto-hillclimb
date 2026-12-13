@@ -21,13 +21,14 @@ import json
 import os
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Final, Protocol
+from typing import Any, Final, Literal, Protocol
 
 from auto_hillclimb.adapters.common.keys import MIN_SECRET_CHARS
 from auto_hillclimb.adapters.common.providers import KEY_ENVS, Provider
 from auto_hillclimb.core.records import UsageRole, UsageRow
 
 __all__ = [
+    "LOCALAI_URL_ENV",
     "OPENAI_URL",
     "AnthropicClient",
     "ModelClient",
@@ -39,6 +40,9 @@ __all__ = [
 ]
 
 OPENAI_URL: Final = "https://api.openai.com/v1/chat/completions"
+#: Where the ``localai`` provider is reached: any OpenAI-compatible server (LocalAI). A
+#: machine fact, so it is read from the environment, never written in a declaration.
+LOCALAI_URL_ENV: Final = "LOCALAI_BASE_URL"
 _TIMEOUT_S: Final = 120.0
 
 
@@ -134,11 +138,26 @@ class OpenAIClient:
         *,
         role: UsageRole,
         who: str,
+        provider: Literal["openai", "localai"] = "openai",
+        base_url: str | None = None,
     ) -> None:
         self._post = post
+        self._provider = provider
+        self._base_url = base_url
         self._environ = environ
         self._role: UsageRole = role
         self._who = who
+
+    def _url(self) -> str:
+        """The chat-completions URL: OpenAI's, or for ``localai`` ``base_url`` (else
+        ``LOCALAI_BASE_URL``), a server's ``.../v1`` root."""
+        if self._provider == "openai":
+            return OPENAI_URL
+        env = os.environ if self._environ is None else self._environ
+        root = (self._base_url or env.get(LOCALAI_URL_ENV, "")).rstrip("/")
+        if not root:
+            raise RuntimeError(f"{self._who} on localai needs {LOCALAI_URL_ENV} (the server's /v1)")
+        return f"{root}/chat/completions"
 
     async def complete(
         self, *, model: str, system: str, messages: Sequence[Mapping[str, str]], max_tokens: int
@@ -151,10 +170,10 @@ class OpenAIClient:
             }
         ).encode("utf-8")
         headers = {
-            "Authorization": f"Bearer {model_key('openai', self._environ, self._who)}",
+            "Authorization": f"Bearer {model_key(self._provider, self._environ, self._who)}",
             "Content-Type": "application/json",
         }
-        reply = await asyncio.to_thread(self._post, OPENAI_URL, headers, body)
+        reply = await asyncio.to_thread(self._post, self._url(), headers, body)
         choices = reply.get("choices") or [{}]
         text = str((choices[0].get("message") or {}).get("content") or "")
         billed = reply.get("usage") or {}

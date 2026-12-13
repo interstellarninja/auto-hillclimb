@@ -46,6 +46,7 @@ FAKE_KEY: Final = "sk-ant-api03-" + "FAKE" * 8 + "-0000"
 FAKE_KEYS: Final[Mapping[Provider, str]] = {
     "anthropic": FAKE_KEY,
     "openai": "sk-proj-" + "FAKE" * 12 + "-0000",
+    "localai": "local-" + "FAKE" * 8,
 }
 SHELL_PROFILES: Final = (".zshrc", ".zprofile", ".zshenv", ".bashrc", ".bash_profile", ".profile")
 

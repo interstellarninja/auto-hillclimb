@@ -6,7 +6,7 @@
     policy: |                                # the rules it steers by, in plain words
       Start one climb from the prompt template. Ask the release hold for its winner.
       Stop when the goal is met or nothing is left to try.
-    provider: anthropic                      # or openai; anthropic by default
+    provider: anthropic                      # or openai or localai; anthropic by default
     model: claude-...                        # required; a model the meter can price
     max_tokens: 800                          # the most one answer may write
 
@@ -133,6 +133,6 @@ def create(
         client = (
             AnthropicClient(role="driver", who=_WHO)
             if policy.provider == "anthropic"
-            else OpenAIClient(role="driver", who=_WHO)
+            else OpenAIClient(role="driver", who=_WHO, provider=policy.provider)
         )
     return AgentDriver(policy, client)

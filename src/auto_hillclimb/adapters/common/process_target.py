@@ -96,6 +96,8 @@ class Launch:
     #: Asked with each stdout line after ``on_line``; a reply is written to the child's stdin
     #: as one line (`run_child`). None: the child's stdin is empty.
     answer: Callable[[str], Awaitable[str | None]] | None = None
+    #: Written to the child's stdin at start, then stdin is closed (nib reads its task there).
+    stdin_text: str | None = None
 
 
 @dataclass(frozen=True)
@@ -242,6 +244,7 @@ class ProcessTarget[H: Home]:
                 watch_every_s=self._watch_every_s,
                 marker=str(root),
                 answer=launch.answer,
+                stdin_text=launch.stdin_text,
             )
             kept = stored()
             tripped = read_guard(guard_log)

@@ -14,7 +14,12 @@ rate(driver call)      = largest measured driver call, else driver_estimate
 rate(owner call)       = largest measured owner call, else owner_estimate
 start only if  spent + reserved + rate <= cap
           and  the same holds inside the call's phase, when that phase declares a cap
+          and  this process has run for no more than max_wall_s, when one is declared
 ```
+
+A model that costs $0 (a local server) never raises ``spent``, so the cap alone bounds nothing
+for it; ``max_wall_s`` is the bound then. It counts from the moment the guard is made, so a
+resumed climb gets a fresh allowance, and it stops starting calls (the ones in flight finish).
 
 Two phases can carry a cap of their own, so one part of a climb cannot spend the other's
 share: ``baseline`` is the base arm's cells, ``epochs`` is every proposer, classifier and owner call
@@ -22,6 +27,9 @@ and every other arm's cells.
 """
 
 from __future__ import annotations
+
+import time
+from collections.abc import Callable
 
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
@@ -53,8 +61,13 @@ class BudgetGuard:
         owner_estimate_usd: float = 0.0,
         baseline_cap_usd: float | None = None,
         epochs_cap_usd: float | None = None,
+        max_wall_s: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._cap_usd = cap_usd
+        self._max_wall_s = max_wall_s
+        self._clock = clock
+        self._started = clock()
         self._phase_caps = {"baseline": baseline_cap_usd, "epochs": epochs_cap_usd}
         self._phase_spent = {"baseline": 0.0, "epochs": 0.0}
         self._cell_estimate_usd = cell_estimate_usd
@@ -78,6 +91,11 @@ class BudgetGuard:
     @property
     def reserved_usd(self) -> float:
         return sum(r.amount for r in self._in_flight)
+
+    @property
+    def wall_spent(self) -> bool:
+        """True once this process has run longer than ``max_wall_s`` (never, when none)."""
+        return self._max_wall_s is not None and self._clock() - self._started > self._max_wall_s
 
     @staticmethod
     def _slot(key: CellKey) -> str:
@@ -114,10 +132,11 @@ class BudgetGuard:
         return max(cells) if cells else self._cell_estimate_usd
 
     def reserve(self, key: CellKey) -> Reservation | None:
-        """Hold the expected cost of one call, or None when the cap cannot cover it."""
+        """Hold the expected cost of one call, or None when the cap cannot cover it or the wall
+        time is up."""
         amount = self.rate(key)
         over = self._spent_usd + self.reserved_usd + amount > self._cap_usd + _EPSILON
-        if over or self._phase_full(key, amount):
+        if over or self.wall_spent or self._phase_full(key, amount):
             self.skipped.append(key)
             return None
         reservation = Reservation(key=key, amount=amount)

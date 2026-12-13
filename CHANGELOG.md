@@ -103,6 +103,9 @@ from a clone.
   the climb `reported` with the reason "a winner cleared the noise reading; unconfirmed: no
   held-out cases"; `release` refuses it, and replay's current rule reads older run directories
   the same way.
+- Provider `localai`: any OpenAI-compatible server, any model id, priced at $0 in the climb's
+  meter; `budget.max_wall_s` bounds a climb the cap cannot. `run_child` and `Launch` take
+  `stdin_text` for a harness that reads its task from stdin.
 - Targets `fake`, `fake_graph`; `pi` and `openclaw` in modes `interactive` and `auto`;
   `provider: openai` beside `anthropic`. Benchmarks `fake`, `thread_suite`, `attacks`,
   `env_spec`. Proposer and classifier `fake`.

@@ -82,6 +82,7 @@ def climb_gate(climb: Climb, run_dir: Path, *, owner_estimate_usd: float = 0.0) 
         owner_estimate_usd=owner_estimate_usd,
         baseline_cap_usd=climb.budget.baseline_cap_usd,
         epochs_cap_usd=climb.budget.epochs_cap_usd,
+        max_wall_s=climb.budget.max_wall_s,
     )
     if ledger.exists():
         for result in ledger.case_results():

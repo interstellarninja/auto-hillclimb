@@ -294,12 +294,18 @@ class TestClaudeCodePropose:
         environ = {
             "ANTHROPIC_API_KEY": "sk-a-not-for-the-child",
             "OPENAI_API_KEY": "sk-o-not-for-the-child",
+            "LOCALAI_API_KEY": "sk-l-not-for-the-child",
             "ANTHROPIC_AUTH_TOKEN": "tok-not-for-the-child",
             "PATH": "/usr/bin",
         }
         engine = ClaudeCodeProposer(executable="claude", model="sonnet", environ=environ)
         assert engine._child_env() == {"PATH": "/usr/bin"}
-        assert DROPPED_ENV == ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+        assert DROPPED_ENV == (
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "LOCALAI_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+        )
 
     async def test_given_a_single_json_result_when_proposed_then_it_is_read_like_a_session(
         self, tmp_path: Path

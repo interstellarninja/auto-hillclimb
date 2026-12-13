@@ -34,7 +34,6 @@ from typing import Any, Final
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from auto_hillclimb.adapters.common.memory import MEMORY_DIR, load_memory, memory_include
-from auto_hillclimb.adapters.common.providers import PROVIDERS
 from auto_hillclimb.adapters.common.skills import SKILLS_DIR, load_skills, skills_fingerprint
 from auto_hillclimb.core.errors import TargetError
 from auto_hillclimb.core.types import Component, KeyOwner
@@ -117,7 +116,7 @@ def pinned_config() -> dict[str, Any]:
         # default, even under ``--isolated`` (the browser, canvas, github, device pairing and
         # more), and each may add skills, tools or work of its own. No memory plugin: its
         # embeddings are model calls of their own.
-        "plugins": {"allow": list(PROVIDERS), "slots": {"memory": "none"}},
+        "plugins": {"allow": ["anthropic", "openai"], "slots": {"memory": "none"}},
         # No bundled skills in the prompt, and no watcher on skill folders.
         "skills": {"allowBundled": [], "load": {"watch": False}},
         "tools": {

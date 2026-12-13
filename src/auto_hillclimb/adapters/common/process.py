@@ -310,18 +310,25 @@ async def run_child(
     watch_every_s: float = 5.0,
     marker: str | None = None,
     answer: Callable[[str], Awaitable[str | None]] | None = None,
+    stdin_text: str | None = None,
 ) -> ChildExit:
     """Run ``argv`` to its end or to ``timeout_s``, handing each stdout line to ``on_line``.
     ``watch`` is asked every ``watch_every_s`` whether to stop the child early; a non-empty
     answer stops it and is returned as ``stopped``. ``answer``, when given, is asked with each
     stdout line after ``on_line``; what it returns is written to the child's stdin as one line
-    (None: nothing). Without it the child's stdin is empty. However this returns or raises,
+    (None: nothing). ``stdin_text`` is written to the child's stdin at start and the stream
+    closed (a harness that reads its task from stdin). Without either the child's stdin is
+    empty. However this returns or raises,
     no process of the child's session is left."""
     process = await asyncio.create_subprocess_exec(
         *argv,
         cwd=cwd,
         env=dict(env),
-        stdin=asyncio.subprocess.DEVNULL if answer is None else asyncio.subprocess.PIPE,
+        stdin=(
+            asyncio.subprocess.DEVNULL
+            if answer is None and stdin_text is None
+            else asyncio.subprocess.PIPE
+        ),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         start_new_session=True,
@@ -329,6 +336,11 @@ async def run_child(
     )
     tail: list[str] = []
     stopped = ""
+    if stdin_text is not None and process.stdin is not None:
+        process.stdin.write(stdin_text.encode("utf-8") + b"\n")
+        with contextlib.suppress(OSError):
+            await process.stdin.drain()
+        process.stdin.close()
 
     async def out() -> None:
         assert process.stdout is not None

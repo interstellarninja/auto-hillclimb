@@ -8,7 +8,7 @@ persona and policy. ``--owner agent:<owner.yaml>``.
                                              # the answer it must give
       - {kind: review_arms, subject: "e*-a2", answer: refuse, reason: "too broad"}
       - {kind: review_arms, answer: approve}
-    provider: anthropic                      # or openai; anthropic by default
+    provider: anthropic                      # or openai or localai; anthropic by default
     model: claude-...                        # required; a model the meter can price
     max_tokens: 800                          # the most one turn may write
     estimate_usd: 0.02                       # a turn's reservation until one is measured
@@ -181,6 +181,6 @@ def create(
         client = (
             AnthropicClient(role="owner", who=_WHO)
             if policy.provider == "anthropic"
-            else OpenAIClient(role="owner", who=_WHO)
+            else OpenAIClient(role="owner", who=_WHO, provider=policy.provider)
         )
     return AgentOwner(policy, client)
