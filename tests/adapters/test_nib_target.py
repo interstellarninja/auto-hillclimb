@@ -16,10 +16,12 @@ import pytest
 import yaml
 
 from auto_hillclimb.adapters.common import process_target
+from auto_hillclimb.adapters.common.trace import TraceWriter, read_trace
 from auto_hillclimb.adapters.targets.nib import adapter as nib_adapter
 from auto_hillclimb.adapters.targets.nib import factory as nib_factory
 from auto_hillclimb.adapters.targets.nib.adapter import NibTarget, in_container
 from auto_hillclimb.adapters.targets.nib.surface import load_home
+from auto_hillclimb.adapters.targets.nib.usage import StreamReader
 from auto_hillclimb.api.cli import main
 from auto_hillclimb.core.errors import ClimbRefused, TargetError
 from auto_hillclimb.core.types import Climb, UsageRow, Variant
@@ -161,6 +163,39 @@ class TestWhereItRuns:
         assert in_container(other, {"container": "podman"})
         (other / ".dockerenv").write_text("", "utf-8")
         assert in_container(other, {})
+
+
+class TestStreamReader:
+    @pytest.mark.parametrize("success", [True, False])
+    def test_given_a_nib_read_when_it_finishes_then_the_trace_pairs_the_call_and_result(
+        self, tmp_path: Path, success: bool
+    ) -> None:
+        trace = TraceWriter(tmp_path / "trace.jsonl", ())
+        reader = StreamReader(trace, "local")
+        args = {"path": "probe.txt"}
+        tool = {"name": "read", "arguments": json.dumps(args)}
+        result = json.dumps(
+            {"success": True, "content": "marker"}
+            if success
+            else {"success": False, "error": "missing"}
+        )
+        reader(json.dumps({"type": "tool_start", **tool}))
+        reader(json.dumps({"type": "tool_result", **tool, "result": result}))
+        trace.close()
+        assert reader.tool_calls == 1
+        call, reply = read_trace(trace.path)
+        assert (call["kind"], call["name"], call["id"], call["input"]) == (
+            "tool_use",
+            "read",
+            "1",
+            args,
+        )
+        assert (reply["kind"], reply["id"], reply["is_error"], reply["output"]) == (
+            "tool_result",
+            "1",
+            not success,
+            result,
+        )
 
 
 class TestPricing:

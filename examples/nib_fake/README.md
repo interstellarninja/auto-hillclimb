@@ -66,5 +66,5 @@ base   0.0000  0/4       scored
 e2-a1  1.0000  4/4       scored
 ```
 
-The mock never calls a tool, so `tool_calls` is 0 throughout: nib's tool-call events are read
-leniently and have not been seen from a run that makes them.
+The mock never calls a tool, so `tool_calls` is 0 throughout. A separate probe of nib 0.14.2
+checked the `tool_start` and `tool_result` events for a successful read and a missing file.

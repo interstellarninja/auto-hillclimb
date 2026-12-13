@@ -309,9 +309,9 @@ own source (a surface under `hermes-src/`) builds its base from that export. Set
 ## `nib` target
 
 The nib agent ([mudler/nib](https://github.com/mudler/nib)). One case is one `nib --json --yolo`
-run in a throwaway root (`HOME` and `XDG_CONFIG_HOME` point into it), the task on stdin. Run
-live only against a mock OpenAI-compatible server (`examples/nib_fake/`); not yet against a
-real model or a run that makes tool calls.
+run in a throwaway root (`HOME` and `XDG_CONFIG_HOME` point into it), the task on stdin. The
+example uses a mock OpenAI-compatible server (`examples/nib_fake/`). A separate probe checked
+successful and failed file reads with nib 0.14.2. A real model remains untested.
 
 | Option | Default | Meaning |
 |---|---|---|

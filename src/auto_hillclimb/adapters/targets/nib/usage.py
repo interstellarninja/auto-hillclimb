@@ -2,8 +2,8 @@
 
 content_delta {text}     streamed text; ignored (``response`` carries the whole)
 reasoning {text}         the model's reasoning text
-tool_call {...}          one tool call (field names read leniently: not yet seen in a run)
-tool_result {...}        what it returned
+tool_start {name, arguments}  one tool call, with JSON-encoded arguments
+tool_result {name, result}    the JSON-encoded result, including success
 response {text}          the final answer
 error {message}          nib could not finish
 usage {prompt_tokens, completion_tokens, total_tokens, turns}   the last line; one total
@@ -28,6 +28,15 @@ __all__ = ["StreamReader", "totals"]
 
 def _first(event: Mapping[str, Any], *names: str) -> Any:
     return next((event[n] for n in names if n in event), None)
+
+
+def _decoded(value: object) -> object:
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
 
 
 def _json(value: object) -> JsonValue:
@@ -60,24 +69,26 @@ class StreamReader:
         kind = event["type"]
         if kind == "content_delta":
             return
-        if kind == "tool_call":
+        if kind in ("tool_start", "tool_call"):
             self.tool_calls += 1
             self.trace.write(
                 "tool_use",
                 {
                     "name": str(_first(event, "name", "tool") or ""),
                     "id": str(_first(event, "id", "tool_call_id") or self.tool_calls),
-                    "input": _json(_first(event, "args", "arguments", "input")),
+                    "input": _json(_decoded(_first(event, "args", "arguments", "input"))),
                 },
             )
         elif kind == "tool_result":
             output = _first(event, "output", "result", "content", "text")
+            result = _decoded(output)
+            failed = isinstance(result, dict) and result.get("success") is False
             self.trace.write(
                 "tool_result",
                 {
                     "name": str(_first(event, "name", "tool") or ""),
                     "id": str(_first(event, "id", "tool_call_id") or self.tool_calls),
-                    "is_error": bool(_first(event, "is_error", "error")),
+                    "is_error": failed or bool(_first(event, "is_error", "error")),
                     "output": output if isinstance(output, str) else json.dumps(_json(output)),
                 },
             )

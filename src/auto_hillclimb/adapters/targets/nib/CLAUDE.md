@@ -17,4 +17,4 @@ The nib target adapter: mudler/nib in headless JSON mode (`nib --json --yolo`) a
 
 ## Checked against the real binary (nib 0.14.2, a mock server)
 
-The event names `content_delta`, `reasoning`, `response`, `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`, `turns`), exit 0 on success; `config.yaml` at `$XDG_CONFIG_HOME/nib/` with `model` and `base_url`, the key in `API_KEY`. Not checked: the `tool_call` / `tool_result` field names (read leniently), the tunable keys' names, nib's other exit codes.
+The event names `content_delta`, `reasoning`, `response`, `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`, `turns`), exit 0 on success; `config.yaml` at `$XDG_CONFIG_HOME/nib/` with `model` and `base_url`, the key in `API_KEY`. A read probe emitted `tool_start` with JSON in `arguments` and `tool_result` with JSON in `result`. The latter carries `success: false` for a missing file. The tunable keys' names and nib's other exit codes remain unchecked.
