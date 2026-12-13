@@ -48,7 +48,13 @@ from auto_hillclimb.core.aggregate import (
 from auto_hillclimb.core.errors import ClimbRefused
 from auto_hillclimb.core.legacy import upgrade
 from auto_hillclimb.core.routes import on_route
-from auto_hillclimb.core.thresholds import CONFIRMED, UNCONFIRMED, held_out_verdict, winner_reason
+from auto_hillclimb.core.thresholds import (
+    CONFIRMED,
+    ENDED_AFTER_BASELINE,
+    UNCONFIRMED,
+    held_out_verdict,
+    winner_reason,
+)
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     BASE_REPEAT_ARM_ID,
@@ -297,9 +303,13 @@ class _Replayer:
                 winner = None
         if state.terminal is None:
             return self._finish(floor, differ, shared, tuple(epochs), None, unconfirmed)
-        reason = (
-            self._winner_reason(state.terminal) if winner else unconfirmed or _not_measured(climb)
-        )
+        if winner:
+            reason = self._winner_reason(state.terminal)
+        elif not epochs and not state.proposals and state.terminal.reason == ENDED_AFTER_BASELINE:
+            # Ended before the first epoch (``last-epoch 0``): no rule decided anything.
+            reason = ENDED_AFTER_BASELINE
+        else:
+            reason = unconfirmed or _not_measured(climb)
         return self._finish(
             floor,
             differ,

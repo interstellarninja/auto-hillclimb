@@ -73,8 +73,8 @@ What the scoreboard is made from. The cells are left out: `cases.jsonl` holds th
 | `run_dir` | string | the run directory, as given |
 | `climb` | mapping | `climb.json` |
 | `state` | mapping | `state.json` |
-| `attempts` | list | `ledger.jsonl`: one row per attempt |
-| `outcomes` | list | `outcomes.jsonl`: the late outcomes |
+| `attempts` | list | `ledger.jsonl`: one row per attempt: every scored arm with its `mean_reward`, criteria and cost, the base included, whatever terminal the climb reached (a climb that failed after the baseline still lists the baseline's rows here) |
+| `outcomes` | list | `outcomes.jsonl`: the late outcomes, what became of an arm or a cell after the climb (`outcome`); empty until one is recorded. It is not the climb's scores: those are `attempts` |
 | `operator_arms` | list of strings | the arms the operator wrote (`origin: operator`), in the order recorded; empty when none |
 | `versions` | list | one `{version, arm_id}` per incumbent, in order: the harness version (`v0` the base, then `v1`, `v2`, … each epoch's promoted arm), derived from the selections |
 | `spend` | mapping | the spend by role against the cap ([below](#report-spend)) |

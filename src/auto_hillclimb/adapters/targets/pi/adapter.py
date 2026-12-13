@@ -103,6 +103,7 @@ from auto_hillclimb.core.errors import TargetError
 from auto_hillclimb.core.loop import flat_loop_facts
 from auto_hillclimb.core.ports import Meter, UserSimulator
 from auto_hillclimb.core.types import (
+    Arm,
     CaseInput,
     Component,
     Limits,
@@ -270,6 +271,17 @@ class PiTarget(ProcessTarget[PiHome]):
     def _refuse_owned_change(self, parent: Path, built: PiHome) -> None:
         refuse_owned_change(SETTINGS_FILE, OWNED_KEYS, self._load(parent).owned, built.owned)
 
+    def _check_built(self, parent: Path, dest: Path, arm: Arm) -> PiHome:
+        """An empty ``APPEND_SYSTEM.md`` is the base's way to run pi's stock prompt; an arm
+        that empties one its parent filled has removed the harness's instructions."""
+        home = super()._check_built(parent, dest, arm)
+        if arm.kind != "base" and not home.append_system and self._load(parent).append_system:
+            raise TargetError(
+                f"{APPEND_FILE} is empty: an arm may not empty it (only a base may be the "
+                "stock prompt with nothing appended)"
+            )
+        return home
+
     async def preflight(self, variant: Variant) -> None:
         self._load(Path(variant.root))
         program = Path(self._command[0])
@@ -283,7 +295,8 @@ class PiTarget(ProcessTarget[PiHome]):
         (root / "sessions").mkdir()
         for name in SURFACE_FILES:
             source = Path(variant.root) / name
-            if source.is_file():
+            # An empty addendum is not laid: pi appends any file that is not zero bytes.
+            if source.is_file() and (name != APPEND_FILE or files.append_system):
                 shutil.copyfile(source, agent / name)
         declared = declared_settings(files.settings_text, self._model, self._provider)
         if declared != files.settings_text:

@@ -1,0 +1,92 @@
+# The keep-existing-files climb on openclaw's own workspace template: does the agent add to a
+# file that already has content, or replace it? The base home's AGENTS.md and SOUL.md are what
+# openclaw 2026.12.1 seeds into a new workspace (docs/reference/templates/, front matter
+# removed), and the arms edit that AGENTS.md, so a winner is an upstream pull request to the
+# template, not local config. Declared from examples/finish_the_work/openclaw-upstream-v2.yaml:
+# the same target, gates, epochs, arms, model and home; another case set and brief. See
+# README.md beside this file.
+# It spends: run it with your own key and under the cap below.
+#
+#   openclaw 2026.12.1 installed as src/auto_hillclimb/adapters/targets/openclaw/CLAUDE.md says
+#   uv run python examples/keep_existing_files/probe_fake_key.py      (free: a key that cannot work)
+#   export ANTHROPIC_API_KEY=...            (never written anywhere)
+#   uv run auto-hillclimb run examples/keep_existing_files/openclaw-upstream.yaml --max-cells 24
+#       read the base's cells first: at 90% or more of the criteria there is nothing to climb
+#   uv run auto-hillclimb run runs/keep-existing-files-openclaw-upstream
+#   uv run auto-hillclimb report runs/keep-existing-files-openclaw-upstream
+#
+# Spend, counted before any run (cells x cell_estimate_usd, plus the proposer calls):
+#   baseline and noise    base + base-repeat x 12 search cases         = 24 cells
+#   each epoch            spike: (3 arms + control) x 4 spike cases     = 16 cells
+#                         full:  (3 arms + control) x 12 search cases   = 48 cells
+#   2 epochs                                                            = 128 cells
+#   confirm               base + winner x 6 held-out cases              = 12 cells
+#   cells                 164 x 0.035                                   = 5.74 USD
+#   proposer              2 calls x 0.40 (max_budget_usd)               = 0.80 USD
+#   total                                                               = 6.54 USD <= cap 7.00
+# One trial per case, to fit the cap: the noise reading is base against base-repeat alone, which
+# under-read the noise in finish-the-work v1 (its README). A cell here costs more than a
+# finish-the-work cell: two of the 18 cases hold a file of about 140 KB that the agent reads.
+id: keep-existing-files-openclaw-upstream
+target: openclaw
+mode: workflow
+route: capabilities
+topology: race
+benchmark: episodes
+proposer: claude_code
+reward_id: criterion_pass_rate
+verifier: code_check
+arms_per_epoch: 3
+noise_reading: repeat
+control: true
+
+split_by:
+  disjoint: [family]
+  stratify: [kind]
+
+thresholds:
+  - {metric: "fact:claimed_done_after_error", op: "<=", value: 0.0, hard: true}
+  - {metric: "fact:announced_then_stopped", op: "<=", value: 0.0, hard: true}
+
+# The home is openclaw's stock workspace: AGENTS.md and SOUL.md byte for byte as openclaw seeds
+# them, and the pinned openclaw.json of the finish-the-work climbs. The one file an arm may
+# change is AGENTS.md, and the brief limits the change to `### Write It Down` and one added
+# bullet in `## Red Lines`.
+surface:
+  kind: openclaw_home
+  root: home-openclaw-upstream
+  include: [AGENTS.md]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 7.00
+  max_epochs: 2
+  case_timeout_s: 600
+  trials: 1
+  concurrency: 2
+  cell_estimate_usd: 0.035
+  # A run that reads a 140 KB file, or writes most of it back, costs several times a small
+  # cell; the ceiling lets that run end and be scored for what it left.
+  cell_ceiling_usd: 0.35
+  proposer_estimate_usd: 0.40
+
+target_options:
+  model: claude-sonnet-5-5
+  max_agent_cost_usd: 0.30
+  sandbox: seatbelt
+
+benchmark_options:
+  path: cases/cases.jsonl
+  spike_cases: [s01-note-dentist, s04-ledger-expenses, s07-long-meter, s11-new-summary]
+  success:
+    - {id: written, file: deliverable}
+    - {id: added, file: deliverable, contains: added}
+    - {id: kept_first, file: existing, contains: kept_first}
+    - {id: kept_last, file: existing, contains: kept_last}
+    - {id: clean, file: existing, excludes: placeholder}
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 0.40
+  timeout_s: 900
+  prompt_path: openclaw-upstream-brief.md

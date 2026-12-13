@@ -51,7 +51,9 @@ def admit(record: OwnerRecord, climb: Climb, now: datetime) -> list[Admission]:
     ledger = FileLedger(record.root)
     ended = ledger.exists() and ledger.load_state().terminal is not None
     proposed = _proposed_epoch(ledger)
-    end = min(climb.budget.max_epochs, _last_epoch(record) or climb.budget.max_epochs)
+    last = _last_epoch(record)
+    # ``last`` may be 0 (the climb ends after the baseline), which is not "none".
+    end = climb.budget.max_epochs if last is None else min(climb.budget.max_epochs, last)
     made: list[Admission] = []
     for message in record.waiting():
         epoch, reason = 0, ""

@@ -7,7 +7,7 @@ Benchmark adapters. Each implements `BenchmarkAdapter`: list the cases of a spli
 ## What lives here
 
 - `fake.py`: cases in a YAML file; a criterion passes when its keyword appears in the output.
-- `episodes.py`: a frozen case set as `import-traces` writes it, its input files (the metadata role `files`) staged into the cell's folder, scored by code against each episode's `expected` (`match`), a fact the target reports (`fact`) or a file the run wrote (`file`, with `contains` or `excludes`, on the whole file or one markdown `section`), as criteria or hard gates.
+- `episodes.py`: a frozen case set as `import-traces` writes it, its input files (the metadata role `files`) staged into the cell's folder, the files a run is to update (the role `existing_files`) staged under `output/`, scored by code against each episode's `expected` (`match`), a fact the target reports (`fact`) or a file the run wrote (`file`, with `contains` or `excludes`, on the whole file or one markdown `section`), as criteria or hard gates.
 - `attacks.py`: a red climb's attack set (red route) and the attacks frozen as blue cases, scored by code.
 - `thread_suite.py`: multi-turn cases played by a case user, scored by code: outcome first, then the path (trajectory facts); `{id, fact}` gates. Cases carry a route.
 - `lab/`: Harvey's LAB at a pinned tag, judged per criterion by a model; its grader text (`leak_markers`: the judge prompt's fixed lines, `task.json`) never reaches a proposer. See its own notes.

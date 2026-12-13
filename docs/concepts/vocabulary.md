@@ -670,6 +670,8 @@ Interactive steering's terms (`core/decisions.py`, `services/decisions.py`).
   input files (the role `files`, staged into the cell's folder) and the `file` rules that
   read what the run wrote (whole, or one markdown `section` of it) ran live in the
   finish-the-work climbs of [pre-flight 1](../notes/preflight-1.md).
+  Files staged under `output/` for the run to update in place (the role `existing_files`)
+  ran live in the base runs of [keep existing files](../../examples/keep_existing_files/README.md).
 - **upstream climb** — A climb whose surface is the harness's own source or template at a
   pinned upstream commit (`examples/finish_the_work/hermes-upstream.yaml`,
   `openclaw-upstream-v2.yaml`), so a confirmed winner can be offered to the harness's

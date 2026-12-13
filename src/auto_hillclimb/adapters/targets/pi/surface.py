@@ -2,7 +2,9 @@
 
     file               what it holds                        what pi does with it
     APPEND_SYSTEM.md   how the agent works                  appended to pi's stock system
-                                                            prompt, before the working folder
+                                                            prompt, before the working folder;
+                                                            empty in the base: nothing is
+                                                            appended (pi's stock prompt)
     SYSTEM.md          (optional) a whole new head of the  replaces pi's stock prompt text;
                        system prompt                        the tool declarations stay
     settings.json      the thinking level and the tools     read by pi's settings manager from
@@ -127,7 +129,9 @@ class PiHome(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    append_system: str = Field(min_length=1)
+    #: What is appended to pi's prompt; "" is the explicit stock base (an empty file): pi's
+    #: own prompt with no addendum. An arm may not empty it (`PiTarget._check_built`).
+    append_system: str = ""
     #: The replacement head of the system prompt, or "" for pi's own.
     system: str = ""
     tools: tuple[str, ...] = Field(min_length=1)
@@ -187,9 +191,13 @@ def load_home(root: Path) -> PiHome:
             f"{', '.join(FOLDERS)}; not: " + ", ".join(strays)
         )
     skills = load_skills(root)
+    if not (root / APPEND_FILE).is_file():
+        # Missing is a wrong or incomplete folder; stock is said with an empty file.
+        raise TargetError(
+            f"the pi agent folder has no file {APPEND_FILE}; for pi's own prompt with nothing "
+            "appended, add it as an empty file"
+        )
     append = _text(root, APPEND_FILE).strip()
-    if not append:
-        raise TargetError(f"{APPEND_FILE} is empty")
     system = _text(root, SYSTEM_FILE).strip() if (root / SYSTEM_FILE).exists() else ""
     if (root / SYSTEM_FILE).exists() and not system:
         raise TargetError(f"{SYSTEM_FILE} is empty: delete it to use pi's own prompt")

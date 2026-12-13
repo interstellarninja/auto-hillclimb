@@ -105,7 +105,7 @@ The top-level keys.
 |---|---|---|---|
 | `kind` | string | required | a label the target defines |
 | `root` | path | required | the folder that holds the harness; relative to the YAML file |
-| `include` | list of globs, at least one | required | files, relative to `root`, an arm may change or add. `*` and `?` stay in one segment, `**/` spans folders |
+| `include` | list of globs, at least one | required | files, relative to `root`, an arm may change or add. `*` and `?` stay in one segment, `**/` spans folders. A surface that matches no file of the base is allowed only where the target names a component that holds each glob (a file the target reads when it exists, as pi's `SYSTEM.md`, or a `skills/**` folder): the slot's `tree/` then starts empty and an arm creates the file. Otherwise the climb is refused at declare, before any cell |
 | `max_files_changed` | integer, at least 1 | `1` | the most files one arm may change |
 | `reference` | list of globs | `[]` | files the proposer may read under `reference/` and never change |
 | `components` | list of names | `[]` | the target's components this climb opens, by name or by axis ([components and axes](../concepts/action-space.md#components-and-axes)); empty: the surface is one piece, as before |

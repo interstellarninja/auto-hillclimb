@@ -337,7 +337,11 @@ result), `deliverable_written`, and the stock trajectory facts read from the tra
 built from the agent store's transcript (`steps`, `repeated_tool_calls`,
 `tool_errors`, `tool_errors_unrecovered`, `errors_dropped`, `claimed_done_after_error`,
 `model_calls`, `repeated_tool_results`, `announced_then_stopped`). Usage is one row per
-model call from that transcript, checked against openclaw's totals.
+model call from that transcript, checked against openclaw's totals. An event openclaw stored
+compressed (a large tool result) is read with Python's own zstd module (3.14), else the
+`zstandard` package when it is installed, else the `zstd` command on `PATH`; none is a
+dependency. With none, the event is counted (`transcript_unreadable`), the trace lacks it, and
+the trace's `outcome` says how to get a reader (`transcript_unreadable_fix`).
 
 **Mode `auto`.** openclaw runs `workflow`, `interactive` and `auto` (`modes()`). In `auto` its own tool loop
 runs as it always does in one `agent exec` turn, as one agent at depth 1: no tool that starts
@@ -388,7 +392,9 @@ folder. Built and not yet run live: see [the pi adapter note](../notes/pi-adapte
 | `max_agent_cost_usd` | none | a ceiling on the agent's own spend per cell, beside the cell ceiling |
 | `sandbox` | `auto` | `auto` (the macOS sandbox where it exists), `seatbelt` (required: refuse to run without it), `none` |
 
-**The surface.** `APPEND_SYSTEM.md` (appended to pi's stock system prompt; required),
+**The surface.** `APPEND_SYSTEM.md` (appended to pi's stock system prompt; required, and empty
+in a base that is pi's stock prompt with nothing appended: the file is then not laid, so pi adds
+no addendum; a missing file is refused, and so is an arm that empties one its parent filled),
 `SYSTEM.md` (replaces the stock prompt text; optional) and `settings.json`
 (`defaultThinkingLevel`; `defaultTools` from `read`, `write`, `edit`, `ls`, with `read` and
 `write` required). `defaultProvider` and `defaultModel` are the declaration's: at launch the
@@ -410,6 +416,10 @@ The error facts are read from each failed call's
 [failure disposition](../concepts/vocabulary.md#cases-cells-and-scores); hermes, pi and
 openclaw name a call's target in `path`, `command` or `url`, which `failure_dispositions`
 reads with no per-target key.
+
+**The trace's `system` record** holds the prompt pi sent: the system message's `content` and
+each of its named `sections` in order, joined by a blank line (pi keeps the prompt in
+`sections`). A later system message that removes a section names it in `removed_sections`.
 
 **Usage** is one row per model call from pi's session file, checked against its event stream,
 and priced by this project's meter; pi's own cost figure is never read. pi exits 0 even when
@@ -553,7 +563,8 @@ benchmark_options:
 ## `episodes` benchmark
 
 A frozen case set from `import-traces`, scored by rules with no model call. A case's input
-files (the metadata role `files`) are written into its cell's folder before the run; a `file`
+files (the metadata role `files`) are written into its cell's folder before the run, and the
+files it is to update in place (the role `existing_files`) under `output/`; a `file`
 rule reads a file the run wrote there (`contains`, `excludes`), whole or one markdown
 `section` of it. Options:
 `path`, `success`, `gates`, `held_out_share`, `seed`, `spike_cases` (the search cases of the

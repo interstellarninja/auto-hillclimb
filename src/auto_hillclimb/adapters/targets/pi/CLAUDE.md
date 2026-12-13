@@ -7,7 +7,7 @@ The pi target adapter: the pi coding agent (the public MIT project `earendil-wor
 ## What lives here
 
 - `surface.py`: the surface files (`APPEND_SYSTEM.md`, `SYSTEM.md`, `settings.json`) and the check a variant's `settings.json` must pass (`pinned_settings`).
-- `usage.py`: pi's JSON event stream read into trace records, usage rows and counts (`StreamReader`), and the session file read into usage rows (`session_usage`).
+- `usage.py`: pi's JSON event stream read into trace records, usage rows and counts (`StreamReader`), and the session file read into usage rows (`session_usage`); a `system` record's `text` is the message's `content` and its named `sections` in order (pi keeps the prompt in `sections`), `removed_sections` the ones a later message removed.
 - `adapter.py`: `PiTarget`, a `ProcessTarget` (`adapters/common/process_target.py`). Builds a variant, lays out the throwaway agent folder, runs pi, reads usage two ways, renders the deliverable, writes the trace beside the case folder (`trace_file`: `<cell>.trace.jsonl`, never inside it), removes everything.
 - `factory.py`: `create`, and where pi and its Node are found.
 
@@ -20,7 +20,7 @@ The pi target adapter: the pi coding agent (the public MIT project `earendil-wor
 
 | On the surface | Outside it |
 |---|---|
-| `APPEND_SYSTEM.md`: appended to pi's stock system prompt (required) | the tool names, descriptions and argument shapes; the loop; retries; the provider adapter |
+| `APPEND_SYSTEM.md`: appended to pi's stock system prompt (required; an empty file in the base is the stock prompt with nothing appended and is not laid; missing is refused, and an arm may not empty it: `_check_built`) | the tool names, descriptions and argument shapes; the loop; retries; the provider adapter |
 | `SYSTEM.md`: replaces the stock prompt text (optional) | |
 | `settings.json`: `defaultThinkingLevel`; `defaultTools` from `read`, `write`, `edit`, `ls` (`read` and `write` required) | the rest of `settings.json`, pinned exactly |
 

@@ -185,6 +185,47 @@ class TestInputFiles:
         with pytest.raises(ClimbRefused, match="is not a relative path inside the case folder"):
             bench.cases("full")
 
+    def test_given_existing_files_when_staged_then_each_is_written_under_output_and_named(
+        self, tmp_path: Path
+    ) -> None:
+        """A file the run is to update starts where a confined target may write."""
+        row = {
+            "id": "f1",
+            "prompt": "Add a row to output/ledger.csv.",
+            "expected": {"deliverable": "output/ledger.csv", "must_have": ["42"]},
+            "outcome_kind": "derived",
+            "metadata": {
+                "files": {"orders.csv": "id\n1\n"},
+                "existing_files": {"output/ledger.csv": "id,amount\n1,40\n"},
+            },
+        }
+        source = tmp_path / "rows.jsonl"
+        source.write_text(json.dumps(row) + "\n", "utf-8")
+        import_traces(source, tmp_path / "set")
+        bench = EpisodesBenchmark(tmp_path / "set" / "cases.jsonl", success=SUCCESS[1:])
+        staged = bench.stage(bench.cases("full")[0], tmp_path / "cell")
+        assert staged.files == ("orders.csv", "output/ledger.csv")
+        kept = (tmp_path / "cell" / "output" / "ledger.csv").read_text("utf-8")
+        assert kept == "id,amount\n1,40\n"
+
+    @pytest.mark.parametrize("name", ["ledger.csv", "output", "output/../up.txt", "/abs.txt", ""])
+    def test_given_an_existing_file_that_is_not_under_output_when_listed_then_refused(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        row = {
+            "id": "f1",
+            "prompt": "p",
+            "expected": {"deliverable": "output/total.md", "must_have": ["42"]},
+            "outcome_kind": "derived",
+            "metadata": {"existing_files": {name: "x"}},
+        }
+        source = tmp_path / "rows.jsonl"
+        source.write_text(json.dumps(row) + "\n", "utf-8")
+        import_traces(source, tmp_path / "set")
+        bench = EpisodesBenchmark(tmp_path / "set" / "cases.jsonl", success=SUCCESS[1:])
+        with pytest.raises(ClimbRefused, match="is not a relative path under output/"):
+            bench.cases("full")
+
     def test_given_files_that_are_not_a_mapping_of_text_when_listed_then_refused(
         self, tmp_path: Path
     ) -> None:

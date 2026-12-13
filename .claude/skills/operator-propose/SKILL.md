@@ -45,7 +45,7 @@ The ask (kind `propose`) names the epoch and the slots (`a1 … an`). The workin
 
 | Path in the working copy | Read it for |
 |---|---|
-| `arms/<slot>/tree/` | the incumbent's surface files: what you change |
+| `arms/<slot>/tree/` | the incumbent's surface files: what you change (empty when the surface names a file the incumbent does not have, as pi's optional `SYSTEM.md`: create it there) |
 | `ledger/ledger.jsonl`, `ledger/cases.jsonl` | every attempt so far and its per-case results (no held-out rows) |
 | `feedback/<run>.md` | per scored run, the criteria not passed and why |
 | `feedback/slices.md`, `feedback/slots.md` | where the fixable misses fall, and what each slot is aimed at |

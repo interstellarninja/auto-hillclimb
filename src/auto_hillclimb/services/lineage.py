@@ -137,13 +137,15 @@ def _built_base(ledger: FileLedger, surface: Surface) -> dict[str, str]:
     """The base's surface files as the climb built and scored them: the base variant in the
     run directory when it holds the surface (a target may lay the surface there from elsewhere,
     as hermes lays ``hermes-src/`` from its export), else the declaration's surface root (a run
-    directory without the variant)."""
+    directory without the variant). None at all, when the climb built a base that had none
+    (the engine let it begin because an arm may create them, `engine.checks.creatable`)."""
     built = ledger.variant_dir(BASE_ARM_ID)
     if built.is_dir() and any(
         surface.contains(p.relative_to(built).as_posix()) for p in built.rglob("*") if p.is_file()
     ):
         return surface_files(built, surface)
-    return surface_files(Path(surface.root), surface)
+    # A base the climb built with no surface file had none: its arms created them.
+    return surface_files(Path(surface.root), surface, may_be_empty=built.is_dir())
 
 
 def write_incumbent(run_dir: Path, dest: Path, *, surface_hash: SurfaceHash) -> str | None:

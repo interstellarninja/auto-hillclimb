@@ -31,8 +31,9 @@ from auto_hillclimb.adapters.targets.openclaw import (
     pinned_config,
     sweep_stale_roots,
 )
+from auto_hillclimb.adapters.targets.openclaw import adapter as openclaw_adapter
 from auto_hillclimb.adapters.targets.openclaw.adapter import package_roots
-from auto_hillclimb.adapters.targets.openclaw.usage import read_transcript
+from auto_hillclimb.adapters.targets.openclaw.usage import ZSTD_FIX, Transcript, read_transcript
 from auto_hillclimb.api.compose import load_climb
 from auto_hillclimb.core.errors import ArmRefused, ClimbRefused, TargetError
 from auto_hillclimb.core.modes import refuse_mode
@@ -510,6 +511,21 @@ class TestRunCase:
         assert not world.report.exists()
         assert world.roots() == []
 
+    async def test_given_events_no_reader_could_unpack_when_it_ends_then_the_trace_names_the_fix(
+        self, world: World, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def lacking(state: Path) -> Transcript:
+            read = read_transcript(state)
+            return Transcript(messages=read.messages, unreadable=1, found=read.found, reader="")
+
+        monkeypatch.setattr(openclaw_adapter, "read_transcript", lacking)
+        await world.run_case("ok")
+        recorded = world.outcome()
+        assert (recorded["transcript_unreadable"], recorded["transcript_unreadable_fix"]) == (
+            1,
+            ZSTD_FIX,
+        )
+
     async def test_given_a_run_when_it_ends_then_usage_is_one_row_per_call_from_the_store(
         self, world: World
     ) -> None:
@@ -521,6 +537,7 @@ class TestRunCase:
         recorded = world.outcome()
         assert (recorded["usage_source"], recorded["usage_rows"]) == ("transcript", "per_call")
         assert (recorded["usage_agrees"], recorded["transcript_unreadable"]) == (True, 0)
+        assert "transcript_unreadable_fix" not in recorded
         # 1500 x $2 + 300 x $10 + 5000 x $0.10 + 300 x $2.50, per million tokens.
         assert recorded["cost_usd"] == pytest.approx(0.00725)
         assert (recorded["openclaw_model"], recorded["status"]) == (MODEL, "ok")

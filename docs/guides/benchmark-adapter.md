@@ -280,6 +280,7 @@ split_by: {disjoint: [customer], stratify: [family]}
 | `reference_completion` | the answer the deployed agent gave |
 | `source_line` | the line of the traces file the case came from |
 | `files` | the case's input files: a relative path to its text, written into the cell's folder at stage (never under `output/`, where deliverables go); the target's file tools read them there |
+| `existing_files` | files the run is to update in place: a relative path under `output/` to its text, written there at stage (`output/` is the one folder a confined target may write); a `file` rule then reads what is left of them |
 | any other key | free metadata: what `split_by`, `group_key` and `slice_by` read |
 
 **Rules.** `{id, match: <field>}` passes when the run's output parses as a JSON object whose

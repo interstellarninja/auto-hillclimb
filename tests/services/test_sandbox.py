@@ -93,6 +93,22 @@ class TestDirSandboxOpen:
         with pytest.raises(SandboxError, match="no file under"):
             DirSandbox(tmp_path / "tmp").open(root, surface, ("a1",), [], [])
 
+    def test_given_a_surface_that_may_be_empty_when_opened_then_a_slot_can_create_the_file(
+        self, tmp_path: Path
+    ) -> None:
+        root, _ = make_world(tmp_path)
+        surface = Surface(kind="prompt", root=str(root), include=("missing.txt",))
+        sandbox = DirSandbox(tmp_path / "tmp")
+        workcopy = sandbox.open(root, surface, ("a1",), [], [], may_be_empty=True)
+        tree = slot(workcopy) / "tree"
+        assert (tree.is_dir(), list(tree.iterdir())) == (True, [])
+        (tree / "missing.txt").write_text("new\n")
+        manifest(workcopy)
+        (arm,) = sandbox.collect(workcopy, PARENT, IDS)
+        assert arm.files == (FileChange(path="missing.txt", content="new\n"),)
+        assert arm.diff == "--- /dev/null\n+++ b/missing.txt\n@@ -0,0 +1 @@\n+new\n"
+        assert surface_files(root, surface, may_be_empty=True) == {}
+
     def test_given_a_symlink_in_the_surface_when_read_then_it_is_an_error(
         self, tmp_path: Path
     ) -> None:

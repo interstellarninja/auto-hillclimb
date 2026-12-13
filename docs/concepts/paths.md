@@ -198,4 +198,5 @@ See [carry-over](../guides/carry-over.md).
 | the proposer fails | `e<n>-proposer` row `crashed` with the error, charged its reservation; the epoch has no arms | goes on |
 | paused for review | `run --review`: after `build`, before any arm runs; diffs under `arms/` | none; run again without `--review` to continue, with `--refuse ARM=REASON` to refuse an arm |
 | epochs cut | `run --last-epoch N`: event `epochs_cut`; finalise follows epoch N | as the walk ends |
+| ended after the baseline | `run --last-epoch 0` (or `tell "last-epoch 0"`) before epoch 1 has a proposal: event `epochs_cut`, no proposer call, no held-out cell | `reported`, no winner, reason "no epoch ran: the climb was ended after the baseline (last-epoch 0)" |
 | spike run gates every arm | `gated` rows; no full run that epoch | goes on |

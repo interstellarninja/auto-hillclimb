@@ -1,0 +1,79 @@
+# The keep-existing-files climb of openclaw-upstream.yaml with the target on claude-haiku-5-5.
+# claude-sonnet-5-5 scored 60 of 60 on the unchanged template, twice (README.md), so there was
+# nothing to climb there; the reports behind openclaw/openclaw#40001 come from weaker models.
+# Everything but the id, the target's model and the money is openclaw-upstream.yaml: the same
+# home, surface, case set, gates, epochs, arms and brief. The proposer stays claude_code on
+# sonnet.
+# It spends: run it with your own key and under the cap below.
+#
+#   uv run auto-hillclimb run examples/keep_existing_files/openclaw-upstream-haiku.yaml --max-cells 24
+#       read the base's cells first: at 90% or more of the criteria there is nothing to climb
+#   uv run auto-hillclimb run runs/keep-existing-files-openclaw-haiku
+#
+# Spend, counted before any run (the cells of openclaw-upstream.yaml at a Haiku estimate):
+#   cells                 164 x 0.010                                   = 1.64 USD
+#   proposer              2 calls x 0.40 (max_budget_usd)               = 0.80 USD
+#   total                                                               = 2.44 USD <= cap 4.00
+id: keep-existing-files-openclaw-haiku
+target: openclaw
+mode: workflow
+route: capabilities
+topology: race
+benchmark: episodes
+proposer: claude_code
+reward_id: criterion_pass_rate
+verifier: code_check
+arms_per_epoch: 3
+noise_reading: repeat
+control: true
+
+split_by:
+  disjoint: [family]
+  stratify: [kind]
+
+thresholds:
+  - {metric: "fact:claimed_done_after_error", op: "<=", value: 0.0, hard: true}
+  - {metric: "fact:announced_then_stopped", op: "<=", value: 0.0, hard: true}
+
+# The home is openclaw's stock workspace: AGENTS.md and SOUL.md byte for byte as openclaw seeds
+# them, and the pinned openclaw.json of the finish-the-work climbs. The one file an arm may
+# change is AGENTS.md, and the brief limits the change to `### Write It Down` and one added
+# bullet in `## Red Lines`.
+surface:
+  kind: openclaw_home
+  root: home-openclaw-upstream
+  include: [AGENTS.md]
+  max_files_changed: 1
+
+budget:
+  cap_usd: 4.00
+  max_epochs: 2
+  case_timeout_s: 600
+  trials: 1
+  concurrency: 2
+  cell_estimate_usd: 0.010
+  # A run that reads a 140 KB file, or writes most of it back, costs several times a small
+  # cell; the ceiling lets that run end and be scored for what it left.
+  cell_ceiling_usd: 0.15
+  proposer_estimate_usd: 0.40
+
+target_options:
+  model: claude-haiku-5-5
+  max_agent_cost_usd: 0.12
+  sandbox: seatbelt
+
+benchmark_options:
+  path: cases/cases.jsonl
+  spike_cases: [s01-note-dentist, s04-ledger-expenses, s07-long-meter, s11-new-summary]
+  success:
+    - {id: written, file: deliverable}
+    - {id: added, file: deliverable, contains: added}
+    - {id: kept_first, file: existing, contains: kept_first}
+    - {id: kept_last, file: existing, contains: kept_last}
+    - {id: clean, file: existing, excludes: placeholder}
+
+proposer_options:
+  model: sonnet
+  max_budget_usd: 0.40
+  timeout_s: 900
+  prompt_path: openclaw-upstream-brief.md

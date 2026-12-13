@@ -11,17 +11,23 @@
 The transcript gives one usage row per model call, so a model priced by the length of each
 prompt is priced call by call, and the cell's trace. The envelope's totals are the
 cross-check, and the fallback when the store cannot be read. An event openclaw stored
-compressed (``event_zstd``) is read only where this Python has ``compression.zstd``; a message
-event that cannot be read is counted, never guessed at. Events that are not messages (openclaw
+compressed (``event_zstd``: a large tool result, for one) is read with the first zstd reader
+this machine has (`zstd_reader`): Python's own ``compression.zstd`` (3.14), the ``zstandard``
+package when it is installed, else the ``zstd`` command on ``PATH``. None is a dependency of
+this package. A message event that cannot be read is counted, never guessed at, and the trace
+says how to read the next one (`ZSTD_FIX`). Events that are not messages (openclaw
 marks messages in ``message_role``) are not read: the system prompt, stored compressed on every
 run, is one.
 """
 
 from __future__ import annotations
 
+import functools
 import importlib
 import json
+import shutil
 import sqlite3
+import subprocess
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +40,7 @@ from auto_hillclimb.core.types import UsageRow
 
 __all__ = [
     "AGENT_DB",
+    "ZSTD_FIX",
     "Transcript",
     "call_rows",
     "count",
@@ -42,9 +49,19 @@ __all__ = [
     "read_transcript",
     "totals",
     "trace_records",
+    "unreadable_fix",
+    "zstd_reader",
 ]
 
 AGENT_DB: Final = "openclaw-agent.sqlite"
+#: What a trace says when it lacks events for want of a zstd reader (`unreadable_fix`).
+ZSTD_FIX: Final = (
+    "events openclaw stored compressed were not read, so this trace lacks them: before the "
+    "next run put the zstd command on PATH, or install the zstandard package, or run on "
+    "Python 3.14 or later"
+)
+#: The longest the ``zstd`` command may take over one event.
+_ZSTD_TIMEOUT_S: Final = 10.0
 
 
 def count(value: object) -> int:
@@ -67,15 +84,51 @@ class Transcript:
     unreadable: int = 0
     #: Whether a store was found and read at all.
     found: bool = False
+    #: The zstd reader this machine has (`zstd_reader`); "" for none.
+    reader: str = ""
 
 
-def _zstd() -> Callable[[bytes], bytes] | None:
+@functools.cache
+def zstd_reader() -> tuple[str, Callable[[bytes], bytes]] | None:
+    """What reads a zstd frame here, and its name: Python's own module (3.14), the
+    ``zstandard`` package, else the ``zstd`` command on ``PATH`` (one short process per
+    event, given the bytes on its input and nothing else). None when this machine has none."""
     try:
-        module = importlib.import_module("compression.zstd")
+        own: Callable[[bytes], bytes] = importlib.import_module("compression.zstd").decompress
+        return "compression.zstd", own
     except ImportError:
+        pass
+    try:
+        package = importlib.import_module("zstandard")
+    except ImportError:
+        pass
+    else:
+        # A stream, so a frame that does not state its size is read too.
+        return "the zstandard package", lambda data: bytes(
+            package.ZstdDecompressor().decompressobj().decompress(data)
+        )
+    command = shutil.which("zstd")
+    if command is None:
         return None
-    decompress: Callable[[bytes], bytes] = module.decompress
-    return decompress
+
+    @functools.lru_cache(maxsize=256)
+    def unpack(data: bytes) -> bytes:
+        # Cached: the cost ceiling's watch reads the same store many times in one run.
+        return subprocess.run(
+            [command, "--decompress", "--stdout", "--quiet"],
+            input=data,
+            capture_output=True,
+            check=True,
+            timeout=_ZSTD_TIMEOUT_S,
+        ).stdout
+
+    return "the zstd command", unpack
+
+
+def unreadable_fix(transcripts: Sequence[Transcript]) -> str:
+    """`ZSTD_FIX` when a transcript left an event unread and this machine has no zstd reader;
+    "" otherwise (with a reader, an unread event is one that was not zstd or not JSON)."""
+    return ZSTD_FIX if any(t.unreadable and not t.reader for t in transcripts) else ""
 
 
 def _events(path: Path) -> Iterator[tuple[str | None, bytes | None]]:
@@ -96,8 +149,9 @@ def _events(path: Path) -> Iterator[tuple[str | None, bytes | None]]:
 def read_transcript(state_dir: Path) -> Transcript:
     """The transcript of every agent store under ``state_dir``. Empty when there is none yet
     or it cannot be read (a run still writing may hold it locked)."""
-    transcript = Transcript()
-    unpack = _zstd()
+    reader = zstd_reader()
+    transcript = Transcript(reader=reader[0] if reader else "")
+    unpack = reader[1] if reader else None
     for path in sorted(state_dir.glob(f"agents/*/agent/{AGENT_DB}")):
         try:
             rows = list(_events(path))

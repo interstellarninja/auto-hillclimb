@@ -37,6 +37,28 @@ class TestCli:
             "winner     v2 (e2-a1)",
         ]
 
+    def test_given_a_climb_paused_after_the_baseline_when_run_with_last_epoch_0_then_it_ends(
+        self, declaration: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        runs = tmp_path / "runs"
+        # 12 cells: the base and its repeat on three cases, two trials each.
+        main(["run", str(declaration), "--runs-dir", str(runs), "--max-cells", "12"])
+        paused = capsys.readouterr().out
+        code = main(["run", str(runs / "fake-climb"), "--last-epoch", "0"])
+        out = capsys.readouterr().out.splitlines()
+        assert "paused before the epoch 1 proposer call" in paused
+        assert code == 0
+        assert out[2:4] == [
+            "terminal   reported: no epoch ran: the climb was ended after the baseline "
+            "(last-epoch 0)",
+            "winner     none",
+        ]
+        assert [line.split()[:4] for line in out[8:]][:2] == [
+            ["base", "-", "0", "baseline"],
+            ["base-repeat", "base", "0", "baseline"],
+        ]
+        assert not any("finalise" in line or "held-out" in line for line in out)
+
     def test_given_a_run_directory_when_reported_then_the_same_scoreboard_is_printed(
         self, declaration: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:

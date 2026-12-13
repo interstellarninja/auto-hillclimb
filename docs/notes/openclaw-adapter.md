@@ -76,6 +76,11 @@ message, such as the system prompt every run stores, is not counted. A compresse
 counted (`transcript_unreadable`) and its usage is missing from the per-call rows; then
 `usage_agrees` is false and the trace shows it.
 
+Since 13 Dec a compressed event is also read with the `zstandard` package when it is installed,
+else with the `zstd` command on `PATH`; with none of the three the trace's `outcome` names the
+fix (`transcript_unreadable_fix`). Found by a live base run whose large `read` results were
+missing from its traces.
+
 ## What the real program showed
 
 openclaw 2026.12.1 (`6a27c35`) under Node 24.22.3, installed by `target fetch openclaw`, run

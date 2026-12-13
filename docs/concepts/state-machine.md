@@ -89,7 +89,10 @@ The terminal's `reason` says which. With `reported` it is one of: "a winner clea
 noise reading" (confirmed on the held-out set), "a winner cleared the noise reading;
 unconfirmed: no held-out cases" (the climb scored no held-out case, so nothing confirmed it
 and `release` refuses it), "no arm cleared the noise reading", "the noise reading was not measured, so
-no arm could be selected", the held-out rule's reason, or the unbound mechanism's reason.
+no arm could be selected", the held-out rule's reason, the unbound mechanism's reason, or "no
+epoch ran: the climb was ended after the baseline (last-epoch 0)" (the owner ended it before
+epoch 1: no proposer call was made and the held-out set was not scored, since no arm existed
+for it to confirm).
 
 Two outcomes are not terminals:
 

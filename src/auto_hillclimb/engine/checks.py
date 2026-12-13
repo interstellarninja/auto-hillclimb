@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from auto_hillclimb.core.components import default_component
+from auto_hillclimb.core.components import SURFACE_COMPONENT, default_component
 from auto_hillclimb.core.errors import EvaluationDrift
 from auto_hillclimb.core.leaks import LeakMarkers, find_leak
 from auto_hillclimb.core.ports import BenchmarkAdapter, SurfaceSourced
@@ -25,6 +25,8 @@ __all__ = [
     "check_arm",
     "component_refusal",
     "control_arm",
+    "creatable",
+    "has_surface_file",
     "scorer_identity",
     "surface_hash",
     "surface_sources",
@@ -56,6 +58,23 @@ def surface_hash(surface: Surface, sources: Mapping[str, Path] | None = None) ->
         ]
     body = json.dumps(["surface", files])
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def creatable(surface: Surface, declared: Sequence[Component]) -> bool:
+    """Whether an arm may create a surface file the base does not have: every glob of the
+    surface is one a component the target itself names holds (the glob, or the path it
+    spells). A target names its optional files this way (pi's ``SYSTEM.md``, a ``skills/``
+    folder); one that names no component says nothing about which files it reads, so a
+    surface of files it does not have is a mistake in the declaration."""
+    named = [c for c in declared if c.name != SURFACE_COMPONENT]
+    return all(
+        any(glob in c.include or c.contains(glob) for c in named) for glob in surface.include
+    )
+
+
+def has_surface_file(surface: Surface, sources: Mapping[str, Path]) -> bool:
+    """Whether any file under ``sources`` is on the surface."""
+    return bool(_sourced_files(surface, sources))
 
 
 def surface_sources(target: object, surface: Surface) -> dict[str, Path]:

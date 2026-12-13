@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
+from auto_hillclimb.adapters.common.trace import TraceWriter, read_trace
 from auto_hillclimb.adapters.targets.pi import PI_EXPORT_ENV, PI_NODE_ENV, create, pi_command
-from auto_hillclimb.adapters.targets.pi.usage import session_usage, usage_row
+from auto_hillclimb.adapters.targets.pi.usage import StreamReader, session_usage, usage_row
 from auto_hillclimb.core.errors import ClimbRefused
 from auto_hillclimb.core.types import Climb, UsageRow
 from auto_hillclimb.services.metering import PriceTableMeter
@@ -68,6 +70,52 @@ class TestSessionUsage:
             UsageRow(model="claude-haiku-5-5", input_tokens=3, output_tokens=4),
             UsageRow(model=MODEL, cached_input_tokens=90),
         )
+
+
+def system_records(tmp_path: Path, *messages: Mapping[str, object]) -> list[dict[str, object]]:
+    """The ``system`` trace records pi's stream leaves for these system messages."""
+    writer = TraceWriter(tmp_path / "t.trace.jsonl", ())
+    reader = StreamReader(writer, MODEL)
+    for message in messages:
+        reader(json.dumps({"type": "message_end", "message": {"role": "system", **message}}))
+    writer.close()
+    return [
+        {key: value for key, value in record.items() if key not in ("seq", "t", "kind")}
+        for record in read_trace(tmp_path / "t.trace.jsonl")
+        if record["kind"] == "system"
+    ]
+
+
+class TestSystemRecord:
+    def test_given_a_prompt_in_sections_when_read_then_the_record_holds_the_text_pi_sent(
+        self, tmp_path: Path
+    ) -> None:
+        # What pi 2026.12 writes: the prompt is in named sections, `content` is "".
+        sections = {"identity": "You are pi.", "tools": "<tools>\n- read\n</tools>"}
+        assert system_records(tmp_path, {"content": "", "sections": sections}) == [
+            {"text": "You are pi.\n\n<tools>\n- read\n</tools>"}
+        ]
+
+    def test_given_content_and_sections_when_read_then_content_comes_first(
+        self, tmp_path: Path
+    ) -> None:
+        message = {"content": [{"type": "text", "text": "base"}], "sections": {"a": "addendum"}}
+        assert system_records(tmp_path, message) == [{"text": "base\n\naddendum"}]
+
+    def test_given_content_alone_when_read_then_the_record_is_as_before(
+        self, tmp_path: Path
+    ) -> None:
+        assert system_records(tmp_path, {"content": "stock prompt"}, {"content": ""}) == [
+            {"text": "stock prompt"},
+            {"text": ""},
+        ]
+
+    def test_given_a_later_message_that_removes_a_section_when_read_then_it_is_named(
+        self, tmp_path: Path
+    ) -> None:
+        assert system_records(tmp_path, {"content": "", "sections": {"docs": None}}) == [
+            {"text": "", "removed_sections": ["docs"]}
+        ]
 
 
 def climb(**options: object) -> Climb:

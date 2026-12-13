@@ -97,6 +97,8 @@ seen = {
     "has_key": key.startswith("sk-test-"),
     "agent_files": sorted(p.relative_to(agent).as_posix() for p in agent.rglob("*") if p.is_file()),
     "settings": (agent / "settings.json").read_text(),
+    "append": (agent / "APPEND_SYSTEM.md").read_text()
+    if (agent / "APPEND_SYSTEM.md").exists() else None,
     "mode_of_root": oct(agent.parent.parent.parent.stat().st_mode & 0o777),
 }
 session = sessions / "s1.jsonl"
@@ -148,7 +150,7 @@ def end():
     emit(type="agent_end", messages=[], willRetry=False)
     emit(type="agent_settled", aborted=False)
 
-APPEND = (agent / "APPEND_SYSTEM.md").read_text()
+APPEND = seen["append"] or ""
 try:
     PRIOR = json.loads(REPORT.read_text()).get("runs", [])
 except (OSError, ValueError):
@@ -417,6 +419,54 @@ class TestBuild:
             await world.target("ok").build(
                 world.base, arm(FileChange(path=path, content=content)), world.variant_dir
             )
+
+    @pytest.mark.parametrize("text", ["", "\n  \n"])
+    async def test_given_an_empty_append_file_in_the_base_when_run_then_pi_gets_no_addendum(
+        self, world: World, text: str
+    ) -> None:
+        # The explicit stock base: pi's own prompt, nothing appended. pi adds an addendum for
+        # any file that is not zero bytes, so the file is not laid at all.
+        _write(world.base / APPEND_FILE, text)
+        await world.run_case("ok")
+        assert world.outcome()["stop"] == "ended"
+        assert world.seen()["agent_files"] == [SETTINGS_FILE]
+        assert world.trace()[0]["append_system"] == ""
+
+    async def test_given_a_stock_base_when_an_arm_changes_another_file_or_adds_text_then_built(
+        self, world: World
+    ) -> None:
+        _write(world.base / APPEND_FILE, "")
+        target = world.target("ok")
+        base = await world.variant(target)
+        thinking = arm(
+            FileChange(path=SETTINGS_FILE, content=settings_with(defaultThinkingLevel="high"))
+        )
+        built = await target.build(Path(base.root), thinking, world.tmp / "v-thinking")
+        assert (Path(built.root) / APPEND_FILE).read_text("utf-8") == ""
+        worded = arm(FileChange(path=APPEND_FILE, content="Cite the documents.\n"))
+        built = await target.build(Path(base.root), worded, world.tmp / "v-worded")
+        assert (Path(built.root) / APPEND_FILE).read_text("utf-8") == "Cite the documents.\n"
+
+    async def test_given_no_append_file_in_the_base_when_built_then_the_climb_cannot_start(
+        self, world: World
+    ) -> None:
+        # A missing file is a wrong or incomplete folder, never read as "stock".
+        (world.base / APPEND_FILE).unlink()
+        with pytest.raises(
+            TargetError, match=r"no file APPEND_SYSTEM\.md; .*empty file"
+        ) as refused:
+            await world.variant(world.target("ok"))
+        assert not isinstance(refused.value, ArmRefused)
+
+    async def test_given_memory_on_a_stock_base_when_run_then_the_notes_alone_are_appended(
+        self, world: World
+    ) -> None:
+        _write(world.base / APPEND_FILE, "")
+        (world.base / "memory").mkdir()
+        _write(world.base / "memory" / "notes.md", "The limit is 4.0x.\n")
+        await world.run_case("ok")
+        assert world.seen()["agent_files"] == [APPEND_FILE, SETTINGS_FILE]
+        assert "The limit is 4.0x." in world.seen()["append"]
 
     async def test_given_an_over_broad_base_folder_when_built_then_the_climb_cannot_start(
         self, world: World
@@ -781,6 +831,75 @@ class TestWholeClimb:
         assert "refused: bash" in by_arm["e1-a2"]["reason"]
         assert world.roots() == []
         assert not any(KEY.encode() in p.read_bytes() for p in run_dir.rglob("*") if p.is_file())
+
+    async def test_given_no_system_file_in_the_base_when_an_arm_creates_it_then_it_is_scored(
+        self, world: World
+    ) -> None:
+        # The stock-prompt probe: the surface is SYSTEM.md alone, which pi's base may lack.
+        cases = world.tmp / "cases.yaml"
+        case = {
+            "id": "c1",
+            "prompt": "Write the memo.",
+            "criteria": [{"id": "w", "keyword": "memo"}],
+        }
+        cases.write_text(
+            yaml.safe_dump({"cases": [{**case, "split": "full"}]}),
+            "utf-8",
+        )
+        only_system = surface(world.base).model_copy(update={"include": (SYSTEM_FILE,)})
+        climb = Climb.model_validate(
+            {
+                "id": "pi-system-only",
+                "target": "pi",
+                "benchmark": "fake",
+                "proposer": "fake",
+                "reward_id": "criterion_pass_rate",
+                "arms_per_epoch": 1,
+                "noise_reading": "none",
+                "control": False,
+                "surface": only_system.model_dump(mode="json"),
+                "budget": {
+                    "cap_usd": 1.0,
+                    "max_epochs": 1,
+                    "case_timeout_s": 60,
+                    "trials": 1,
+                    "cell_estimate_usd": 0.05,
+                },
+            }
+        )
+        why = Manifest(changes="a whole prompt", provenance="stand-in")
+        proposer = FakeProposer(
+            [[ScriptedArm(write={SYSTEM_FILE: "You write memos.\n"}, manifest=why)]]
+        )
+        options: dict[str, Any] = {
+            "model": MODEL,
+            "command": (sys.executable, str(world.pi("ok"))),
+            "render_docx": write_docx,
+            "sandbox": "none",
+            "environ": {"ANTHROPIC_API_KEY": KEY},
+            "temp_parent": world.temp,
+            "watch_every_s": 0.2,
+        }
+        run_dir = world.tmp / "runs" / climb.id
+        terminal = await run_workflow(
+            climb,
+            run_dir=run_dir,
+            target=PiTarget(only_system, PriceTableMeter(), **options),
+            benchmark=FakeBenchmark(cases),
+            proposer=proposer,
+            meter=PriceTableMeter({"fake-model": Pricing(1.0, 2.0, 0.0, 0.0)}),
+        )
+        rows = [
+            json.loads(line) for line in (run_dir / "ledger.jsonl").read_text("utf-8").splitlines()
+        ]
+        arm_rows = [
+            (r["stage"], r["status"], r["changed_paths"]) for r in rows if r["arm_id"] == "e1-a1"
+        ]
+        assert terminal.kind == "reported"
+        assert arm_rows[-1] == ("full", "scored", [SYSTEM_FILE])
+        assert (run_dir / "variants" / "e1-a1" / SYSTEM_FILE).read_text("utf-8") == (
+            "You write memos.\n"
+        )
 
 
 class TestModeAuto:

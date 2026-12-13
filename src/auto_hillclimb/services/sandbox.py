@@ -1,6 +1,8 @@
 """The proposer's working copy: only the surface, the evaluation out of reach.
 
     <tmp>/arms/<slot>/tree/...       a copy of the surface files; the proposer edits here
+                                     (empty when the base has none and an arm may create
+                                     them: ``may_be_empty``)
     <tmp>/arms/<slot>/manifest.json  {"changes": "...", "provenance": "..."}, by the proposer
     <tmp>/ledger/ledger.jsonl        read-only: earlier attempts
     <tmp>/ledger/cases.jsonl         read-only: their per-case results
@@ -135,14 +137,15 @@ def _scan(tree: Path) -> tuple[dict[str, str], list[str], list[str]]:
     return files, sorted(symlinks), sorted(binary)
 
 
-def surface_files(base: Path, surface: Surface) -> dict[str, str]:
-    """The surface's files under ``base``, as text by relative path."""
+def surface_files(base: Path, surface: Surface, *, may_be_empty: bool = False) -> dict[str, str]:
+    """The surface's files under ``base``, as text by relative path. None at all is an error
+    unless ``may_be_empty``: the surface names files an arm may create."""
     files, symlinks, binary = _scan(base)
     inside = {rel: text for rel, text in files.items() if surface.contains(rel)}
     odd = [rel for rel in (*symlinks, *binary) if surface.contains(rel)]
     if odd:
         raise SandboxError(f"the surface holds a symlink or a non-text file: {', '.join(odd)}")
-    if not inside:
+    if not inside and not may_be_empty:
         raise SandboxError(f"no file under {base} matches the surface {list(surface.include)}")
     return inside
 
@@ -186,8 +189,10 @@ class DirSandbox:
         results: Sequence[CaseResult],
         attempts: Sequence[Arm] = (),
         notes: Mapping[str, str] | None = None,
+        *,
+        may_be_empty: bool = False,
     ) -> Workcopy:
-        snapshot = surface_files(base, surface)
+        snapshot = surface_files(base, surface, may_be_empty=may_be_empty)
         every, _, _ = _scan(base)
         reference = {rel: text for rel, text in every.items() if surface.is_reference(rel)}
         if self._parent is not None:
@@ -195,6 +200,8 @@ class DirSandbox:
         root = Path(tempfile.mkdtemp(prefix="auto-hillclimb-", dir=self._parent))
         for slot in slots:
             tree = root / "arms" / slot / "tree"
+            # Made even when the base has no surface file, so a slot can create one.
+            tree.mkdir(parents=True)
             for rel, text in snapshot.items():
                 target = tree / rel
                 target.parent.mkdir(parents=True, exist_ok=True)

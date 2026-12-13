@@ -85,6 +85,15 @@ from a clone.
 - `lab` `readable_copies`: a plain-text copy staged beside each `.docx` and `.xlsx` document
   and named in the context, for a target whose tools cannot open them; in the content hash,
   off by default.
+- The keep-existing-files case set (`examples/keep_existing_files/`): 18 file tasks that add to
+  a file that already has content (a dated note, a shared ledger or table, a file longer than
+  one read returns, a log beside a new deliverable), scored by code for the new content and
+  for the old lines, with its declaration on openclaw's own workspace template
+  (`openclaw-upstream.yaml`) and a fake-key probe. Its base ran live twice and scored every
+  criterion, so no arm ran.
+- `episodes` `existing_files`: a case role for files staged under `output/`, the folder a
+  confined target may write, so a case can ask a run to update a file in place and score what
+  is left of it.
 - The finish-the-work v2 case set (`examples/finish_the_work/cases-v2/`, `*-v2.yaml`): 24 file
   tasks, half with a gap that is easy to overlook, each answer read on its own (`section`) so a
   value named as left out is not scored as asserted, and `trials: 2`; v1 is kept for its
@@ -172,6 +181,48 @@ with.
   says `target_options.model` overrides the home's `config.yaml`, marks its sample cases as
   placeholders that cannot score, and points to a brief for a `SOUL.md` surface
   (`examples/lab_hermes/soul-brief.md`). Found by a fresh-clone test. Proved offline.
+
+Found by the live base runs on pi and openclaw after pre-flight 1 (a stock-prompt probe on pi,
+the keep-existing-files base on openclaw), each fixed with a test first. Proved offline.
+
+- pi's trace records the system prompt pi sent. pi keeps the prompt in the system message's
+  named `sections` and leaves `content` empty, so every `system` record had held `""`; the
+  record's `text` is now the content and each section in order, as pi joins them, and a later
+  message that removes a section names it in `removed_sections`. Stored traces are not
+  rewritten.
+- A surface file the base does not have can be created by an arm. A climb whose surface
+  matched no file of the base (`include: [SYSTEM.md]` on a pi folder without one, with
+  `proposer: operator`) scored its baseline and then ended `failed` with `SandboxError: no
+  file under … matches the surface`. Where the target names a component that holds each glob
+  of the surface (pi's `SYSTEM.md`, a `skills/**` folder), each slot's `tree/` now starts
+  empty and the arm creates the file, for every proposer; a later epoch on a parent whose arm
+  deleted the file opens the same way; `release` reads such a base as having no surface file.
+  Where the target names no such component the climb is refused at declare, before any cell
+  (`--max-cells 0` shows it), naming the fix.
+- `report --json`: the reference says that `attempts` holds every scored arm's row whatever
+  the terminal, and that `outcomes` is the late outcomes (`outcomes.jsonl`), empty until one
+  is recorded; a failed climb's empty `outcomes` had been read as its scores being lost.
+- pi: an empty `APPEND_SYSTEM.md` in the base is pi's stock prompt with nothing appended. The
+  adapter had refused an empty file, so a stock base carried a no-op line that pi sent as an
+  addendum. The empty file is now not laid in the agent folder (pi appends any file that is
+  not zero bytes), `memory/` notes alone are appended when there are any, a missing file is
+  still refused (its message names the empty file), and an arm that empties a file its parent
+  filled is still refused.
+- openclaw: an event openclaw stored compressed (a large tool result) is read on Python 3.12.
+  It was read only with Python 3.14's `compression.zstd`, so on 3.12 a trace lacked what a
+  large `read` returned (`transcript_unreadable`). It is now also read with the `zstandard`
+  package when installed, else with the `zstd` command on `PATH`; neither is a dependency of
+  this package. With no reader the event is still counted and the trace's `outcome` says how
+  to get one (`transcript_unreadable_fix`). Stored traces are not rewritten: the store they
+  were read from was removed with the run.
+- A climb paused after the baseline can be ended at no cost. `run <run_dir> --last-epoch 0`
+  (or `tell "last-epoch 0"`, then the next run), given before epoch 1 has a recorded proposal,
+  ends the climb `reported` with the reason "no epoch ran: the climb was ended after the
+  baseline (last-epoch 0)": no proposer call, and no held-out cell. Before, it went on to
+  score the base on the held-out set (live cells, with nothing to confirm) and reported "no
+  arm cleared the noise reading", so a base with no headroom was left paused with no
+  terminal. Replay reads the new reason as recorded under both rules; a later message after
+  an applied `last-epoch 0` finds no epoch left (0 had been read as "no ending epoch").
 
 ### Declared only
 

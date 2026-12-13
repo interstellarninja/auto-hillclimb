@@ -82,7 +82,7 @@ from auto_hillclimb.core.routing import (
 )
 from auto_hillclimb.core.splits import check_split
 from auto_hillclimb.core.task import Case
-from auto_hillclimb.core.thresholds import held_out_verdict, winner_reason
+from auto_hillclimb.core.thresholds import ENDED_AFTER_BASELINE, held_out_verdict, winner_reason
 from auto_hillclimb.core.types import (
     BASE_ARM_ID,
     BASE_REPEAT_ARM_ID,
@@ -119,6 +119,8 @@ from auto_hillclimb.engine.checks import (
     arm_axes,
     check_arm,
     control_arm,
+    creatable,
+    has_surface_file,
     scorer_identity,
     surface_hash,
     surface_sources,
@@ -245,6 +247,8 @@ class ClimbMachine:
         self._components: tuple[Component, ...] = ()
         #: The target's own components, whose axes an arm is counted on when none is opened.
         self._declared: tuple[Component, ...] = ()
+        #: An arm may create a surface file the base lacks (`engine.checks.creatable`).
+        self._creatable = False
         #: The benchmark's grader text, which no surface, working copy or arm may hold.
         self._markers = benchmark.leak_markers() if isinstance(benchmark, LeakMarked) else None
         #: Every arm this process built, with its epoch: what `_abandon` may have to record.
@@ -405,6 +409,16 @@ class ClimbMachine:
         leak = find_leak(self._markers, _tree(Path(given.surface.root)))
         if leak:
             raise ClimbRefused(f"grader text under the surface's root: {leak}")
+        self._creatable = creatable(given.surface, self._declared)
+        if not self._creatable and not has_surface_file(
+            given.surface, surface_sources(self._target, given.surface)
+        ):
+            raise ClimbRefused(
+                f"the surface {list(given.surface.include)} matches no file under "
+                f"{given.surface.root}, and the target names no component that holds it, so "
+                "no arm could create it: add the file to the base, or name files the base has "
+                "in surface.include"
+            )
         known = {case.id for split in ("full", "held_out") for case in self._benchmark.cases(split)}
         unknown = sorted(set(given.case_ids) - known)
         if unknown:
@@ -533,6 +547,11 @@ class ClimbMachine:
         if self._last_epoch is not None and self._last_epoch < epochs:
             epochs = max(self._last_epoch, 0)
             self._enter("epochs_cut", {"last_epoch": epochs, "declared": climb.budget.max_epochs})
+            if epochs == 0 and not self._ledger.load_state().proposals:
+                # Ended before the first epoch: no proposer call, and no held-out cell either,
+                # since no arm exists for the held-out set to confirm.
+                self._no_winner = ENDED_AFTER_BASELINE
+                return None
         for epoch in range(1, epochs + 1):
             pool = await self._epoch(pool, epoch, spike, full, trials, noise_reading)
 
@@ -951,6 +970,7 @@ class ClimbMachine:
                 shown,
                 earlier,
                 self._notes,
+                may_be_empty=self._creatable,
             )
             session: Path | None = None
             try:
@@ -1077,6 +1097,7 @@ class ClimbMachine:
                         None,
                     )
                 },
+                may_be_empty=self._creatable,
             )
             arm_ids: tuple[str, ...] = ()
             try:
@@ -1366,6 +1387,7 @@ class ClimbMachine:
                 self._search_cells(),
                 arms,
                 {"epoch.md": _epoch_note(epoch, parent.id, arms, scored, winner_id)},
+                may_be_empty=self._creatable,
             )
             try:
                 brief = ReflectBrief(

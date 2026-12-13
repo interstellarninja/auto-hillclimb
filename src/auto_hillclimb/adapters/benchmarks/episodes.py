@@ -7,8 +7,10 @@
                   of the climb's ``split_by`` disjoint keys (`core.splits.assign_splits`); the
                   spike run is the search cases ``spike_cases`` names, none when it names none
     stage         the prompt and the context, and the case's input files (the metadata role
-                  ``files``: a relative path to its text) written into the cell's folder; the
-                  expected answer never reaches it
+                  ``files``: a relative path to its text) written into the cell's folder, and
+                  the files the run is to update (the role ``existing_files``: a path under
+                  ``output/`` to its text) written where the run may write; the expected
+                  answer never reaches it
     score         each declared rule is a criterion (``success``) or a hard gate (``gates``):
                     {id, match: <field>}  the answer, a JSON object, has the expected value
                     {id, fact: <name>}    the target reported the fact true about the run
@@ -116,6 +118,25 @@ def _input_files(case: Case) -> dict[str, str]:
             raise ClimbRefused(
                 f"case {case.id}: input file {name!r} is not a relative path inside the case "
                 f"folder and outside {OUTPUT_DIR}/"
+            )
+    return {name: str(text) for name, text in given.items()}
+
+
+def _existing_files(case: Case) -> dict[str, str]:
+    """The files the run is asked to update (the metadata role ``existing_files``), each a
+    relative path under ``output/``: the one folder a confined target may write, so a file a
+    case wants changed in place starts there."""
+    given = role(case.metadata, "existing_files")
+    if given is None:
+        return {}
+    if not isinstance(given, dict) or not all(isinstance(t, str) for t in given.values()):
+        raise ClimbRefused(f"case {case.id}: existing_files maps a relative path to its text")
+    for name in given:
+        path = Path(name)
+        inside = bool(name) and not path.is_absolute() and ".." not in path.parts
+        if not inside or len(path.parts) < 2 or path.parts[0] != OUTPUT_DIR:
+            raise ClimbRefused(
+                f"case {case.id}: existing file {name!r} is not a relative path under {OUTPUT_DIR}/"
             )
     return {name: str(text) for name, text in given.items()}
 
@@ -246,6 +267,7 @@ class EpisodesBenchmark:
                     if field is not None:
                         _phrases(case, field, expected.get(field))
             _input_files(case)
+            _existing_files(case)
         if self._share is not None and self._split_by is not None:
             cases = assign_splits(
                 cases, self._split_by, held_out_share=self._share, seed=self._seed
@@ -266,7 +288,7 @@ class EpisodesBenchmark:
 
     def stage(self, case: Case, workdir: Path) -> CaseInput:
         workdir.mkdir(parents=True, exist_ok=True)
-        inputs = _input_files(case)
+        inputs = {**_input_files(case), **_existing_files(case)}
         for name, text in inputs.items():
             path = workdir / name
             path.parent.mkdir(parents=True, exist_ok=True)

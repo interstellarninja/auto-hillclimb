@@ -17,6 +17,7 @@ from auto_hillclimb.core.types import Attempt, CaseResult, Climb, Threshold, Thr
 
 __all__ = [
     "CONFIRMED",
+    "ENDED_AFTER_BASELINE",
     "UNCONFIRMED",
     "all_met",
     "check_thresholds",
@@ -35,6 +36,9 @@ CONFIRMED = "a winner cleared the noise reading"
 #: The terminal reason of a winner no held-out case could confirm: the climb declares none, or
 #: its ``case_ids`` keep none of them. Such a winner is never released.
 UNCONFIRMED = "a winner cleared the noise reading; unconfirmed: no held-out cases"
+#: The reason of a climb ended before its first epoch (``last-epoch 0``, at a pause after the
+#: baseline): no proposer call was made and no held-out cell scored.
+ENDED_AFTER_BASELINE = "no epoch ran: the climb was ended after the baseline (last-epoch 0)"
 
 
 def winner_reason(held_out: bool) -> str:

@@ -100,6 +100,14 @@ uv run auto-hillclimb status runs/<id> --wait --timeout 3600
 Cheap looks first, before a whole climb: `--max-cells 1` (one cell, then pause), `--review`
 (pause once the arms are built), `--last-epoch 1`.
 
+A base that leaves no headroom (it already scores at or near the top): pause after the
+baseline with `--max-cells N` (N the baseline's cells), show the person the report, and on
+their word end the climb at no further cost. No proposer is called and no held-out cell runs:
+
+```bash
+uv run auto-hillclimb run runs/<id> --last-epoch 0
+```
+
 ### 4. Branch on the exit code
 
 | Exit | Means | Do |

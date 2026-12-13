@@ -60,7 +60,7 @@ resume, and a run directory whose folder is not named for its climb, or that is 
 | `--max-cells` | none | start at most N new cells, then pause with no terminal; the next run resumes |
 | `--review` | off | pause, with no terminal, once an epoch's arms are built and before any is run, to read their diffs under `arms/` |
 | `--refuse` | none | `ARM=REASON`: refuse an arm after reading its diff; repeatable; kept in the state for later runs |
-| `--last-epoch` | none | end the climb after epoch N though more were declared (event `epochs_cut`) |
+| `--last-epoch` | none | end the climb after epoch N though more were declared (event `epochs_cut`). `0`, given before epoch 1 has a recorded proposal (a climb paused after the baseline, or one that waits on the operator's first arms), ends it there at no cost: no proposer call and no held-out cell, terminal `reported` with the reason "no epoch ran: the climb was ended after the baseline (last-epoch 0)" |
 
 With `proposer: operator`, each epoch pauses at propose with the epoch's `propose` ask and the
 working copy under `operator/epoch-<n>/workcopy/`, and `run` exits 6 (`WAITING`): hand the arms
@@ -387,7 +387,8 @@ auto-hillclimb tell <run_dir> TEXT [--enqueue | --interrupt] [--request-id ID]
 
 A message to a climb. `note TEXT` (the proposer reads it in `owner/notes.md` at the next
 epoch), `last-epoch N` (end the climb after epoch N; never later than declared, never before
-the epoch in progress), `pause` (with `--interrupt`). A message that names anything the climb
+an epoch whose proposal is recorded; `last-epoch 0` at a pause after the baseline ends the
+climb on the next run with no proposer call and no held-out cell), `pause` (with `--interrupt`). A message that names anything the climb
 froze (surface, cases, scorer, reward, cap, epochs, scenario, ...) is rejected and recorded,
 as is an unknown directive; exit 2.
 

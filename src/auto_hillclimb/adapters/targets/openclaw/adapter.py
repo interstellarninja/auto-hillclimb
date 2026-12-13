@@ -99,6 +99,7 @@ from auto_hillclimb.adapters.targets.openclaw.usage import (
     read_transcript,
     totals,
     trace_records,
+    unreadable_fix,
 )
 from auto_hillclimb.core.errors import TargetError
 from auto_hillclimb.core.loop import flat_loop_facts
@@ -629,6 +630,7 @@ class OpenclawTarget(ProcessTarget[OpenclawHome]):
         calls = sum(len(turn.per_call) for turn in turns)
         facts = with_own_facts(self._stock_facts(trace.path, calls, usage, exit_.stopped), own)
         costs = [e.get("costUsd") for e in enveloped]
+        fix = unreadable_fix([turn.transcript for turn in turns])
         outcome: dict[str, JsonValue] = {
             "stop": stop_word(exit_),
             "error": last.error,
@@ -641,6 +643,7 @@ class OpenclawTarget(ProcessTarget[OpenclawHome]):
             "usage_rows": "per_call" if per_call else "per_run",
             "transcript_found": all(turn.transcript.found for turn in turns),
             "transcript_unreadable": sum(turn.transcript.unreadable for turn in turns),
+            **({"transcript_unreadable_fix": fix} if fix else {}),
             "reported_totals": dict(totals(tuple(reported))) if reported else {},
             "usage_agrees": all(turn.agrees for turn in turns),
             "cost_usd": self._meter.cost(usage),

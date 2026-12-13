@@ -108,9 +108,13 @@ class OwnerSandbox:
         results: Sequence[CaseResult],
         attempts: Sequence[Arm] = (),
         notes: Mapping[str, str] | None = None,
+        *,
+        may_be_empty: bool = False,
     ) -> Workcopy:
-        workcopy = self._inner.open(base, surface, slots, rows, results, attempts, notes)
-        self._opened[workcopy.root] = surface_files(base, surface)
+        workcopy = self._inner.open(
+            base, surface, slots, rows, results, attempts, notes, may_be_empty=may_be_empty
+        )
+        self._opened[workcopy.root] = surface_files(base, surface, may_be_empty=may_be_empty)
         return workcopy
 
     def collect(self, workcopy: Workcopy, parent: Arm, ids: Mapping[str, str]) -> tuple[Arm, ...]:

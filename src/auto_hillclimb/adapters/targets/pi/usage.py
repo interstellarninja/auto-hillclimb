@@ -4,7 +4,8 @@ What ``pi --mode json`` writes on stdout, one JSON object per line (pi's ``docs/
 
     session                          the session header
     message_end {message}            a finished message; an assistant one is one model call,
-                                     with ``model``, ``usage`` and ``stopReason``
+                                     with ``model``, ``usage`` and ``stopReason``; a system
+                                     one holds the prompt in ``content`` and named ``sections``
     tool_execution_start {toolName, args}           one tool call
     tool_execution_end {toolName, result, isError}  what it returned
     turn_end                         one model reply and the tools it called
@@ -142,7 +143,7 @@ class StreamReader:
         role = message.get("role")
         text = content_text(message.get("content"))
         if role == "system":
-            self.trace.write("system", {"text": text})
+            self.trace.write("system", _system_record(text, message.get("sections")))
         elif role == "user":
             self.trace.write("user", {"text": text})
         elif role == "assistant":
@@ -165,6 +166,20 @@ class StreamReader:
             if text:
                 self.trace.write("text", {"text": text})
             self.final = {"text": text, "stop_reason": stop, "error": error}
+
+
+def _system_record(content: str, sections: object) -> dict[str, JsonValue]:
+    """One system message as pi sends it: its ``content``, then each named section in order,
+    joined by a blank line (pi's ``getSystemMessageText``). pi keeps the prompt in
+    ``sections`` and leaves ``content`` empty; a later message replaces sections by name, and
+    one it removes (``null``) is named in ``removed_sections``."""
+    named = sections if isinstance(sections, Mapping) else {}
+    parts = [content, *(value for value in named.values() if isinstance(value, str))]
+    record: dict[str, JsonValue] = {"text": "\n\n".join(part for part in parts if part)}
+    removed: list[JsonValue] = [str(name) for name, value in named.items() if value is None]
+    if removed:
+        record["removed_sections"] = removed
+    return record
 
 
 def _json(value: object) -> JsonValue:

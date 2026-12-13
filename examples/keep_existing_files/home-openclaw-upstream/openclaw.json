@@ -1,0 +1,61 @@
+{
+  "update": {
+    "checkOnStart": false
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "env": {
+    "shellEnv": {
+      "enabled": false
+    }
+  },
+  "plugins": {
+    "allow": [
+      "anthropic",
+      "openai"
+    ],
+    "slots": {
+      "memory": "none"
+    }
+  },
+  "skills": {
+    "allowBundled": [],
+    "load": {
+      "watch": false
+    }
+  },
+  "tools": {
+    "profile": "coding",
+    "deny": [
+      "exec",
+      "process",
+      "code_execution",
+      "secrets",
+      "web_search",
+      "web_fetch",
+      "browser",
+      "gateway",
+      "cron",
+      "bundle-mcp"
+    ],
+    "fs": {
+      "workspaceOnly": true
+    },
+    "toolSearch": false,
+    "allow": [
+      "ls",
+      "read",
+      "write",
+      "edit"
+    ]
+  },
+  "agents": {
+    "defaults": {
+      "sandbox": {
+        "mode": "off"
+      },
+      "thinkingDefault": "low"
+    }
+  }
+}

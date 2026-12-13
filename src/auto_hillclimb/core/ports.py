@@ -396,9 +396,13 @@ class Sandbox(Protocol):
         results: Sequence[CaseResult],
         attempts: Sequence[Arm] = (),
         notes: Mapping[str, str] | None = None,
+        *,
+        may_be_empty: bool = False,
     ) -> Workcopy:
         """``attempts``: earlier arms of the climb, whose diffs the proposer may read.
-        ``notes``: file name to text, written read-only under ``feedback/``."""
+        ``notes``: file name to text, written read-only under ``feedback/``.
+        ``may_be_empty``: ``base`` may hold no surface file (an arm may create one); otherwise
+        a surface that matches nothing is an error."""
         ...
 
     def collect(self, workcopy: Workcopy, parent: Arm, ids: Mapping[str, str]) -> Sequence[Arm]:

@@ -63,6 +63,7 @@ Cheap first readings, in order:
 | does the mechanism bind | `binds: {fact: <name>, min_share: 0.5}`: the climb ends after the baseline unless the base shows the fact |
 | read the arms before they run | `run --review`: pauses after the epoch's arms are built; refuse one with `--refuse ARM=REASON` |
 | one epoch | `run --last-epoch 1` |
+| the baseline only, then decide | `run --max-cells N` with N the baseline's cells (it pauses before the epoch 1 proposer call); read `report`; if the base leaves no headroom, `run <run_dir> --last-epoch 0` ends the climb `reported` at no further cost, else `run <run_dir>` goes on |
 
 A target with a `preflight` checks the built base once before any cell (a setting its model
 refuses, a reader that is not installed) and fails the climb at no spend.
