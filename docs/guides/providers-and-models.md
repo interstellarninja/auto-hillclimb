@@ -44,7 +44,9 @@ read from `LOCALAI_BASE_URL` (a machine fact, never in a declaration) and the ke
 `LOCALAI_API_KEY`: at least 8 characters, and the server need not check it. The hosted-agent
 targets (hermes, pi, openclaw, rlm) refuse it.
 
-The meter prices each local role's exact model id at $0. The spend cap still covers hosted
+The meter prices each local role's exact model id at $0. That price is the declaration
+author's claim. The engine does not check what the server charges, even when a container
+reaches a non-loopback `base_url`. The spend cap still covers hosted
 calls, including a judge with the same model id. To bound local calls, declare
 `budget.max_wall_s`. Once that many seconds have passed in a process, no
 new call starts. Calls in flight finish. The stopped attempt and the climb's terminal

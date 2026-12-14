@@ -40,11 +40,11 @@ benchmark_options:
 
 proposer_options:
   epochs:
-    - - append: {instructions.md: "Always cite sources."}
+    - - write: {instructions.md: "Answer the question that is asked. Always cite sources."}
         manifest: {changes: "Ask for citations", provenance: "scripted example"}
-      - append: {instructions.md: "Be concise."}
+      - write: {instructions.md: "Answer the question that is asked. Be concise."}
         manifest: {changes: "Ask for brevity", provenance: "scripted example"}
-      - append: {instructions.md: "Show your steps."}
+      - write: {instructions.md: "Answer the question that is asked. Show your steps."}
         manifest: {changes: "Ask for worked steps", provenance: "scripted example"}
-    - - append: {instructions.md: "Always cite sources. Show your steps."}
+    - - write: {instructions.md: "Answer the question that is asked. Always cite sources. Show your steps."}
         manifest: {changes: "Ask for both", provenance: "scripted example"}

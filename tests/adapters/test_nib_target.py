@@ -16,7 +16,7 @@ import pytest
 import yaml
 
 from auto_hillclimb.adapters.common import process_target
-from auto_hillclimb.adapters.common.trace import TraceWriter, read_trace
+from auto_hillclimb.adapters.common.trace import TraceWriter, read_trace, trajectory_facts
 from auto_hillclimb.adapters.targets.nib import adapter as nib_adapter
 from auto_hillclimb.adapters.targets.nib import factory as nib_factory
 from auto_hillclimb.adapters.targets.nib.adapter import NibTarget, in_container
@@ -24,7 +24,7 @@ from auto_hillclimb.adapters.targets.nib.surface import load_home
 from auto_hillclimb.adapters.targets.nib.usage import StreamReader
 from auto_hillclimb.api.cli import main
 from auto_hillclimb.core.errors import ClimbRefused, TargetError
-from auto_hillclimb.core.types import Climb, UsageRow, Variant
+from auto_hillclimb.core.types import CaseInput, Climb, Limits, UsageRow, Variant
 from auto_hillclimb.services.ledger import FileLedger
 from auto_hillclimb.services.metering import PriceTableMeter
 
@@ -154,33 +154,76 @@ class TestWhereItRuns:
     def test_given_a_root_with_container_markers_when_asked_then_it_is_a_container(
         self, tmp_path: Path
     ) -> None:
-        assert not in_container(tmp_path, {})
+        assert not in_container(tmp_path)
         (tmp_path / "proc" / "1").mkdir(parents=True)
         (tmp_path / "proc" / "1" / "cgroup").write_text("0::/docker/abc\n", "utf-8")
-        assert in_container(tmp_path, {})
+        assert in_container(tmp_path)
         other = tmp_path / "other"
         other.mkdir()
-        assert in_container(other, {"container": "podman"})
-        (other / ".dockerenv").write_text("", "utf-8")
-        assert in_container(other, {})
+        (other / ".dockerenv").touch()
+        assert in_container(other)
+        podman = tmp_path / "podman"
+        (podman / "run").mkdir(parents=True)
+        (podman / "run" / ".containerenv").touch()
+        assert in_container(podman)
+
+    def test_given_only_a_container_variable_when_declared_then_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("container", "1")
+        monkeypatch.setattr(process_target, "use_sandbox", lambda mode: False)
+        monkeypatch.setattr(nib_adapter, "in_container", lambda: in_container(tmp_path))
+        with pytest.raises(ClimbRefused, match="neither"):
+            nib_factory.create(climb(tmp_path), PriceTableMeter())
+
+
+class TestTask:
+    @pytest.mark.parametrize("field", ["instructions.md", "prompt", "context"])
+    async def test_given_multiline_text_when_run_then_refused_before_launch(
+        self, tmp_path: Path, in_a_container: None, field: str
+    ) -> None:
+        target = nib_factory.create(climb(tmp_path), PriceTableMeter())
+        root = make(tmp_path / "v")
+        text = "first\n    second"
+        if field == "instructions.md":
+            (root / field).write_text(text, "utf-8")
+        workdir = tmp_path / "work"
+        case = CaseInput(
+            case_id="c",
+            prompt=text if field == "prompt" else "Read this",
+            context=text if field == "context" else None,
+            workdir=str(workdir),
+        )
+        with pytest.raises(TargetError, match=f"{field} must be a single line") as caught:
+            await target.run_case(
+                Variant(arm_id="base", root=str(root)), case, Limits(timeout_s=1)
+            )
+        assert caught.value.usage == ()
+        assert not workdir.exists()
 
 
 class TestStreamReader:
-    @pytest.mark.parametrize("success", [True, False])
-    def test_given_a_nib_read_when_it_finishes_then_the_trace_pairs_the_call_and_result(
-        self, tmp_path: Path, success: bool
+    def test_given_a_pending_approval_when_read_then_no_call_is_counted(
+        self, tmp_path: Path
     ) -> None:
         trace = TraceWriter(tmp_path / "trace.jsonl", ())
         reader = StreamReader(trace, "local")
-        args = {"path": "probe.txt"}
-        tool = {"name": "read", "arguments": json.dumps(args)}
-        result = json.dumps(
-            {"success": True, "content": "marker"}
-            if success
-            else {"success": False, "error": "missing"}
-        )
-        reader(json.dumps({"type": "tool_start", **tool}))
-        reader(json.dumps({"type": "tool_result", **tool, "result": result}))
+        fixture = Path(__file__).parent / "nib" / "write-approval.jsonl"
+        reader(fixture.read_text("utf-8"))
+        trace.close()
+        assert reader.tool_calls == 0
+        assert [event["kind"] for event in read_trace(trace.path)] == ["tool_call"]
+
+    @pytest.mark.parametrize(("outcome", "failed"), [("success", False), ("failure", True)])
+    def test_given_a_nib_read_when_it_finishes_then_the_trace_pairs_the_call_and_result(
+        self, tmp_path: Path, outcome: str, failed: bool
+    ) -> None:
+        trace = TraceWriter(tmp_path / "trace.jsonl", ())
+        reader = StreamReader(trace, "local")
+        fixture = Path(__file__).parent / "nib" / f"read-{outcome}.jsonl"
+        lines = fixture.read_text("utf-8").splitlines()
+        for line in lines:
+            reader(line)
         trace.close()
         assert reader.tool_calls == 1
         call, reply = read_trace(trace.path)
@@ -188,14 +231,15 @@ class TestStreamReader:
             "tool_use",
             "read",
             "1",
-            args,
+            {"path": "probe.txt"},
         )
         assert (reply["kind"], reply["id"], reply["is_error"], reply["output"]) == (
             "tool_result",
             "1",
-            not success,
-            result,
+            failed,
+            json.loads(lines[1])["result"],
         )
+        assert trajectory_facts([call, reply])["tool_errors"] == int(failed)
 
 
 class TestPricing:

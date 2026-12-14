@@ -69,7 +69,8 @@ class StreamReader:
         kind = event["type"]
         if kind == "content_delta":
             return
-        if kind in ("tool_start", "tool_call"):
+        # tool_call asks for approval. Only tool_start records execution.
+        if kind == "tool_start":
             self.tool_calls += 1
             self.trace.write(
                 "tool_use",

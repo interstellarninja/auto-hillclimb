@@ -321,6 +321,10 @@ successful and failed file reads with nib 0.14.2. A real model remains untested.
 | `command` | `nib` | the nib program |
 | `max_agent_cost_usd` | none | a ceiling on the agent's own spend per cell |
 
+**Task input.** As `nib --help` documents for `--json`, each stdin line starts a new message.
+The target joins the instructions, prompt and optional context with a space between fields.
+If any field spans multiple lines, `run_case` refuses it before starting nib, at zero cost.
+
 **The surface.** `instructions.md` (prepended to the task on stdin) and `config.yaml`, which
 may hold only `temperature`, `max_tokens` and `reasoning_effort`. `model` and `base_url` are
 said once, in `target_options`, and written into the config nib is given; a `config.yaml` that
@@ -331,11 +335,15 @@ is no unconfined mode. On macOS each run is held by `sandbox-exec`: it writes on
 throwaway root and the case folder, and reaches this machine's loopback only (`base_url`
 must be a loopback address; forward a remote server's port to localhost). Elsewhere the run
 must be inside a container (Docker, Podman, Kubernetes, LXC), and the container is the
-boundary. On any other host the climb is refused when it is declared.
+boundary. The target checks `/.dockerenv`, Podman's `/run/.containerenv` or a runtime name
+in `/proc/1/cgroup`. The target ignores the `container` environment variable. The target refuses
+systemd-nspawn until it has a check of its own.
 
 **Facts it reports**: `assistant_turns` and `tool_calls`, with one `per_run` usage row from
-nib's final usage event. LocalAI pricing applies to the agent's exact model id. A hosted
-judge still incurs its own cost even if it uses that id. The key reaches only the child,
+nib's final usage event. Each `tool_start` counts once. A `tool_call` requests approval and
+does not count. A `tool_result` with `success: false` records a tool error.
+LocalAI pricing applies to the agentx27s exact model id. A hosted judge still incurs its own
+cost even if it uses that id. The key reaches only the child,
 in `API_KEY`.
 
 ## `openclaw` target

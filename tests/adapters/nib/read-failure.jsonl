@@ -1,0 +1,2 @@
+{"arguments":"{\"path\":\"probe.txt\"}","name":"read","type":"tool_start"}
+{"arguments":"{\"path\":\"probe.txt\"}","name":"read","result":"{\"content\":\"\",\"error\":\"open probe.txt: no such file or directory\",\"success\":false,\"total_lines\":0}","type":"tool_result"}

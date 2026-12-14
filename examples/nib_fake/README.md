@@ -66,5 +66,19 @@ base   0.0000  0/4       scored
 e2-a1  1.0000  4/4       scored
 ```
 
-The mock never calls a tool, so `tool_calls` is 0 throughout. A separate probe of nib 0.14.2
-checked the `tool_start` and `tool_result` events for a successful read and a missing file.
+The default mock only echoes the task, so `tool_calls` is 0 throughout. Each scripted arm
+writes one line of instructions because `nib --json` reads one message per stdin line.
+
+## Reproduce the tool events
+
+Start the mock with `--read probe.txt` alongside `--port 18081` in a disposable container.
+Point nib's `base_url` at that mock and set its model to `mock-model`. The mock requests one
+read, then echoes the user message after receiving the tool result.
+
+Run `printf 'Read probe.txt\n' | nib --json --yolo` in a fresh directory, first with a file
+`probe.txt` containing the line `marker`, then with the file absent. The two
+`tests/adapters/nib/read-*.jsonl` fixtures contain the tool lines from nib v0.14.2.
+Each has one `tool_start` and one `tool_result`. Only the missing file has `success: false`.
+
+A separate probe requested a write without `--yolo`. Its pending approval event is in
+`write-approval.jsonl`. A `tool_call` alone does not count as an execution.

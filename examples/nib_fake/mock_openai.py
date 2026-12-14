@@ -5,8 +5,8 @@
 POST /v1/chat/completions answers with what the user said, echoed back: the user messages of
 the request, joined (not the harness's own long system prompt). So a task whose text says
 "cite sources" gets an answer that says it, and a keyword benchmark can tell one arm from
-another. It never calls a tool. Streaming (``"stream": true``) and plain replies both work,
-and every reply carries a ``usage`` block. Standard library only; it listens on loopback.
+another. With --read PATH it asks for one read before echoing. Streaming and plain replies
+both carry a ``usage`` block. Standard library only. It listens on loopback.
 """
 
 from __future__ import annotations
@@ -40,6 +40,8 @@ def _usage(request: dict[str, Any], reply: str) -> dict[str, int]:
 
 
 class Handler(BaseHTTPRequestHandler):
+    read_path: str | None = None
+
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
@@ -66,6 +68,16 @@ class Handler(BaseHTTPRequestHandler):
         reply = answer(request)
         usage = _usage(request, reply)
         model = request.get("model", "mock-model")
+        message: dict[str, Any] = {"role": "assistant", "content": reply}
+        finish = "stop"
+        if self.read_path and not any(m["role"] == "tool" for m in request["messages"]):
+            function = {"name": "read", "arguments": json.dumps({"path": self.read_path})}
+            call: dict[str, Any] = {"id": "read-1", "type": "function", "function": function}
+            message = {"role": "assistant", "tool_calls": [call]}
+            if request.get("stream"):
+                call["index"] = 0
+            finish = "tool_calls"
+            usage = _usage(request, json.dumps(function))
         if not request.get("stream"):
             body = {
                 "id": "mock-1",
@@ -74,8 +86,8 @@ class Handler(BaseHTTPRequestHandler):
                 "choices": [
                     {
                         "index": 0,
-                        "message": {"role": "assistant", "content": reply},
-                        "finish_reason": "stop",
+                        "message": message,
+                        "finish_reason": finish,
                     }
                 ],
                 "usage": usage,
@@ -83,8 +95,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(body).encode())
             return
         chunks = [
-            {"choices": [{"index": 0, "delta": {"role": "assistant", "content": reply}}]},
-            {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+            {"choices": [{"index": 0, "delta": message}]},
+            {"choices": [{"index": 0, "delta": {}, "finish_reason": finish}]},
             {"choices": [], "usage": usage},
         ]
         head = {"id": "mock-1", "object": "chat.completion.chunk", "model": model}
@@ -96,7 +108,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--port-file", help="write the port it listens on here, once ready")
+    parser.add_argument("--read", metavar="PATH", help="request a single read before replying")
     args = parser.parse_args(argv)
+    Handler.read_path = args.read
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     port = server.server_address[1]
     if args.port_file:

@@ -82,13 +82,9 @@ _LOOPBACK: Final = ("localhost", "127.0.0.1", "::1")
 _CONTAINER_CGROUPS: Final = ("docker", "kubepods", "containerd", "libpod", "lxc", "crio")
 
 
-def in_container(root: Path = Path("/"), environ: Mapping[str, str] | None = None) -> bool:
-    """Whether this process runs inside a container: a runtime's marker file, the
-    ``container`` variable podman and systemd-nspawn set, or its name in PID 1's cgroup."""
-    env = os.environ if environ is None else environ
+def in_container(root: Path = Path("/")) -> bool:
+    """Check runtime marker files and PID 1's cgroup."""
     if (root / ".dockerenv").exists() or (root / "run" / ".containerenv").exists():
-        return True
-    if env.get("container"):
         return True
     try:
         cgroup = (root / "proc" / "1" / "cgroup").read_text("utf-8", "replace")
@@ -216,14 +212,19 @@ class NibTarget(ProcessTarget[NibHome]):
         files = self._load(Path(variant.root))
         if (why := self.refusal()) is not None:
             raise TargetError(why, usage=())
-        environ, key = self._key()
         if case.container is not None:
             raise TargetError("the nib target runs on this machine only in this build", usage=())
-        task = "\n\n".join(p for p in (files.instructions, case.prompt, case.context) if p)
+        parts = (files.instructions, case.prompt, case.context)
+        for name, part in zip(("instructions.md", "prompt", "context"), parts, strict=True):
+            if part and part.splitlines() != [part]:
+                raise TargetError(
+                    f"nib --json reads one message per stdin line. {name} must be a single line.",
+                    usage=(),
+                )
+        task = " ".join(part for part in parts if part)
         if len(task.encode("utf-8")) > _MAX_TASK_BYTES:
             raise TargetError("the task is longer than the nib target sends", usage=())
-        # nib reads one message per stdin line: the task goes in as one line.
-        stdin = " ".join(task.splitlines())
+        environ, key = self._key()
         workdir = Path(case.workdir).resolve()
         workdir.mkdir(parents=True, exist_ok=True)
         secrets = environment_secrets(environ, also=(key,))
@@ -263,7 +264,7 @@ class NibTarget(ProcessTarget[NibHome]):
                 self._child_env(root, key),
                 reader,
                 watch,
-                stdin_text=stdin,
+                stdin_text=task,
             )
 
         ran = await self._launch(
