@@ -47,7 +47,8 @@ targets (hermes, pi, openclaw, rlm) refuse it.
 The meter prices each local role's exact model id at $0. The spend cap still covers hosted
 calls, including a judge with the same model id. To bound local calls, declare
 `budget.max_wall_s`. Once that many seconds have passed in a process, no
-new call starts and the climb stops as if the cap were reached; the calls in flight finish.
+new call starts. Calls in flight finish. The stopped attempt and the climb's terminal
+name the wall-time bound and the stage where it was reached.
 `max_epochs`, `trials` and `case_timeout_s` bound it too.
 
 ## The declaration owns the model

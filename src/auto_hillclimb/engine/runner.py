@@ -136,6 +136,13 @@ class Batch:
     paused: bool = False
     #: What the pause hook said, when it was the hook that paused the batch.
     pause_reason: str = ""
+    wall_refused: bool = False
+
+
+def _refusal(gate: SpendGate, spend_reason: str) -> BudgetExhausted:
+    if gate.wall_refused:
+        return BudgetExhausted("the wall-time bound (max_wall_s) was reached")
+    return BudgetExhausted(spend_reason)
 
 
 def proposer_key(epoch: int) -> CellKey:
@@ -448,11 +455,12 @@ class Runner:
         todo = [cell for cell in cells if cell.key not in done]
         semaphore = asyncio.Semaphore(self._budget.concurrency)
         exhausted = False
+        wall_refused = False
         paused = False
         pause_reason = ""
 
         async def one(cell: Cell) -> CaseResult | None:
-            nonlocal exhausted, paused, pause_reason
+            nonlocal exhausted, wall_refused, paused, pause_reason
             async with semaphore:
                 if exhausted or paused:
                     return None
@@ -467,6 +475,7 @@ class Runner:
                 reservation = self._gate.reserve(cell.key)
                 if reservation is None:
                     exhausted = True
+                    wall_refused = self._gate.wall_refused
                     return None
                 try:
                     result = await self._cell(cell, reservation)
@@ -492,6 +501,7 @@ class Runner:
         return Batch(
             results=results,
             exhausted=exhausted,
+            wall_refused=wall_refused,
             over_cap=over_cap,
             paused=paused,
             pause_reason=pause_reason,
@@ -681,7 +691,7 @@ class Runner:
             raise ClimbPaused(f"paused before {what}: {held}")
         reservation = self._gate.reserve(key)
         if reservation is None:
-            raise BudgetExhausted(f"the spend cap cannot cover the next {uncovered}")
+            raise _refusal(self._gate, f"the spend cap cannot cover the next {uncovered}")
         self._ledger.journal("open", reservation)
         return reservation
 
@@ -769,7 +779,7 @@ class Runner:
         charged nothing; a cost it cannot have priced is charged its reservation."""
         reservation = self._gate.reserve(key)
         if reservation is None:
-            raise BudgetExhausted("the spend cap cannot cover the next classifier call")
+            raise _refusal(self._gate, "the spend cap cannot cover the next classifier call")
         self._ledger.journal("open", reservation)
         try:
             said = await classifier.classify(case_id, cells)
@@ -821,7 +831,7 @@ async def drive_call(
     ``close`` with the returned reservation."""
     reservation = gate.reserve(driver_key(view.step))
     if reservation is None:
-        raise BudgetExhausted("the goal's budget cannot cover the next driver call")
+        raise _refusal(gate, "the goal's budget cannot cover the next driver call")
     journal("open", reservation)
     try:
         turn = await driver.step(view)
@@ -869,7 +879,7 @@ async def owner_call(
     with the returned reservation."""
     reservation = gate.reserve(owner_key(n))
     if reservation is None:
-        raise BudgetExhausted("the climb's cap cannot cover the simulated owner's next turn")
+        raise _refusal(gate, "the climb's cap cannot cover the simulated owner's next turn")
     journal("open", reservation)
     try:
         turn = await owner.turn(view)

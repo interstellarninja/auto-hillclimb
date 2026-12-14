@@ -66,6 +66,7 @@ class BudgetGuard:
     ) -> None:
         self._cap_usd = cap_usd
         self._max_wall_s = max_wall_s
+        self.wall_refused = False
         self._clock = clock
         self._started = clock()
         self._phase_caps = {"baseline": baseline_cap_usd, "epochs": epochs_cap_usd}
@@ -136,7 +137,8 @@ class BudgetGuard:
         time is up."""
         amount = self.rate(key)
         over = self._spent_usd + self.reserved_usd + amount > self._cap_usd + _EPSILON
-        if over or self.wall_spent or self._phase_full(key, amount):
+        self.wall_refused = not over and self.wall_spent
+        if over or self.wall_refused or self._phase_full(key, amount):
             self.skipped.append(key)
             return None
         reservation = Reservation(key=key, amount=amount)
