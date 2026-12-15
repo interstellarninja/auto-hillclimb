@@ -1524,7 +1524,8 @@ class ClimbMachine:
             if over_cap:
                 status, reason = "stopped", over_cap
             elif len(results) < len(keys):
-                status, reason = "stopped", f"the spend cap was reached during the {_named(stage)}"
+                bound = "wall-time bound (max_wall_s)" if batch.wall_refused else "spend cap"
+                status, reason = "stopped", f"the {bound} was reached during the {_named(stage)}"
             else:
                 status, reason = cells_status(results, self._climb.max_inconclusive_share)
             attempts[arm.id] = Attempt(

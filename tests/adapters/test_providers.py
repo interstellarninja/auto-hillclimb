@@ -21,9 +21,9 @@ from auto_hillclimb.adapters.common.providers import (
 from auto_hillclimb.adapters.targets.hermes import factory as hermes_factory
 from auto_hillclimb.adapters.targets.openclaw import factory as openclaw_factory
 from auto_hillclimb.adapters.targets.pi import factory as pi_factory
-from auto_hillclimb.core.errors import ClimbRefused
+from auto_hillclimb.core.errors import ClimbRefused, UnpricedModel
 from auto_hillclimb.core.ports import TargetAdapter
-from auto_hillclimb.core.types import Arm, Climb, Limits
+from auto_hillclimb.core.types import Arm, Climb, Limits, UsageRow
 from auto_hillclimb.services.metering import PriceTableMeter
 from tests.adapters.standin import GPT_MODEL, KEY, MODEL, OPENAI_KEY
 from tests.adapters.test_hermes_target import World as HermesWorld
@@ -82,15 +82,53 @@ def create(target: str, **options: object) -> Any:
 
 
 class TestProviders:
-    def test_given_the_allow_list_when_read_then_it_is_two_providers_each_with_its_key(
+    def test_given_the_allow_list_when_read_then_it_is_three_providers_each_with_its_key(
         self,
     ) -> None:
-        assert PROVIDERS == ("anthropic", "openai")
+        assert PROVIDERS == ("anthropic", "openai", "localai")
         assert DEFAULT_PROVIDER == "anthropic"
         assert dict(KEY_ENVS) == {
             "anthropic": "ANTHROPIC_API_KEY",
             "openai": "OPENAI_API_KEY",
+            "localai": "LOCALAI_API_KEY",
         }
+
+    def test_given_localai_when_a_hosted_target_reads_it_then_it_is_refused(self) -> None:
+        with pytest.raises(ClimbRefused, match=r"provider is anthropic or openai"):
+            provider_option({"provider": "localai"})
+        assert provider_option({"provider": "localai"}, allowed=PROVIDERS) == "localai"
+
+    def test_given_a_localai_model_when_checked_then_any_id_is_free_in_the_engines_meter(
+        self,
+    ) -> None:
+        meter = PriceTableMeter()
+        row = UsageRow(model="my-gguf-q4", input_tokens=10, output_tokens=5)
+        with pytest.raises(UnpricedModel):
+            meter.cost([row])
+        check_model("localai", "my-gguf-q4", meter)
+        assert meter.cost([row]) == 0.0
+        # exact ids only: a hosted model is still priced, and a hosted id stays refused
+        assert meter.cost([UsageRow(model="gpt-5.4-mini", input_tokens=1_000_000)]) > 0
+        with pytest.raises(ClimbRefused):
+            check_model("openai", "my-gguf-q4", meter)
+
+    def test_given_a_local_owner_when_a_hosted_judge_uses_the_same_id_then_it_is_billed(
+        self,
+    ) -> None:
+        meter = PriceTableMeter()
+        model = "gpt-5.4-mini"
+        judge = UsageRow(model=model, role="judge", input_tokens=1_000_000)
+        assert meter.cost([judge]) == 0.75
+        check_model("localai", model, meter, section="owner.yaml", role="owner")
+        assert meter.cost([UsageRow(model=model, role="owner", input_tokens=1_000_000)]) == 0.0
+        assert meter.cost([judge]) == 0.75
+
+    def test_given_a_localai_model_when_its_name_is_part_of_a_hosted_id_then_that_is_priced(
+        self,
+    ) -> None:
+        meter = PriceTableMeter()
+        check_model("localai", "mini", meter)
+        assert meter.cost([UsageRow(model="gpt-5.4-mini", input_tokens=1_000_000)]) > 0
 
     def test_given_options_when_the_provider_is_read_then_absent_is_anthropic(self) -> None:
         assert provider_option({}) == "anthropic"

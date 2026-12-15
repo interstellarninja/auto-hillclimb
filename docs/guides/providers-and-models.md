@@ -36,6 +36,21 @@ uv run auto-hillclimb doctor --target pi --provider openai
 `doctor` reads the variable's presence, never its value
 ([the command line](../reference/cli.md#auto-hillclimb-doctor)).
 
+## Run on a local server (`localai`)
+
+The owner, driver and AI user agents also take `provider: localai`: any OpenAI-compatible
+server (LocalAI, llama.cpp, vLLM). Any model id is accepted. The server's `.../v1` root is
+read from `LOCALAI_BASE_URL` (a machine fact, never in a declaration) and the key from
+`LOCALAI_API_KEY`: at least 8 characters, and the server need not check it. The hosted-agent
+targets (hermes, pi, openclaw, rlm) refuse it.
+
+The meter prices each local role's exact model id at $0. The spend cap still covers hosted
+calls, including a judge with the same model id. To bound local calls, declare
+`budget.max_wall_s`. Once that many seconds have passed in a process, no
+new call starts. Calls in flight finish. The stopped attempt and the climb's terminal
+name the wall-time bound and the stage where it was reached.
+`max_epochs`, `trials` and `case_timeout_s` bound it too.
+
 ## The declaration owns the model
 
 The model and provider are the declaration's, on every bundled process target. A harness

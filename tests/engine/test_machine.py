@@ -799,6 +799,35 @@ class OverrunTarget(SpyTarget):
 
 
 class TestSpendCap:
+    async def test_given_expired_wall_time_when_baseline_starts_then_rows_and_terminal_name_it(
+        self, tmp_path: Path
+    ) -> None:
+        climb = make_climb(tmp_path)
+        ledger = FileLedger(tmp_path / "run")
+        now = 0.0
+        gate = BudgetGuard(
+            cap_usd=1.0, cell_estimate_usd=CELL_USD, max_wall_s=1.0, clock=lambda: now
+        )
+        machine = ClimbMachine(
+            climb=climb,
+            target=FakeTarget(climb.surface),
+            benchmark=FakeBenchmark(cases_path(climb)),
+            proposer=FakeProposer(SCRIPT),
+            strategy=strategy_for(climb),
+            ledger=ledger,
+            sandbox=DirSandbox(),
+            gate=gate,
+            meter=METER,
+        )
+        now = 2.0
+        reason = "the wall-time bound (max_wall_s) was reached during the baseline stage"
+        assert await machine.run() == Terminal(kind="stopped", reason=reason)
+        assert [(r.arm_id, r.status, r.cells, r.reason) for r in ledger.rows()] == [
+            ("base", "stopped", 0, reason),
+            ("base-repeat", "stopped", 0, reason),
+        ]
+        assert gate.spent_usd == 0.0
+
     async def test_given_a_cap_that_runs_out_in_epoch_one_when_run_then_the_climb_stops_under_it(
         self, tmp_path: Path
     ) -> None:

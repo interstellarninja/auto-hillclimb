@@ -255,6 +255,10 @@ class Budget(Frozen, ReadsOldNames):
     baseline_cap_usd: float | None = Field(default=None, gt=0.0)
     #: The most the epochs may spend: every proposer call and every other arm's cells.
     epochs_cap_usd: float | None = Field(default=None, gt=0.0)
+    #: The most wall-clock seconds one process may keep starting calls: the bound on a climb
+    #: whose model costs $0 (a local server), where ``cap_usd`` stops nothing. A resumed climb
+    #: gets a fresh allowance. None: no bound.
+    max_wall_s: float | None = Field(default=None, gt=0.0)
     max_turns: int | None = Field(default=None, ge=1)
     max_consecutive_errors: int | None = Field(default=None, ge=1)
     max_total_errors: int | None = Field(default=None, ge=1)
@@ -696,7 +700,7 @@ class Climb(Frozen, ReadsOldNames):
                 body[name].pop("components", None)
         if not body["budget"].get("classifier_estimate_usd"):
             body["budget"].pop("classifier_estimate_usd", None)
-        for cap in ("max_depth", "max_fan_out", "max_steps"):
+        for cap in ("max_depth", "max_fan_out", "max_steps", "max_wall_s"):
             if body["budget"].get(cap) is None:
                 body["budget"].pop(cap, None)
         routing = body.get("failure_routing")

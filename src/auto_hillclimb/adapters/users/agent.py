@@ -2,7 +2,7 @@
 case declares (`adapters.common.thread.UserPersona`). ``user: agent``, with
 
     user_options:
-      provider: anthropic      # or openai (`adapters.common.providers`); anthropic by default
+      provider: anthropic      # or openai, localai (`adapters.common.providers`); default anthropic
       model: claude-...        # required; a model of the provider that the meter can price
       max_tokens: 400          # the most one reply may write
 
@@ -81,10 +81,16 @@ class AnthropicUserModel(AnthropicClient):
 
 
 class OpenAIUserModel(OpenAIClient):
-    """`UserModel` over OpenAI's Chat Completions endpoint; its usage rows have role ``user``."""
+    """`UserModel` over OpenAI's or LocalAI's Chat Completions endpoint; its usage rows have
+    role ``user``."""
 
-    def __init__(self, post: Post = http_post, environ: Mapping[str, str] | None = None):
-        super().__init__(post, environ, role="user", who=_WHO)
+    def __init__(
+        self,
+        post: Post = http_post,
+        environ: Mapping[str, str] | None = None,
+        provider: Literal["openai", "localai"] = "openai",
+    ):
+        super().__init__(post, environ, role="user", who=_WHO, provider=provider)
 
 
 #: The AI user's prompts (``prompts/``; what each holds and its blanks: ``prompts/README.md``).
@@ -229,11 +235,13 @@ def create(climb: Climb, meter: Meter, client: UserModel | None = None) -> Agent
         ),
     )
     model = text_option(options, "model", "user_options.model names the AI user's model")
-    check_model(provider, model, meter, section="user_options")
+    check_model(provider, model, meter, section="user_options", role="user")
     max_tokens = options.get("max_tokens", _DEFAULT_MAX_TOKENS)
     if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 1:
         raise ClimbRefused("user_options.max_tokens is a whole number, at least 1")
     if client is not None:
         return AgentUsers(client, model=model, max_tokens=max_tokens)
-    made: UserModel = AnthropicUserModel() if provider == "anthropic" else OpenAIUserModel()
+    made: UserModel = (
+        AnthropicUserModel() if provider == "anthropic" else OpenAIUserModel(provider=provider)
+    )
     return AgentUsers(made, model=model, max_tokens=max_tokens, key_of=provider)

@@ -147,3 +147,15 @@ class TestOpenaiPrices:
             output_tokens=10_000,
         )
         assert call_cost(row) == pytest.approx(0.2 + 0.02 + 0.075)
+
+
+class TestFreeModels:
+    def test_given_a_declared_free_model_when_costed_then_it_is_zero_and_others_are_priced(
+        self,
+    ) -> None:
+        meter = PriceTableMeter()
+        meter.declare_free("my-gguf")
+        assert meter.cost([UsageRow(model="my-gguf", input_tokens=5, output_tokens=5)]) == 0.0
+        assert meter.cost([UsageRow(model="gpt-5.4-nano", input_tokens=1_000_000)]) == 0.2
+        with pytest.raises(KeyError):
+            meter.cost([UsageRow(model="other-gguf", input_tokens=1)])

@@ -149,6 +149,7 @@ refused.
 | `classifier_estimate_usd` | number, at least 0 | `0` | what a failure classifier call is reserved at before one is measured |
 | `baseline_cap_usd` | number above 0, or none | `none` | a cap on the base arm's own cells |
 | `epochs_cap_usd` | number above 0, or none | `none` | a cap on every proposer call and every other arm's cells |
+| `max_wall_s` | number above 0, or none | `none` | the wall-clock seconds one process may keep starting calls; the bound for a model that costs $0 (the `localai` provider), where `cap_usd` stops nothing. A resumed climb gets a fresh allowance; the calls in flight finish |
 | `max_turns` | integer, at least 1, or none | `none` | passed to the target in `Limits`; the target enforces it or not |
 | `max_consecutive_errors` | integer, at least 1, or none | `none` | passed to the target in `Limits` |
 | `max_total_errors` | integer, at least 1, or none | `none` | passed to the target in `Limits` |

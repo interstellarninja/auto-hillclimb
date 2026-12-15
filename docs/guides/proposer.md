@@ -180,7 +180,7 @@ cwd = the working copy; the prompt on stdin
 
 - File tools only: no shell, no web, no MCP server.
 - `--restricted` and the permission mode keep every read and write inside the working copy.
-- `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its
+- `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `LOCALAI_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from its
   environment: it runs on Claude Code's own login and never holds the key the agent and the
   judge are billed to.
 - Its dollar cap is the lower of `max_budget_usd` and the call's reservation. Claude Code

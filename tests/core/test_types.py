@@ -100,9 +100,8 @@ class TestClimb:
         body["budget"]["max_rounds"] = body["budget"].pop("max_epochs")
         body["budget"]["rounds_cap_usd"] = body["budget"].pop("epochs_cap_usd")
         assert body["budget"].pop("classifier_estimate_usd") == 0.0
-        assert [body["budget"].pop(c) for c in ("max_depth", "max_fan_out", "max_steps")] == [
-            None
-        ] * 3
+        caps = ("max_depth", "max_fan_out", "max_steps", "max_wall_s")
+        assert [body["budget"].pop(c) for c in caps] == [None] * 4
         assert body["surface"].pop("components") == []
         earlier = hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
         assert climb.fingerprint() == earlier
