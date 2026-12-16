@@ -1,0 +1,2 @@
+{"arguments":"{\"path\":\"probe.txt\"}","name":"read","type":"tool_start"}
+{"arguments":"{\"path\":\"probe.txt\"}","name":"read","result":"{\"content\":\"   1| marker\",\"success\":true,\"total_lines\":1}","type":"tool_result"}

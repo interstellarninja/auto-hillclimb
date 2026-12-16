@@ -9,6 +9,7 @@ and refuses an option it does not know, except where this page says otherwise.
 | `fake` | target | nothing | no | play money |
 | `fake_graph` | target | nothing | no | play money |
 | `hermes` | target | a hermes environment (and, for source arms, a test environment); macOS for the sandbox, or Docker with `runs_in: container` | the model provider | the agent's tokens |
+| `nib` | target | the `nib` binary (mudler/nib) and an OpenAI-compatible server, LocalAI by default | the model server named by `base_url` | none for a `localai` model (priced at $0), else the agent's tokens |
 | `openclaw` | target | a supported Node and openclaw installed; macOS for the sandbox | the model provider | the agent's tokens |
 | `pi` | target | an export of pi with its dependencies and Node 22.19 or later; macOS for the sandbox | the model provider | the agent's tokens |
 | `rlm` | target | Python's standard library; the `anthropic` extra (or the `openai` SDK) and the provider's key for a live run; macOS for the REPL's sandbox | the model provider, from this process only | the root's and the sub-model's tokens |
@@ -304,6 +305,46 @@ them set for `release-check`, `release` and `widen` on its run directory. A clim
 own source (a surface under `hermes-src/`) builds its base from that export. Setup:
 `src/auto_hillclimb/adapters/targets/hermes/CLAUDE.md`; safety:
 [running live safely](../guides/running-live.md#6-the-hermes-targets-processes).
+
+## `nib` target
+
+The nib agent ([mudler/nib](https://github.com/mudler/nib)). One case is one `nib --json --yolo`
+run in a throwaway root (`HOME` and `XDG_CONFIG_HOME` point into it), the task on stdin. The
+example uses a mock OpenAI-compatible server (`examples/nib_fake/`). A separate probe checked
+successful and failed file reads with nib 0.14.2. A real model remains untested.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `model` | required | the model the agent runs on |
+| `base_url` | `LOCALAI_BASE_URL` | the server's `http(s)://.../v1`; required one way or the other |
+| `provider` | `localai` | `anthropic`, `openai` or `localai`; a `localai` model takes any id and is priced at $0, so `cap_usd` does not bound the climb: declare `budget.max_wall_s` (and `max_epochs`, `trials`, `case_timeout_s`) |
+| `command` | `nib` | the nib program |
+| `max_agent_cost_usd` | none | a ceiling on the agent's own spend per cell |
+
+**Task input.** As `nib --help` documents for `--json`, each stdin line starts a new message.
+The target joins the instructions, prompt and optional context with a space between fields.
+If any field spans multiple lines, `run_case` refuses it before starting nib, at zero cost.
+
+**The surface.** `instructions.md` (prepended to the task on stdin) and `config.yaml`, which
+may hold only `temperature`, `max_tokens` and `reasoning_effort`. `model` and `base_url` are
+said once, in `target_options`, and written into the config nib is given; a `config.yaml` that
+also says either is refused, as is any other file or key.
+
+**Where it runs.** `--yolo` lets nib's tools (shell, file edits) act without asking, so there
+is no unconfined mode. On macOS each run is held by `sandbox-exec`: it writes only its
+throwaway root and the case folder, and reaches this machine's loopback only (`base_url`
+must be a loopback address; forward a remote server's port to localhost). Elsewhere the run
+must be inside a container (Docker, Podman, Kubernetes, LXC), and the container is the
+boundary. The target checks `/.dockerenv`, Podman's `/run/.containerenv` or a runtime name
+in `/proc/1/cgroup`. The target ignores the `container` environment variable. The target refuses
+systemd-nspawn until it has a check of its own.
+
+**Facts it reports**: `assistant_turns` and `tool_calls`, with one `per_run` usage row from
+nib's final usage event. Each `tool_start` counts once. A `tool_call` requests approval and
+does not count. A `tool_result` with `success: false` records a tool error.
+LocalAI pricing applies to the agent's exact model id. A hosted judge still incurs its own
+cost even if it uses that id. The key reaches only the child,
+in `API_KEY`.
 
 ## `openclaw` target
 
