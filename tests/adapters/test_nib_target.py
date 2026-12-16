@@ -195,9 +195,7 @@ class TestTask:
             workdir=str(workdir),
         )
         with pytest.raises(TargetError, match=f"{field} must be a single line") as caught:
-            await target.run_case(
-                Variant(arm_id="base", root=str(root)), case, Limits(timeout_s=1)
-            )
+            await target.run_case(Variant(arm_id="base", root=str(root)), case, Limits(timeout_s=1))
         assert caught.value.usage == ()
         assert not workdir.exists()
 

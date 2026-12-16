@@ -342,7 +342,7 @@ systemd-nspawn until it has a check of its own.
 **Facts it reports**: `assistant_turns` and `tool_calls`, with one `per_run` usage row from
 nib's final usage event. Each `tool_start` counts once. A `tool_call` requests approval and
 does not count. A `tool_result` with `success: false` records a tool error.
-LocalAI pricing applies to the agentx27s exact model id. A hosted judge still incurs its own
+LocalAI pricing applies to the agent's exact model id. A hosted judge still incurs its own
 cost even if it uses that id. The key reaches only the child,
 in `API_KEY`.
 
